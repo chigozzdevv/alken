@@ -59,7 +59,7 @@ The North Texas example uses these 24 hourly prices per MWh, beginning at midnig
 
 The example requires a 20 MW / 40 MWh battery to start and end empty, with 86% round-trip efficiency and $5 wear per MWh sold. The best feasible hourly plan on the 0.001 MW grid buys 0.018 MWh at 03:00, sells 0.015 at 07:00, buys 20, 20 and 3.132 at 12:00–14:00, and sells 17.094 and 20 at 18:00–19:00. All other intervals are idle. Sales of $5,593.520 minus purchases of $288.512 and wear of $185.545 leave **$5,119.463**, or **$5,119.46** to the cent. The mixed-integer solver returned the same feasible objective and upper bound. Replaying all 24 actions checks the final state exactly. Relaxing the action grid raises the physical upper bound to $5,119.556004.
 
-The previously reported 11–22 ms timings covered a continuous linear model with 24 hourly intervals. Production timings for the required integer model, including 288-interval real-time cases, still need measurement.
+The previously reported 11–22 ms timings covered a continuous linear model with 24 hourly intervals. A reproducible 288-interval California fixture in the repository exercises all three asset types. In a local run with a 30-second search budget, independent exact checks accepted the factory baseline and hindsight. Both storage and hybrid cases exceeded that budget for baseline and hindsight, and remained pending when the budget was extended to 90 seconds per solve. Validators keep a result pending while its optimum is unproved.
 
 ## From pair scores to a mechanism score
 

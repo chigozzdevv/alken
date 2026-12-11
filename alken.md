@@ -477,7 +477,7 @@ Floor the charge or discharge bound to the 0.001 MW grid before advancing stored
 
 **The baseline.** Solve this asset on the latest historical operating day for which all required prices and generation inputs were complete and available before commit. The certified manifest identifies those historical inputs. Day-ahead storage often uses D − 1 and real-time storage D − 2. Producers may need an earlier day. For equal optima take the lexicographically smallest numeric action vector in interval order, with producer share before battery power. Replay the plan against the current scenario in local clock time. Match repeated clock intervals in order, repeating a single source occurrence if needed. If the source skipped a target clock interval, use the next available one.
 
-**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. The historical 11–22 ms timings covered a 24-interval continuous linear model. Production mixed-integer timings, including 288-interval cases, remain unmeasured.
+**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. The historical 11–22 ms timings covered a 24-interval continuous linear model. The repository includes a reproducible five-minute benchmark in `examples/time_realtime_benchmarks.py`. With a 30-second search budget per solve, independent exact verification accepted the 288-interval factory baseline and hindsight. The storage and solar hybrid baseline and hindsight each remained pending at the time limit. The worked 24-hour Texas battery passed a separate exhaustive integer-inventory check.
 
 **The scoring rule.** Rank each miner separately for a mechanism q, market m and asset template a. Use public scenarios with operating days in the 14-day window and a commit deadline after the miner's registration. A certified scenario has an opportunity g = h − b. Omit a zero gap for everyone. If g is negative, flag the benchmark and withhold the scenario until resolved. A positive gap always stays in the denominator, even when a miner did nothing.
 
@@ -691,7 +691,7 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-One repository, set up as a monorepo: a pnpm workspace for the docs website, and a uv workspace for the Python code (the same setup as kinu). The documentation site and a standalone battery benchmark check exist. The Python services and SDK shown below are planned. `requirements.txt` will be replaced by `pyproject.toml` and `uv.lock`.
+The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories. The tree below describes the design, including planned deployment tooling and proposed module names.
 
 ```text
 alken/
@@ -829,6 +829,9 @@ apps/miner, apps/validator, apps/api  →  the SDK modules above, plus chain
 
 ### 21. SDK shape
 
+The examples in this section describe the intended extension interfaces. The implemented public entry points include `alken.simulator.project`, `alken.simulator.settle`, `alken.scoring.best`, `alken.scoring.baseline` and `alken.evaluation.Journal`.
+
+
 The `alken` package is what miners and validators import. This is the planned interface for the build.
 
 | Module | Main contents |
@@ -898,7 +901,7 @@ print(report.miner, report.baseline, report.best, report.score)
 | Wire numbers | Strings with exactly three decimals, held as `Decimal` in schedules | Canonical bytes round-trip exactly, so hashes always match |
 | Hashing | SHA-256 with a versioned prefix such as `alken/round/v1` | The same in every language; a format change gets a new prefix |
 | Bittensor | `bittensor==11.3.8`, pinned, used only in `alken.chain` | SDK changes touch one folder |
-| HTTP | FastAPI and uvicorn for servers, httpx for clients | Typed, async and widely used |
+| HTTP | Python HTTP servers, WSGI customer API and signed Bittensor peer requests | Peers authenticate the sender and bind replies to requests |
 | Request signing | Every request and response signed with the sender's hotkey (`btauth/1`) | Proves who sent a reveal or a relay |
 | Storage | SQLite for each validator and for the API | No database server to run; easy to back up and inspect |
 | Solver | HiGHS through `highspy`, one thread, fixed options | An optimality check and deterministic tie-breaking make the reference results reproducible |
@@ -1019,37 +1022,18 @@ Storage returns signed `net_mw`, consumers return `load_mw`, and producers recei
 
 ### 25. Development workflow
 
-**Needs:** uv, pnpm and Docker (for the local chain). uv installs Python 3.13 itself.
+Install uv and run `uv sync --locked` from the repository root. Install the documentation dependencies with `pnpm install --frozen-lockfile`. The local-chain exercise also uses Docker.
 
-**Commands (from the repository root):**
+| Command | Operation |
+| --- | --- |
+| `uv run alken replay --state .alken/rehearsal` | Run a repeatable two-validator exercise with synthetic prices and separate SQLite stores. |
+| `uv run alken-validator --help` | Inspect the commands for live receipts, market snapshots, certificates, settlement and weights. |
+| `uv run alken-api --help` | Run the customer service and its operator commands. |
+| `make test` | Run public protocol, simulator, market and customer integration tests. |
+| `make verify` | Run Python checks and tests, check documentation types and export the static site. |
+| `pnpm dev` | Run the documentation site locally. |
 
-| Command | Does |
-|---|---|
-| `make sync` | Installs the Python and Node dependencies |
-| `make format` | Formats and auto-fixes Python code with ruff |
-| `make lint` | Checks formatting and lint rules |
-| `make type` | Runs strict mypy |
-| `make test` | Runs every test |
-| `make verify` | Runs all of the above, plus the docs website build |
-| `make localnet` | Starts a local subtensor chain |
-| `pnpm dev` | Runs the docs website locally |
-| `pnpm build` | Builds the docs website into `apps/docs/out` |
-
-**A full round on a local chain:**
-1. `make localnet` to start the chain.
-2. Run the `deploy/subnet` scripts to create the subnet, apply its settings and register the test hotkeys.
-3. Start the validators: `uv run alken-validator --wallet alken --hotkey validator1 --network local`.
-4. Start the miners: `uv run alken-miner --wallet alken --hotkey miner1 --network local --planner reference`, and the same for the other test miners.
-5. Add `--clock replay --day 2026-12-09` to run a past day's rounds at speed, on that day's real prices.
-
-**Testnet.** The same commands with `--network test`. Validators run on US-hosted servers.
-
-**Tests:**
-- **Unit tests** for every SDK module and app, in `tests/test.py` files next to the code.
-- **Known answers:** worked examples (like the one in [section 3](#3-how-a-flexible-asset-makes-money)) whose profits and scores are checked by hand.
-- **End-to-end tests** in the root `tests/` folder: a full round on a local chain, from scenarios to weights.
-
-The planned verification suite also covers the two products for one asset and day, feasible replay from the operator’s state, absence versus explicit idle, zero-gap windows, delayed producer generation, price revisions, late relays, private-job visibility and GB net settlement. Benchmark the actual integer models on hourly and subhourly rounds.
+The [local-chain exercise](deploy/localnet/) uses a disposable development subnet. The [customer service guide](apps/api/README.md) covers registration, private delivery, optional public enrollment and verified results. Checks cover signed receipts, independent replay, feasible operating plans, separate products, missed and idle schedules, daylight-saving changes, market revisions, delayed producer inputs, private authorization, restart recovery and GB contracted settlement.
 
 **Planned CI.** Every push and pull request will run `make verify`.
 
@@ -1084,7 +1068,7 @@ Alken pays for skill. Every attack below is a way to get paid without it.
 d(i,j) = average over scenarios k of:  Σ_t |x_i,k,t − x_j,k,t| Δ  ÷  ( 2 · C_k · Σ_t Δ )
 ```
 
-x is a schedule's main value per interval and C_k is the asset's power rating or size. If two miners are near-duplicates in more than half of the window's rounds that both took part in, they're linked. Linked miners form groups, and each group shares its best member's weight equally. One strategy on ten hotkeys earns what it would on one. The 1% threshold and the "more than half" rule are tuned on testnet so that honest miners using similar methods are rarely linked.
+For storage, x is executed net battery power and C_k is battery power. For consumers, x is executed load and C_k is maximum load. For a producer, calculate two mean absolute differences over the intervals: executed battery MW divided by twice the battery power rating, and retained generation MW divided by plant capacity. Use the larger difference for that asset. Output-share or battery requests that produce the same physical actions have zero distance. If two miners are near-duplicates in more than half of the window's rounds that both took part in, they're linked. Linked miners form groups, and each group shares its best member's weight equally. One strategy on ten hotkeys earns what it would on one. The 1% threshold and the "more than half" rule are tuned on testnet so that honest miners using similar methods are rarely linked.
 
 **Validators:**
 

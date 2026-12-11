@@ -1,0 +1,4 @@
+-e ./packages/alken
+-e ./apps/api
+-e ./apps/miner
+-e ./apps/validator

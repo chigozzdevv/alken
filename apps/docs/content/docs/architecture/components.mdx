@@ -39,9 +39,9 @@ A validator with an incomplete local download retries. It can score a public res
 | ---------------------------- | ------------------------------------------------------------------- |
 | Language                     | Python 3.13                                                         |
 | Bittensor                    | The `bittensor` Python package                                      |
-| Miner and validator HTTP     | FastAPI and httpx, every request signed with the sender's hotkey    |
-| Benchmark solver             | HiGHS through `highspy`, one thread, fixed options                  |
+| Miner and validator HTTP     | Python HTTP services with Bittensor hotkey request and response signatures    |
+| Benchmark solver             | HiGHS through `highspy` with one thread. An independent exact check verifies optimality.                  |
 | Price fetching               | One adapter per market                                              |
 | Storage                      | SQLite on each validator                                            |
 
-Miners and validators talk over HTTPS, and every request is signed with the sender's hotkey. Miners publish their address on chain with `serve_axon`.
+Miners and validators talk over HTTPS, and every request is signed with the sender's hotkey. The continuous miner pushes to explicitly configured validator endpoints and checks their identities against the round’s validator permits. Bittensor provides `serve_axon` for operators publishing endpoint information on chain.

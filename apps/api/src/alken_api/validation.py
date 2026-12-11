@@ -1,0 +1,140 @@
+"""Validate customer data before it can enter a private assignment or public round."""
+
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation
+
+from alken.rounds import MARKETS, for_market, intervals
+from alken.scenarios import validate_asset, validate_customer_constraints, validate_public
+
+PUBLIC_CONSENT = "publish-equipment-starting-state-submissions-and-scores"
+
+
+def fields(obj, required, optional=()):
+    if (
+        not isinstance(obj, dict)
+        or set(obj) - set(required) - set(optional)
+        or set(required) - set(obj)
+    ):
+        raise ValueError("unexpected or missing fields")
+
+
+def num(value, *, low=None, high=None):
+    if not isinstance(value, (int, float, str, Decimal)) or isinstance(value, bool):
+        raise TypeError("expected a number")
+    try:
+        n = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("invalid number") from exc
+    if not n.is_finite() or abs(n.adjusted()) > 60:
+        raise ValueError("number out of range")
+    if low is not None and n < low or high is not None and n > high:
+        raise ValueError("number outside supported range")
+    return n
+
+
+def asset_spec(spec):
+    fields(spec, {"template", "market", "location", "asset"})
+    market, loc, kind = spec["market"], spec["location"], spec["template"]
+    if market not in MARKETS or loc not in MARKETS[market].locations:
+        raise ValueError("unsupported market or location")
+    equipment = deepcopy(spec["asset"])
+    if not isinstance(equipment, dict):
+        raise TypeError("asset must be an object")
+    if kind == "producer":
+        if market not in {"ercot", "caiso"} or equipment.get("generation_region") != market:
+            raise ValueError("producer requires a supported regional generation series")
+        battery = equipment.get("battery")
+    else:
+        battery = equipment
+    state = "start_load_mw" if kind == "consumer" else "start_energy_mwh"
+    if not isinstance(battery, dict) or state in battery:
+        raise ValueError("supply the operating state with each dated job")
+    # Use a valid temporary state to validate equipment at registration.
+    battery[state] = equipment.get("min_mw") if kind == "consumer" else 0
+    try:
+        validate_asset(kind, equipment)
+    except InvalidOperation as exc:
+        raise ValueError("invalid numeric equipment parameter") from exc
+    return deepcopy(spec)
+
+
+def operating_job(spec, day, mechanism, inputs, job_id):
+    if mechanism not in {"day-ahead", "real-time"}:
+        raise ValueError("unknown mechanism")
+    r = for_market(day, spec["market"], mechanism)
+    times = intervals(day, spec["market"], mechanism)
+    a, kind = deepcopy(spec["asset"]), spec["template"]
+    state = "start_load_mw" if kind == "consumer" else "start_energy_mwh"
+    fields(
+        inputs,
+        {"state_basis", state},
+        {
+            "visibility",
+            "consent",
+            "authorized_planners",
+            "contracted_mwh",
+            "contract_prices",
+            "balancing_mwh",
+        },
+    )
+    if inputs["state_basis"] not in ("expected", "measured"):
+        raise ValueError("state_basis must be measured or expected")
+    visibility = inputs.get("visibility", "private")
+    if visibility not in ("private", "public"):
+        raise ValueError("unknown visibility")
+    if visibility == "public" and inputs.get("consent") != PUBLIC_CONSENT:
+        raise ValueError("explicit publication consent required")
+    if kind == "consumer":
+        num(inputs[state], low=num(a["min_mw"]), high=num(a["max_mw"]))
+    else:
+        battery = a if kind == "storage" else a["battery"]
+        num(inputs[state], low=0, high=num(battery["energy_mwh"]))
+    planners = inputs.get("authorized_planners", [])
+    if (
+        not isinstance(planners, list)
+        or len(planners) > 256
+        or any(not isinstance(p, str) or not 1 <= len(p) <= 128 for p in planners)
+    ):
+        raise ValueError("invalid authorized planner list")
+    if (
+        "contract_prices" in inputs or "balancing_mwh" in inputs
+    ) and "contracted_mwh" not in inputs:
+        raise ValueError("contract volumes are required with contract prices or adjustments")
+    if visibility == "public" and any(
+        k in inputs for k in ("contracted_mwh", "contract_prices", "balancing_mwh")
+    ):
+        raise ValueError(
+            "contracts are private inputs; public GB benchmarks have a zero contract position"
+        )
+    for f in ("contracted_mwh", "contract_prices", "balancing_mwh"):
+        if f in inputs:
+            if (
+                spec["market"] != "gb"
+                or not isinstance(inputs[f], list)
+                or len(inputs[f]) != len(times)
+            ):
+                raise ValueError("contract inputs require one value per GB interval")
+            for val in inputs[f]:
+                num(val)
+    (a["battery"] if kind == "producer" else a)[state] = inputs[state]
+    scenario = {
+        "id": f"{r.id}/{spec['market']}/customer-{job_id}",
+        "round": r.id,
+        "market": spec["market"],
+        "location": spec["location"],
+        "template": kind,
+        "day": r.day.isoformat(),
+        "start": times[0].isoformat().replace("+00:00", "Z"),
+        "interval_minutes": 60 if mechanism == "day-ahead" else MARKETS[spec["market"]].rt_minutes,
+        "intervals": len(times),
+        "currency": MARKETS[spec["market"]].currency,
+        "product": "da" if mechanism == "day-ahead" else "rt",
+        "source": "customer" if visibility == "public" else "private",
+        "asset": a,
+    }
+    validate_asset(kind, a)
+    if visibility == "public":
+        validate_public(r, scenario)
+    else:
+        validate_customer_constraints(scenario)
+    return r, scenario

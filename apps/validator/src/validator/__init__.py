@@ -1,0 +1,1 @@
+"""Alken public round validator."""

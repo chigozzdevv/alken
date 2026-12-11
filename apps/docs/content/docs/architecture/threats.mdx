@@ -28,7 +28,9 @@ $$
 d_{ij} = \frac{1}{|K|} \sum_{k \in K} \frac{\sum_t \left| x_{i,k,t} - x_{j,k,t} \right| \Delta}{2\, C_k \sum_t \Delta}
 $$
 
-where $$x$$ is a schedule's main value per interval and $$C_k$$ is the asset's power rating or size. If two miners are near-duplicates in more than half of the window's rounds that both took part in, they are linked. Linked miners form groups, and each group shares the weight of its best member equally. One strategy on ten hotkeys earns what it earns on one.
+For storage, $$x$$ is executed net battery power and $$C_k$$ is the battery power rating. For consumers, $$x$$ is executed load and $$C_k$$ is the maximum load. For a producer, use the larger of two mean absolute interval differences. Divide the executed battery MW difference by twice the battery power rating and the retained generation MW difference by plant capacity. When two policies request different output shares while no energy is available, the generation difference is zero.
+
+If two miners are near-duplicates in more than half of the window's rounds that both took part in, they are linked. Linked miners form groups, and each group shares the weight of its best member equally. One strategy on ten hotkeys earns what it earns on one.
 
 Two honest miners using the same strong method could be linked by accident. The 1% threshold and the "more than half" rule are set to make that rare; we tune both on testnet.
 
