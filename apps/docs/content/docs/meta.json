@@ -1,0 +1,17 @@
+{
+  "pages": [
+    "---Get started---",
+    "index",
+    "how-it-works",
+    "---Proposed Solution---",
+    "...solution",
+    "---Technical Architecture---",
+    "...architecture",
+    "---Bittensor Integration Plan---",
+    "...bittensor",
+    "---Initial Roadmap---",
+    "roadmap",
+    "---Reference---",
+    "...reference"
+  ]
+}

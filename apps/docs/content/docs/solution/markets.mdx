@@ -1,0 +1,56 @@
+---
+title: Markets
+description: Eleven launch markets, why they were chosen, and when the others join.
+---
+
+## Five tests
+
+A market is covered only when it passes all five.
+
+| Test                                                                                        | Why                                                     |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Real spot prices, hourly or finer, set by a market rather than a regulator                   | Schedules are scored against them                       |
+| Prices a script can fetch: free, reliable and soon after delivery                           | Every validator must get the same prices on its own     |
+| Terms that let validators use prices to score algorithms, without anyone republishing them  | Licence trouble can stop a subnet after launch          |
+| Enough flexible assets and paying buyers                                                    | No buyers means no revenue                              |
+| Timing that fits a mechanism                                                                | Decides whether a market feeds day-ahead, real-time or both |
+
+## Launch markets
+
+| Market                  | Grid batteries | Day-ahead | Real-time | Price data                                     |
+| ----------------------- | -------------- | --------- | --------- | ---------------------------------------------- |
+| ERCOT (Texas)           | 18.7 GW        | Yes       | Yes       | Zipped CSV reports; served only to US connections |
+| CAISO (California)      | 18.9 GW        | Yes       | Yes       | API returning zipped CSV                       |
+| PJM (mid-Atlantic)      | 0.6 GW         | Yes       | Yes       | JSON API with a free key                        |
+| MISO (Midwest)          | 0.78 GW        | Yes       | Yes       | Daily CSV files                                |
+| SPP (central US)        | —              | Yes       | Yes       | CSV file API; served only to US connections    |
+| NYISO (New York)        | 0.27 GW        | Yes       | Yes       | Daily CSV files                                |
+| ISO-NE (New England)    | 1.0 GW         | Yes       | Yes       | CSV files and a REST API                       |
+| IESO (Ontario)          | —              | Yes       | Yes       | XML and CSV reports                            |
+| NEM (eastern Australia) | 9 GW+          | No        | Yes       | Zipped CSV every 5 minutes                     |
+| WEM (Western Australia) | 1.4 GW         | No        | Yes       | Yearly CSV files                               |
+| GB (Great Britain)      | 8.5 GW         | No        | Yes       | JSON API, open licence                         |
+
+Battery figures are operating power, from reports dated December 2025 to November 2026. The total is about 59 GW.
+
+GB joins the real-time competition using Elexon's half-hourly imbalance price. Public scenarios assume a zero contract position. An operator with a contract settles only its residual imbalance at this price. [GB settlement basis](/docs/architecture/assets#gb-imbalance-settlement)
+
+GB and Australia join only the real-time mechanism. GB's day-ahead prices belong to the power exchanges and need a licence, and Australia's markets have no day-ahead auction.
+
+## Why these eleven
+
+- **Free to fetch.** All eleven publish prices free of charge. ERCOT and SPP serve them only to US connections, and PJM needs a free key.
+- **The lowest licence risk** among the large battery markets.
+- **Both mechanisms,** at native 5-, 15-, 30- and 60-minute intervals.
+- **The data-center buyers are here.** PJM, MISO and ERCOT have the fastest data-center growth.
+- **Volatile enough for skill to show:** deep negative prices in Australia and California, scarcity spikes in Texas and Britain, winter gas spikes in New England.
+
+## Later markets
+
+| Phase                       | Markets                                                                                       | What unlocks them                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Phase 2, first half of 2027 | Japan (JEPX), Alberta (real-time only)                                                        | Japan's download terms; Alberta's free API key      |
+| Phase 3                     | Mainland Europe day-ahead, India, Chile (advisory), Philippines, Singapore, South Korea, Mexico, Brazil | A data licence or verified terms, market by market |
+| Watch-list                  | Nigeria, West African Power Pool, South Africa (SAWEM), Southern African Power Pool, Kenya    | Public hourly prices                                |
+
+Mainland Europe is missing from launch because exchanges own its day-ahead prices. EPEX SPOT's data terms forbid using them to validate any algorithmic process without written consent, and Nord Pool's redistribution licences start at €5,500 a year. No African market publishes hourly wholesale prices today. Nigeria's distribution companies buy under private bilateral contracts, and the regulator publishes only monthly totals.

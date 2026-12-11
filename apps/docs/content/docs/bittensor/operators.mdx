@@ -1,0 +1,57 @@
+---
+title: Running a node
+description: What a miner and a validator need, and the steps each one follows every round.
+---
+
+Anyone can run a miner. A validator needs stake and a US-hosted server.
+
+<Tabs items={['Miner', 'Validator']}>
+<Tab value="Miner">
+
+### Needs
+
+| Item       | Requirement                                                                |
+| ---------- | -------------------------------------------------------------------------- |
+| Machine    | Any; the reference miner runs on 2 CPU cores and 4 GB of memory            |
+| Network    | A public HTTPS endpoint for reveals, or the push path only                 |
+| Wallet     | A coldkey and a hotkey registered on Alken                                 |
+| Data       | Whatever the miner's method uses; public price history is enough to start |
+
+### Each round
+
+1. Derive each public scenario from the finalized seed block and the signed list of customers who opted into that round.
+2. Build one proposal per public scenario. A separate private assignment goes directly to the customer service and stays out of the bundle.
+3. Post the bundle commitment on chain before the deadline.
+4. Push or serve the complete reveal as soon as the window opens. Allow time for verification and inclusion in a quorum-signed batch anchored before the window closes. Keep the inclusion proof.
+5. Check the public score in the relevant mechanism, market and template. A well-formed idle schedule is a submitted decision. A missed or malformed one incurs the [missed-submission rule](/docs/architecture/scoring).
+
+The reference miner replays the baseline. Matching the baseline contributes zero improvement.
+
+</Tab>
+<Tab value="Validator">
+
+### Needs
+
+| Item       | Requirement                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| Machine    | A US-hosted server with 2 CPU cores, 8 GB of memory and 50 GB of disk                    |
+| Network    | A public HTTPS endpoint for relays                                                       |
+| Wallet     | A hotkey with enough stake to hold a validator permit                                     |
+| Data keys  | Free accounts for PJM Data Miner 2 and ERCOT's public API                                |
+| Chain      | Access to a subtensor node, and an archive node for catching up                          |
+
+Validators need US access to fetch ERCOT and SPP files. An individual timeout delays that validator's verification. Only a certified shared decision can void a public scenario.
+
+### Each round
+
+1. Fix the voter set from validator permits at the finalized round seed block. At the commit deadline, record each miner’s last eligible commitment.
+2. Fetch and verify full public reveals, retain the batch index and bytes, and sign [receipt batches](/docs/bittensor/commitments#receipts-and-recovery). A timely receipt needs signatures from strictly more than two thirds of the seed-block validator set and inclusion on the finalized chain inside the reveal window. Relay and recover public proofs and bundles as needed.
+3. At the template's scheduled checkpoint, independently verify receipts, the official price and generation revisions, and the baseline history. Verify the candidate for the current certification attempt and confirm its finalized certificate for the round, market, template and checkpoint. If an input cannot be verified locally, retry and abstain. Settlement waits for a verified [manifest certificate](/docs/architecture/data#settlement-manifest) from the required quorum.
+4. Replay the certified public inputs and the feasible schedule or conditional policy. Update the 14-day window and set each mechanism's weights separately at each tempo. A private planner assignment does not affect public eligibility or rewards.
+
+</Tab>
+</Tabs>
+
+## Public leaderboard
+
+The owner publishes public scores by mechanism, market and template. Published evidence includes the rules, seed block, opt-in list, commitments, original reveals, anchored receipt proofs and settlement certificates with source references and digests. A verifier fetches the named source revisions under the operator's data terms. Private asset inputs, schedules and outcomes stay outside this record.

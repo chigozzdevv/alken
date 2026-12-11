@@ -1,0 +1,103 @@
+---
+title: Scenarios
+description: What a scenario is, how a round's scenarios are drawn, and the ranges their assets come from.
+---
+
+A scenario is one asset, in one market, at one price location, for one operating day, in one round. Miners schedule it; validators score it.
+
+| Field         | Example                                    |
+| ------------- | ------------------------------------------ |
+| Round         | `2026-12-23/day-ahead-2`                   |
+| Market        | `ercot`                                    |
+| Location      | `HB_NORTH`                                 |
+| Template      | `storage`                                  |
+| Asset         | 20 MW, 40 MWh, 86% round-trip, $4/MWh wear |
+| Operating day | 23 December 2026, in Texas time            |
+
+The full field list is in [Schedule format](/docs/reference/schedule-format).
+
+## How many
+
+Each round has six scenarios per market: two per asset template. Producer scenarios run in ERCOT and CAISO at launch. In the other markets, the two producer slots go to storage and consumer.
+
+| Round        | Markets | Scenarios |
+| ------------ | ------- | --------- |
+| Day-ahead 1  | 1       | 6         |
+| Day-ahead 2  | 7       | 42        |
+| Real-time 1  | 2       | 12        |
+| Real-time 2  | 9       | 54        |
+| **A day**    |         | **114**, plus assets opted into the public benchmark |
+
+## Drawn from the chain
+
+The synthetic scenarios of a round come from a seed: the hash of the first block whose timestamp is at or after the round's commit time minus 24 hours. Nobody knows that hash in advance, and once the block exists everyone can read it.
+
+Each random choice $$j$$ in the round uses
+
+$$
+u_j = \frac{\operatorname{int}\left(\operatorname{SHA256}(\text{seed} \,\|\, \text{round} \,\|\, j)\right)}{2^{256}}
+$$
+
+a number in $$[0, 1)$$ that maps to a location, a template slot and each asset parameter in a fixed order. SHA-256 works the same in every language, so a miner in Rust and a validator in Python derive the same scenarios.
+
+## Customer assets
+
+Only assets explicitly opted into the public benchmark for this day and mechanism enter the round. The owner signs the list when it freezes at T − 24 hours. It identifies customer scenarios, location, operating inputs and asset parameters. The resulting submissions and scores are public. The operator can withdraw before the freeze. Private jobs stay between the operator, the customer service and its authorized assigned planner. They contribute no public scores or weights. See [Customer API](/docs/architecture/api).
+
+## Locations
+
+| Market | Locations                                                         |
+| ------ | ----------------------------------------------------------------- |
+| ERCOT  | Hubs: `HB_NORTH`, `HB_HOUSTON`, `HB_SOUTH`, `HB_WEST`              |
+| CAISO  | Trading hubs: `TH_NP15_GEN-APND`, `TH_SP15_GEN-APND`, `TH_ZP26_GEN-APND` |
+| PJM    | Hubs, starting with `WESTERN HUB`                                 |
+| MISO   | Hubs: `ILLINOIS.HUB`, `INDIANA.HUB`, `MICHIGAN.HUB`, `MINN.HUB`, `ARKANSAS.HUB`, `LOUISIANA.HUB`, `TEXAS.HUB`, `MS.HUB` |
+| SPP    | Hubs: `SPPNORTH_HUB`, `SPPSOUTH_HUB`                              |
+| NYISO  | Zones, starting with `N.Y.C.`, `LONGIL`, `CAPITL`, `WEST`         |
+| ISO-NE | `.H.INTERNAL_HUB` and the load zones                              |
+| IESO   | Ontario Zonal Price                                               |
+| NEM    | Regions: `NSW1`, `QLD1`, `VIC1`, `SA1`, `TAS1`                    |
+| WEM    | The single market price                                           |
+| GB     | The single system price                                           |
+
+
+## Asset ranges
+
+These are initial ranges, chosen to cover real assets. Values are drawn uniformly unless a list is given. Money is in the market's currency; the ranges below are in US dollars and are scaled by a fixed rate per currency (see [Parameters](/docs/reference/parameters)).
+
+**Storage**
+
+| Parameter                   | Range                          |
+| --------------------------- | ------------------------------ |
+| Power $$P$$                   | 1, 2, 5, 10, 20, 50 or 100 MW  |
+| Duration $$E/P$$              | 1, 2, 4 or 8 hours             |
+| Round-trip efficiency $$\eta$$ | 0.80 to 0.92                  |
+| Wear cost $$\delta$$          | $2 to $10 per MWh discharged   |
+| Starting charge             | Half full for synthetic storage. Customer assets use the declared starting charge. |
+
+**Producer: solar or wind with a battery**
+
+| Parameter                        | Range                                     |
+| -------------------------------- | ----------------------------------------- |
+| Plant                            | Solar or wind, 20 to 300 MW               |
+| Battery power                    | 25% to 100% of the plant's capacity       |
+| Battery duration                 | 2 or 4 hours                              |
+| Connection limit $$X$$             | 80% to 100% of the plant's capacity       |
+| May charge from the grid         | Yes or no                                 |
+| Production credit $$\kappa$$       | $0 to $30 per MWh generated               |
+
+The plant's available output each interval comes from the market's published generation data for a real plant or region, scaled to the plant's size. See [Price data](/docs/architecture/data).
+
+**Flexible consumer**
+
+| Profile      | Size           | Lowest load | Daily energy need       | Ramp, per hour       | Value of energy $$\nu$$ |
+| ------------ | -------------- | ----------- | ----------------------- | -------------------- | --------------------- |
+| Data center  | 10 to 300 MW   | 75% of size | 95% of a full day       | 100% of size         | $1,000/MWh            |
+| Factory      | 5 to 100 MW    | 50% of size | 80% of a full day       | 50% of size          | $300/MWh              |
+| Crypto miner | 5 to 200 MW    | 0           | None                    | 100% of size         | $30 to $80/MWh        |
+
+The data-center profile follows a field test in which an AI data center cut 25% of its load for three hours with a 15-minute ramp. Crypto miners can stop almost completely, and their value of energy comes from what a MWh earns in mining.
+
+## Why random
+
+If the assets never changed, miners could tune to one battery at one hub. Drawing new assets every round rewards methods that work for any asset, which is what customers need. Opted-in customer scenarios use the same public scoring rules. Miners can identify them from the signed list.

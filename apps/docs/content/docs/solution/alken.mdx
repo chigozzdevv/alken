@@ -1,0 +1,44 @@
+---
+title: What Alken does
+description: An open competition for operating schedules, scored in money against official prices, for every kind of flexible asset.
+---
+
+Alken asks miners to schedule the same public assets and ranks their feasible plans against official market data. A customer can request a private plan from a ranked planner or opt into a public round.
+
+## Schedules, not forecasts
+
+A price forecast is only worth what the decision built on it earns. Getting the two most expensive hours right matters more to a battery than a low average error. So Alken scores the decision itself: the profit a schedule would have made, after efficiency losses, wear and the asset's limits. A miner can forecast prices, weather or load in any way it likes; only the money counts.
+
+## Skill, not luck
+
+Three choices keep the score honest:
+
+- **Against a baseline.** In our test on California prices, a plan with no intelligence, replaying yesterday's best schedule, earned 84% of the best possible over two weeks. A score of "share of the best" would reward that. Alken pays only for the gap a miner closes between the baseline and the best.
+- **Money-weighted over 14 days.** Profits are summed over the window before dividing, so a quiet day with little money at stake can't swing a score.
+- **Many price paths.** Eleven markets and many hubs give more than 20 partly independent price paths a day. One hub gives one.
+
+## Full scope from the start
+
+| Dimension   | At launch                                                                 |
+| ----------- | ------------------------------------------------------------------------- |
+| Assets      | Storage, producers (solar or wind with a battery) and flexible consumers  |
+| Mechanisms  | Day-ahead and real-time                                                   |
+| Markets     | Eleven, on three continents                                               |
+| Intervals   | Each market's own: 5, 15, 30 or 60 minutes                                |
+
+Producer scenarios start in ERCOT and CAISO and reach every launch market in 2027. Launch scoring covers energy prices only. Ancillary services, capacity and demand-response payments come later.
+
+## What changes for an asset owner
+
+|                         | Today                           | With Alken                                                     |
+| ----------------------- | ------------------------------- | -------------------------------------------------------------- |
+| Who builds the schedule | One vendor's model              | The best-scoring of many competing miners                     |
+| How quality is checked | The vendor's own reports | Reproducible public competition scores and a customer report for the delivered plan |
+| Switching cost          | A new contract                  | Try Alken's schedule next to the current one                  |
+
+## Why Bittensor
+
+- **Payment for proven skill, every day.** Bittensor pays miners continuously in proportion to their scores, instead of one-off contest prizes.
+- **Scores anyone can recompute.** Validators verify the same receipt proofs and certified data revisions, then replay public schedules independently.
+- **Native building blocks.** On-chain commitments seal schedules before the deadline, two incentive mechanisms split day-ahead from real-time work, and timelocked weight commits stop validators copying each other.
+- **Revenue tied to rewards.** Customer fees buy the subnet's alpha token, so demand from asset owners raises the value of what miners earn.

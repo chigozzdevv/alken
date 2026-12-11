@@ -1,0 +1,48 @@
+---
+title: Customers and revenue
+description: Who pays for schedules, how much they pay today, and how that money reaches miners.
+---
+
+## Who pays
+
+| Customer                         | What they buy                                    | What they pay today                                            |
+| -------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
+| Battery owners and optimizers    | Daily charge and discharge schedules             | 3–10% of revenue, or a floor plus an 80:20 or 85:15 split      |
+| Hybrid plant owners              | Sell, store and curtail schedules                | Usually bundled into the plant's offtake or optimizer contract |
+| Data centers and factories       | When to cut back, within their energy needs      | Demand-response programmes, or nothing                         |
+| Crypto miners                    | When to switch off                               | Their own rules of thumb, or curtailment programmes            |
+
+There were 632 hybrid plants in the US at the end of 2025, with 67 GW of generation and 20 GW / 60 GWh of storage. 86% of the hybrid queue is solar plus storage.
+
+Operators use the public ranking for their mechanism, market and asset type to select a planner. Private jobs share operating inputs with the customer service and the authorized assigned planner. Operators may explicitly publish an asset as a benchmark, including its operating parameters and resulting plans. Private results stay outside the leaderboard. See [Customer API](/docs/architecture/api).
+
+## How customers pay
+
+Customers pay a monthly fee per MW of asset they register. We set the fee with pilot customers. Today's optimizer fees give its range: at 3–10% of revenue,
+
+| Market | Battery revenue per MW-year                  | 3–10% of it, per MW-month |
+| ------ | -------------------------------------------- | ------------------------- |
+| ERCOT  | $29,400 (2025 average)                       | $74 – $245                |
+| GB     | £47,000 – £99,000 (Dec 2025 – Sep 2026)       | £118 – £825               |
+
+A 100 MW ERCOT fleet at 5% would pay about $12,250 a month.
+
+## How the money reaches miners
+
+The subnet owner uses customer fees to buy Alken's alpha token on its subnet pool. Miners are paid in alpha, so customer demand raises the value of their rewards. Purchases are on chain, where anyone can check them.
+
+## Size of the market
+
+These are ceilings, not revenue forecasts:
+
+- **ERCOT:** 18.7 GW × $29.4 per kW-year ≈ $550M a year of battery revenue. Optimizer fees of 3–10% make a $16–55M yearly fee pool.
+- **GB:** 8.5 GW × £47k–£99k per MW-year ≈ £0.4–0.84B a year. Fees of 3–10% make £12–84M.
+
+## Going to market
+
+1. **Public leaderboard.** Scores per mechanism, market and asset type, updated daily, which anyone can recompute from the public benchmark. None exists today for ERCOT or CAISO.
+2. **Second-opinion schedules.** Owners run Alken's schedule next to their current optimizer's and compare, with no change to operations.
+3. **Pilots** with battery operators in the most volatile markets: ERCOT, CAISO, GB and the NEM.
+4. **Then** hybrid plants and flexible loads, starting where data centers are growing fastest: PJM, MISO and ERCOT.
+
+The incumbents are strong: Tesla Autobidder, Fluence Mosaic, Ascend, Tyba and Habitat. Alken competes on proof and on price, not on claims.

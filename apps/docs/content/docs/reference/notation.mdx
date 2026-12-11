@@ -1,0 +1,54 @@
+---
+title: Notation
+description: Every symbol used in these docs.
+---
+
+| Symbol                     | Meaning                                                    | Unit            |
+| -------------------------- | ---------------------------------------------------------- | --------------- |
+| $$i, j$$                   | Miners                                                     |                 |
+| $$k$$                      | A scenario                                                 |                 |
+| $$r$$                      | A round                                                    |                 |
+| $$m$$                      | A market                                                   |                 |
+| $$a$$                      | An asset template: storage, producer or consumer           |                 |
+| $$q$$                      | Mechanism (day-ahead or real-time)                         |                 |
+| $$t$$                      | An interval                                                |                 |
+| $$\Delta$$                 | Interval length                                            | hours           |
+| $$\lambda_t$$              | Price in interval $$t$$ at the scenario's location         | currency per MWh |
+| $$\lambda^{\max}, \lambda^{\min}$$ | Highest and lowest price of the scenario's day     | currency per MWh |
+| $$P$$                      | Battery power rating                                       | MW              |
+| $$E$$                      | Battery usable energy                                      | MWh             |
+| $$\eta$$                   | Round-trip efficiency                                      |                 |
+| $$\delta$$                 | Wear cost per MWh discharged                               | currency per MWh |
+| $$p_t$$                    | Storage schedule: net power, positive to discharge         | MW              |
+| $$c_t, d_t$$               | Charge and discharge power after limits                    | MW              |
+| $$s_t$$                    | Stored energy at the end of interval $$t$$                 | MWh             |
+| $$V$$                      | End-of-day energy value                                    | currency        |
+| $$G$$                      | Producer plant capacity                                    | MW              |
+| $$P_b$$                    | Producer battery power rating                              | MW              |
+| $$X$$                      | Grid connection limit                                      | MW              |
+| $$R_t$$                    | Published regional solar or wind output                    | MW              |
+| $$g_t$$                    | Plant's available output                                   | MW              |
+| $$u_t$$                    | Producer schedule: share of available output to generate   | 0 to 1          |
+| $$q_t$$                    | Producer schedule: battery net power                       | MW              |
+| $$y_t$$                    | Generation                                                 | MW              |
+| $$x_t$$                    | Power sent to the grid                                     | MW              |
+| $$\kappa$$                 | Production credit per MWh generated                        | currency per MWh |
+| $$l_t$$                    | Consumer schedule: load                                    | MW              |
+| $$L^{\min}, L^{\max}$$     | Lowest load and full size                                  | MW              |
+| $$\rho$$                   | Ramp limit                                                 | MW per hour     |
+| $$W^{\min}$$               | Energy the consumer needs over the day                     | MWh             |
+| $$\sigma$$                 | Energy shortfall                                           | MWh             |
+| $$\nu$$                    | Value of energy to the consumer                            | currency per MWh |
+| $$\pi_{i,k}$$              | Miner $$i$$'s profit on scenario $$k$$                     | currency        |
+| $$b_k$$                    | Baseline profit                                            | currency        |
+| $$h_k$$                    | Best profit possible in hindsight                          | currency        |
+| $$g_k$$                    | Opportunity above baseline, $$h_k-b_k$$                    | currency        |
+| $$e_{i,k}$$                | Miner’s scoring contribution, including any missed submission | currency        |
+| $$S_{i,q,m,a}$$            | Score for one mechanism, market and template               |                 |
+| $$S_{i,q}$$                | Score for a mechanism                                      |                 |
+| $$\gamma$$                 | Weight exponent                                            |                 |
+| $$w_{i,q}$$                | Weight for a mechanism                                     |                 |
+| $$d_{ij}$$                 | Average schedule difference between two miners             |                 |
+| $$C_k$$                    | Asset power rating or size, for the duplicate test         | MW              |
+| $$H_{i,r}$$                | Commitment hash                                            | 32 bytes        |
+| $$B_{i,r}$$                | Bundle of a miner's schedules for a round                  |                 |

@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+.source/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets and keys
+.env
+.env.*
+.bittensor/
+wallets/
+*coldkey*
+*hotkeys*
+*.mnemonic
+
+# Local data
+*.sqlite
+*.db
+data/cache/
+
+# Firebase deploy cache
+.firebase/
+
+# OS
+.DS_Store
+
+# Local operation
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.egg-info/
+.ruff_cache/
+.alken/

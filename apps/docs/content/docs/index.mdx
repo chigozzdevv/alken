@@ -1,0 +1,54 @@
+---
+title: Overview
+description: Alken is a Bittensor subnet where miners compete to schedule batteries, power plants and flexible loads, scored in money against official market prices.
+---
+
+Batteries, solar and wind plants with storage, and flexible loads such as data centers earn their money from timing: when to buy, store, sell, consume or hold back. Alken turns that daily operating plan into an open competition. Miners submit schedules for these assets before the market decides its prices. Validators replay every schedule through the same simulator against the prices the market operator publishes afterwards. A miner earns when its public schedules beat a baseline, measured against the best feasible plan in hindsight. The public contest ranks planners separately for each mechanism, market and asset type. Customers can request a private plan or explicitly opt an asset into a public round.
+
+<SystemDiagram />
+
+## Who it serves
+
+| Asset                                    | Typical owner                                          | What a schedule decides, each interval                    |
+| ---------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------- |
+| Battery storage                          | Storage developers, utilities, optimizers              | Charge, discharge or stay idle                            |
+| Solar or wind plant with a battery       | Independent power producers                            | Sell, store or curtail                                    |
+| Flexible load                            | Data centers, factories, crypto miners                 | Consume or cut back, while meeting the day's energy need  |
+
+All three run on one simulator, in both of Alken's [mechanisms](/docs/bittensor/subnet): day-ahead and real-time.
+
+## Coverage at launch
+
+At launch, Alken's scenarios come from eleven markets on three continents: the seven US grid markets (ERCOT, CAISO, PJM, MISO, SPP, NYISO and ISO-NE), Ontario, Australia's two markets and Great Britain. Together they hold about 59 GW of grid batteries. Japan and Alberta follow in 2027. Mainland Europe joins once we license exchange price data, and African markets join as soon as they publish hourly prices. See [Markets](/docs/solution/markets).
+
+## What Alken is not
+
+- **A price forecast feed.** Miners may forecast however they like. Alken scores the decision, in money, and customers receive schedules, never raw prices.
+- **A trading venue.** Alken never bids into a market. Customers decide whether to follow a schedule.
+- **A controller.** Alken sends schedules. It never connects to a physical asset.
+- **Paid for ancillary services, capacity or demand response at launch.** Launch scoring covers energy prices only. The other revenue streams are on the [roadmap](/docs/roadmap).
+
+## The four sections
+
+<Cards>
+  <Card
+    title="Proposed Solution"
+    href="/docs/solution/problem"
+    description="The problem, what Alken does, who pays and which markets it covers."
+  />
+  <Card
+    title="Technical Architecture"
+    href="/docs/architecture/components"
+    description="Components, rounds, scenarios, asset models, scoring, data and threats."
+  />
+  <Card
+    title="Bittensor Integration Plan"
+    href="/docs/bittensor/subnet"
+    description="Mechanisms, commit and reveal, weights, emissions and running a node."
+  />
+  <Card
+    title="Initial Roadmap"
+    href="/docs/roadmap"
+    description="From the localnet prototype to testnet, mainnet and more markets."
+  />
+</Cards>

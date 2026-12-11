@@ -1,0 +1,66 @@
+---
+title: Customer API
+description: How an operator supplies the starting conditions, receives a feasible plan and retrieves its simulated result.
+---
+
+A schedule is identified by the asset, the market's operating day and the mechanism, either `day-ahead` or `real-time`. An ERCOT battery can receive both an hourly plan and a 15-minute plan for the same day. Each has its own inputs, delivery record and result.
+
+## Register and supply the operating state
+
+Register the template, market, supported location and equipment limits once. Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For real-time plans, include existing contracted interval volumes and their prices when a position-specific cashflow is requested. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
+
+The API validates the state against the asset limits and freezes an input revision. A job with missing or invalid required state returns `unavailable`. This applies to the fallback planner too. Synthetic benchmark starting values are only for synthetic assets.
+
+## Who can see a job
+
+| Customer choice | Who receives the inputs and plan | How delivery works |
+| --- | --- | --- |
+| Private, the default | Customer, Alken's customer service and the assigned planner authorized by the customer. Only information needed to plan is sent to that planner. | The service freezes inputs at the public commit deadline T and assigns the highest-ranked available, consenting, authorized planner for the mechanism, market and template. It uses the last published 14-day ranking available before T. The planner returns its proposal on an authenticated private channel by T + 30 minutes. |
+| Public benchmark, by explicit opt-in for that day and mechanism | Anyone can read the scenario's location, template, operating state, asset parameters, submitted schedules and scores. The public identifier omits the customer's name and account ID. Equipment details may still identify a site. | The operator opts in and supplies publishable inputs before the list freezes at T − 24 hours. Every miner can plan the scenario. At delivery, the service uses the highest-ranked eligible miner in that same ranking with a verified timely reveal and a well-formed schedule for this asset. |
+
+Both paths rank eligible planners by descending public pair score. Ties use ascending hotkey public-key bytes. The customer service prepares the fallback even when the ranking is empty. A private job and its results stay out of public scenario lists, reveals, scores and weights. The operator can change a future public job back to private before its list freezes. The operator must agree to the listed disclosures before publication. Previously published rounds remain available for independent replay.
+
+## The delivered plan
+
+The service prepares a baseline from the same frozen inputs and data available before T. It makes the delivery decision using the valid proposals and public inclusion proofs it can verify by T + 30 minutes. A proof recovered later can establish public scoring eligibility without replacing a plan already issued. When no eligible planner supplies a valid proposal by delivery time, it returns this plan with `source: baseline`. If neither plan can be prepared from the required inputs, the customer receives `unavailable` and a reason. For a day-ahead ERCOT job, delivery is due at 13:30 UTC on the preceding day.
+
+The service runs a well-formed proposal through the shared asset model **before delivery**. Storage and consumer plans contain the feasible values the customer can use. A customer plan that falls short of a required daily load is ineligible for delivery. The same check applies to a fallback plan. The simulator advances from the issued values at each interval. For a hybrid plant, delivery contains the output shares, battery requests and the versioned rule that limits each action to the generation observed in that interval, available charge and connection capacity. This is a conditional operating policy. The realized generation series is only known at settlement.
+
+For example, a 40 MWh battery starts with 20 MWh stored, has a 20 MW rating and 86% round-trip efficiency. A request to charge at 20 MW in each of the first two hours produces **20.000 MW, then 1.566 MW** of feasible charging. In hour two, only 1.56655 MWh of grid energy fits. The three-decimal wire value rounds inward. The operator receives those values and the result replays them.
+
+An immutable `plan_id` identifies the issued schedule or conditional policy. Its delivery record retains the input revision, simulator version, source, original submission reference (public commitment and scenario, private job record, or baseline revision) and the issued actions. Repeated reads and webhooks identify the same plan. Settlement uses this record even if rankings or operator estimates have since changed. Results are labeled **simulated** and compare the plan, baseline and hindsight using the same inputs. A GB benchmark with zero contract volume is labeled as such. A customer-specific GB cashflow additionally needs their contracted volumes and prices.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/v1/assets` | Register an asset and its equipment limits |
+| GET | `/v1/assets/{id}` | Read the asset and its status |
+| DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and the visibility choice until the applicable cutoff |
+| GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Retrieve the issued plan or its status |
+| GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Retrieve settlement status and simulated results for that plan ID |
+| POST | `/v1/webhooks` | Subscribe to notifications carrying the asset, day, mechanism and plan ID |
+
+Private resources require the owning customer's API key. The API returns plans and modeled results. The operator decides whether to bid or follow the schedule.
+
+The following excerpt shows the first three hourly intervals. Full responses include one value per interval. Storage uses signed `net_mw` with charging negative, consumers use `load_mw`, and producers use `output_share` and `battery_mw` with the conditional rule.
+
+```json
+{
+  "asset": "ast_7h2k",
+  "day": "2026-12-23",
+  "mechanism": "day-ahead",
+  "round": "2026-12-23/day-ahead-2",
+  "plan_id": "plan_834",
+  "input_revision": "inputs_42",
+  "template": "storage",
+  "interval_minutes": 60,
+  "net_mw": ["-20.000", "-1.566", "0.000"],
+  "source": "miner"
+}
+```
+
+## Payment
+
+Customers pay a monthly fee per registered MW. The owner uses the fees to buy Alken's alpha on chain. See [Customers and revenue](/docs/solution/customers).

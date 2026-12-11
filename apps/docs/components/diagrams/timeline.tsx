@@ -1,0 +1,46 @@
+import { cn } from '@site/lib/cn';
+
+export type Milestone = {
+  date: string;
+  title: string;
+  status: 'done' | 'now' | 'next';
+  items: string[];
+};
+
+const dot = {
+  done: 'bg-fd-foreground/60 border-transparent',
+  now: 'bg-alken-green border-alken-green ring-4 ring-alken-green/20',
+  next: 'bg-fd-background border-fd-foreground/30',
+};
+
+export function Timeline({ milestones }: { milestones: Milestone[] }) {
+  return (
+    <ol className="not-prose relative my-8 ms-2 border-s border-fd-border">
+      {milestones.map((m) => (
+        <li key={m.title} className="relative ps-7 pb-8 last:pb-0">
+          <span
+            aria-hidden
+            className={cn(
+              'absolute -start-[6.5px] top-1.5 size-3 rounded-full border',
+              dot[m.status],
+            )}
+          />
+          <p className="text-xs font-medium tracking-wide text-fd-muted-foreground uppercase">
+            {m.date}
+          </p>
+          <h3 className="mt-1 font-display text-base font-semibold text-fd-foreground">
+            {m.title}
+          </h3>
+          <ul className="mt-2 space-y-1 text-sm leading-6 text-fd-muted-foreground">
+            {m.items.map((item) => (
+              <li key={item} className="flex gap-2">
+                <span aria-hidden className="mt-2.5 size-1 shrink-0 rounded-full bg-fd-foreground/30" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  );
+}

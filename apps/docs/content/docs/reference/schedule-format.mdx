@@ -1,0 +1,107 @@
+---
+title: Schedule format
+description: The exact shape of a scenario, a bundle and a reveal.
+---
+
+All times are UTC in ISO 8601. All power values are MW. Money is in the market's currency.
+
+## Scenario
+
+```json title="scenario"
+{
+  "id": "2026-12-23/day-ahead-2/ercot/03",
+  "round": "2026-12-23/day-ahead-2",
+  "market": "ercot",
+  "location": "HB_NORTH",
+  "product": "da",
+  "template": "storage",
+  "day": "2026-12-23",
+  "start": "2026-12-23T06:00:00Z",
+  "interval_minutes": 60,
+  "intervals": 24,
+  "currency": "USD",
+  "asset": {
+    "power_mw": 20,
+    "energy_mwh": 40,
+    "round_trip_efficiency": 0.86,
+    "wear_cost_per_mwh": 4.0,
+    "start_energy_mwh": 20
+  },
+  "source": "synthetic"
+}
+```
+
+Only jobs the operator explicitly opts into the public benchmark have `"source": "customer"` and appear in the owner's signed list. Their published inputs carry the operator's measured or expected state for this day and mechanism. Private jobs are outside the public scenario and bundle formats.
+
+### Asset fields by template
+
+| Template | Fields                                                                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| storage  | `power_mw`, `energy_mwh`, `round_trip_efficiency`, `wear_cost_per_mwh`, `start_energy_mwh`                                                |
+| producer | `plant`: `solar` or `wind`, `capacity_mw`, `connection_mw`, `grid_charging`, `production_credit_per_mwh`, `generation_region`, and a `battery` object with the storage fields |
+| consumer | `profile`, `max_mw`, `min_mw`, `ramp_mw_per_hour`, `min_energy_mwh`, `value_per_mwh`, `start_load_mw`                                                      |
+
+## Bundle
+
+A bundle holds one proposed schedule per public scenario in the generator's order. The examples below abbreviate arrays for display. A real submission must contain one numeric string per interval.
+
+```json title="bundle"
+{
+  "round": "2026-12-23/day-ahead-2",
+  "hotkey": "5F…",
+  "schedules": [
+    {
+      "scenario": "2026-12-23/day-ahead-2/ercot/03",
+      "net_mw": ["-20.000", "-20.000", "-12.500", "0.000", "…"]
+    },
+    {
+      "scenario": "2026-12-23/day-ahead-2/caiso/05",
+      "output_share": ["1.000", "1.000", "0.000", "…"],
+      "battery_mw": ["0.000", "-15.000", "…"]
+    },
+    {
+      "scenario": "2026-12-23/day-ahead-2/pjm/01",
+      "load_mw": ["80.000", "80.000", "60.000", "…"]
+    }
+  ]
+}
+```
+
+| Template | Keys per schedule              |
+| -------- | ------------------------------ |
+| storage  | `net_mw`                       |
+| producer | `output_share`, `battery_mw`   |
+| consumer | `load_mw`                      |
+
+### Accepted plans
+
+Verification hashes the original bundle bytes. For a well-formed schedule the shared asset projection separately produces the plan used for scoring and delivery. At each storage or load interval choose the nearest feasible three-decimal MW value to the request, resolving ties toward zero. Advance the state using that value. A producer plan records the three-decimal output shares in [0, 1], the signed battery requests in three-decimal MW and the versioned conditional rule for applying them to observed generation. Actual battery actions use the feasible MW grid. Calculated generation and export retain simulator precision for settlement. The same rule and starting state determine the interval actions during settlement. Each plan retains its source reference, model version and frozen input revision. A missing or malformed submission takes the [missed-submission rule](/docs/architecture/scoring) and cannot be selected for delivery.
+
+### Canonical form
+
+The hash is taken over the canonical form, so it must be exact:
+
+1. UTF-8 JSON, keys sorted, no whitespace.
+2. Every number as a string with exactly three decimals: `"-12.500"`, `"0.000"`.
+3. Schedules in the scenario generator's order.
+
+## Commitment
+
+```text
+H = SHA256( "alken/round/v1" || round || hotkey || canonical(bundle) || salt )
+```
+
+`round` and `hotkey` are UTF-8 strings; `salt` is 32 random bytes. `H` is posted as one 32-byte field of the miner's commitment for that deadline.
+
+## Reveal
+
+```json title="reveal"
+{
+  "round": "2026-12-23/day-ahead-2",
+  "hotkey": "5F…",
+  "salt": "9c1e…(64 hex characters)",
+  "bundle": { "…": "the bundle above" }
+}
+```
+
+The reveal is served at `GET /v1/reveal/{round}` on the miner's endpoint, or pushed to `POST /v1/reveal` on a validator's. Requests and responses are signed with `btauth/1`.

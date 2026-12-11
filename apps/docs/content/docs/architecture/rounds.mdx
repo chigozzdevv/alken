@@ -1,0 +1,58 @@
+---
+title: Rounds and deadlines
+description: Four rounds a day, each with fixed UTC times for scenarios, commit, reveal and scoring.
+---
+
+<RoundTimeline />
+
+Every round has a commit time T. Its scenarios are fixed at T − 24 h, miners commit by T, reveal by T + 30 min, and each asset template has a settlement checkpoint when the required market data is due. Customer delivery starts when the reveal window closes.
+
+## The four daily rounds
+
+Times are UTC. D is the operating day being scheduled.
+
+| Round        | Mechanism | Markets                                           | Commit by       | Reveal by       | Settlement checkpoint |
+| ------------ | --------- | ------------------------------------------------- | --------------- | --------------- | --------------- |
+| Day-ahead 1  | 0         | NYISO                                             | 08:00 on D − 1  | 08:30 on D − 1  | 18:00 on D − 1  |
+| Day-ahead 2  | 0         | ERCOT, CAISO, PJM, MISO, SPP, ISO-NE, IESO        | 13:00 on D − 1  | 13:30 on D − 1  | Storage and consumers at 00:00 on D. ERCOT and CAISO producers at 08:00 on D + 2. |
+| Real-time 1  | 1         | NEM, WEM                                          | 13:00 on D − 1  | 13:30 on D − 1  | 16:00 on D + 1  |
+| Real-time 2  | 1         | GB, ERCOT, CAISO, PJM, MISO, SPP, NYISO, ISO-NE, IESO | 22:00 on D − 1 | 22:30 on D − 1 | 08:00 on D + 2 |
+
+D is each market's own calendar day in its market time. For the NEM that is Australian Eastern Standard Time all year, so the NEM's day D starts at 14:00 UTC on D − 1.
+
+## How the times were chosen
+
+Three rules fix every time in the table:
+
+1. **Commit before the market's own deadline.** A day-ahead schedule is useful only if the owner can still submit it to the market's auction. A real-time schedule must be set before its day starts.
+2. **Reveal before any related price is published.** Otherwise a miner could see prices and then decide whether to reveal. This includes prices from neighbouring markets: New York's day-ahead results say a lot about PJM's and New England's.
+3. **Fixed UTC times, safe in both seasons.** The US, Britain and parts of Australia change clocks on different dates. Each time in the table holds in winter and in summer.
+
+Day-ahead offers close at these times, in UTC:
+
+| Market  | Winter | Summer |
+| ------- | ------ | ------ |
+| NYISO   | 10:00  | 09:00  |
+| ISO-NE  | 15:00  | 14:00  |
+| MISO    | 15:30  | 15:30  |
+| SPP     | 15:30  | 14:30  |
+| ERCOT   | 16:00  | 15:00  |
+| PJM     | 16:00  | 15:00  |
+| CAISO   | 18:00  | 17:00  |
+| IESO    | 15:00  | 15:00  |
+
+New York closes hours before the others, so it has a round of its own. Its results come out around 16:00 UTC in winter, after both day-ahead reveals have closed. MISO and IESO keep Eastern Standard Time all year.
+
+**If a market's day-ahead close falls before its round's commit time in either season, it moves to Day-ahead 1.**
+
+## Checking the deadline on chain
+
+Day-ahead 2 and Real-time 1 share the 13:00 deadline, so a miner posts three commitments a day, one per deadline, with one 32-byte hash per round. A commitment counts if it is in a block whose timestamp is earlier than the commit time. Blocks come about every 12 seconds, and each carries its timestamp, so every validator applies the same cut-off. A public reveal needs a [quorum receipt](/docs/bittensor/commitments#receipts-and-recovery) anchored inside the reveal window. A proof may reach an individual validator after the window closes.
+
+## Scoring times
+
+Day-ahead storage and consumers can settle as soon as the day-ahead price snapshot is due. At the Day-ahead 2 price checkpoint, capture the eligible price revision for every scenario location, including locations used only by producers. Producers reuse that snapshot with the same 00:00 UTC cutoff on D. A Texas or California producer needs the full operating day’s actual generation. Its day-ahead checkpoint is 08:00 UTC on D + 2, the same time as Real-time 2. Its price product remains day-ahead. For a Wednesday operating day, the customer still receives the plan on Tuesday and the producer result is due on Friday morning UTC.
+
+Each result becomes final only after validators certify the [settlement manifest](/docs/architecture/data#settlement-manifest) for its round, market and template. While certification or input recovery is outstanding, its public status is pending.
+
+Real-time rounds are scored 24 hours after the last market day in the round ends, so late five-minute files have time to arrive. California's day D ends at 08:00 UTC on D + 1 in winter, so Real-time 2 is scored at 08:00 UTC on D + 2. Western Australia's day D ends at 16:00 UTC on D, so Real-time 1 is scored at 16:00 UTC on D + 1.

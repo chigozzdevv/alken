@@ -1,0 +1,78 @@
+---
+title: How a round works
+description: One round, from the scenarios to the weights, with a worked score.
+---
+
+A round is one batch of scenarios with one deadline. Alken runs four rounds a day: two for the day-ahead mechanism and two for the real-time mechanism. See [Rounds and deadlines](/docs/architecture/rounds) for their times.
+
+<RoundTimeline />
+
+<Steps>
+<Step>
+
+### Scenarios are fixed
+
+The scenario list freezes 24 hours before the deadline. Each entry describes one asset, location, mechanism and operating day. Miners and validators derive the synthetic scenarios from a Bittensor block hash. Customer assets join only when their operators explicitly opt into public disclosure before the list freezes. [Scenarios](/docs/architecture/scenarios)
+
+</Step>
+<Step>
+
+### Miners build schedules
+
+Each miner produces a schedule for every scenario: one value per market interval, such as 24 hourly values for a day-ahead battery or 288 five-minute values for a real-time one. Miners can use any data and any method.
+
+</Step>
+<Step>
+
+### Commit
+
+Before the deadline, each miner posts a 32-byte hash of its schedules to the chain. Nobody can see the schedules yet, so nobody can copy them. See [Commit and reveal](/docs/bittensor/commitments).
+
+</Step>
+<Step>
+
+### Reveal
+
+During the next 30 minutes, validators check each public bundle against its commitment. A batch receipt signed by more than two thirds of the round’s validators must be included on the finalized chain inside that window. Other validators can recover the same bundle and proof afterwards. [Commit and reveal](/docs/bittensor/commitments#receipts-and-recovery)
+
+</Step>
+<Step>
+
+### Customers get their schedules
+
+At the delivery cutoff, the customer API returns a feasible plan identified by asset, operating day and mechanism. For a private job it uses the authorized planner’s private response. For an opted-in job it uses the best-ranked qualifying public response available in time. Both paths use the frozen starting inputs and can fall back to the baseline. [Customer API](/docs/architecture/api)
+
+</Step>
+<Step>
+
+### Prices are published, and validators score
+
+Each validator verifies the certified versions of the official prices and other required inputs. Solar and wind scenarios wait for actual generation. The simulator replays the feasible plan or conditional policy and compares the modeled result with the baseline and hindsight benchmark. A missing submission loses the available improvement on a positive-gap scenario. [Scoring](/docs/architecture/scoring)
+
+</Step>
+<Step>
+
+### Weights and emissions
+
+Each validator turns scores into weights for each of the two mechanisms and sets them on chain. Bittensor's Yuma consensus combines the validators' weights and pays miners. See [Weights and emissions](/docs/bittensor/weights).
+
+</Step>
+</Steps>
+
+## A worked score
+
+These illustrative figures cover one mechanism, one market and one asset type with valid submissions across a 14-day window.
+
+| Over the window                    | Profit  |
+| ---------------------------------- | ------- |
+| Best schedule possible in hindsight | $6,000 |
+| Baseline: replay yesterday's best plan | $5,040 |
+| Miner's schedules                  | $5,520  |
+
+The baseline earns 84% of the hindsight profit in this example. The score measures the share of the remaining $960 that the miner captured.
+
+$$
+S = \frac{5520 - 5040}{6000 - 5040} = \frac{480}{960} = 0.50
+$$
+
+A score of 0 means no better than the baseline, 1 means as good as perfect hindsight, and below 0 means worse than the baseline. Only positive scores earn.

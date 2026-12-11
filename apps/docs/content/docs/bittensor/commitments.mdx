@@ -1,0 +1,63 @@
+---
+title: Commit and reveal
+description: How a miner seals its schedules on chain before the deadline and opens them after it.
+---
+
+Commit and reveal lets every miner submit before the deadline without anyone seeing anyone else's schedules until it has passed.
+
+<CommitReveal />
+
+## The bundle
+
+For each round, a miner's bundle holds one schedule for every scenario in the round. It is written in a canonical form, so the same schedules always give the same bytes:
+
+- JSON with keys sorted and no whitespace.
+- Every MW value as a decimal string with exactly three decimals, such as `"-12.500"`.
+- Scenarios in the order the scenario generator lists them.
+
+The full format is on the [Schedule format](/docs/reference/schedule-format) page.
+
+## Commit
+
+The miner picks a fresh random 32-byte salt and computes
+
+$$
+H_{i,r} = \operatorname{SHA256}\left(\texttt{alken/round/v1} \,\|\, r \,\|\, \text{hotkey}_i \,\|\, \operatorname{canon}(B_{i,r}) \,\|\, \text{salt}_{i,r}\right)
+$$
+
+where $$r$$ is the round ID and $$B_{i,r}$$ the bundle. The prefix keeps Alken's hashes from ever matching another use of SHA-256. The hotkey ties the hash to this miner, so another miner can't post the same hash and later claim the bundle. The salt stops anyone from guessing a bundle and checking it against the hash.
+
+The miner posts the hash with the Commitments pallet's `set_commitment` call before the deadline. Two rounds close at 13:00 UTC, so a miner posts three commitments a day, one per deadline, with one 32-byte field per round. The chain stores each commitment with the block it was made in, and charges a small deposit.
+
+A miner may commit again before the deadline. The last commitment in a block before the deadline counts.
+
+## Reveal
+
+During the 30-minute reveal window the miner makes its public bundle and salt available to the round’s validators. Either transport can deliver it for a receipt:
+
+- **Pull.** The miner publishes an HTTPS endpoint on chain with `serve_axon`, and validators fetch the reveal from it.
+- **Push.** The miner sends the reveal to validators directly, allowing time to obtain a quorum receipt.
+
+Every request is signed with the sender's hotkey.
+
+## Receipts and recovery
+
+**Who can issue a receipt.** The permitted validator hotkeys at the round’s finalized seed block form its fixed voter set. A quorum is strictly more than two thirds of those hotkeys, counted once each. With two validators both must sign. Before acknowledging a batch, each signer downloads every full public reveal, verifies its miner, round, salt and pre-deadline commitment, and retains the bytes and the batch index. A malformed entry can be marked missing under the scoring rules while the rest of a verifiable bundle remains eligible.
+
+**What the receipt covers.** The receipt uses UTF-8 compact JSON with sorted object keys throughout. Hash the reveal object containing `round`, `hotkey`, lowercase hexadecimal `salt` and the [canonical bundle](/docs/reference/schedule-format). Each leaf is `SHA256(0x00 || JSON([genesis_hash, netuid, round, hotkey, reveal_digest]))`. Both hashes in the JSON are lowercase hexadecimal with no `0x` prefix and `netuid` is an integer. Sort distinct leaf hashes by bytes and hash each ordered sibling pair as `SHA256(0x01 || left || right)`. Duplicate an unpaired final hash at each level that has more than one node. The empty root is `SHA256(0x00)` and has leaf count zero.
+
+Sign the encoded array `["alken/receipts/1", genesis_hash, netuid, seed_block_hash, round_ids, leaf_count, root]` with each signing validator’s hotkey. Round IDs are sorted, hashes use the same hexadecimal encoding and each leaf must belong to a listed round. Keep the two 13:00 rounds in the same batch only when they have the same seed block and voter set.
+
+**When a receipt counts.** Any participant can anchor the header and the quorum’s hotkey signatures in a successful `System.remark_with_event` transaction. The batch shares the transaction cost across its reveals and uses a separate call from a miner’s commitment. More batches may follow within the window. To be timely the transaction must appear on the finalized chain in a block whose timestamp is at or after commit and strictly before reveal close. Finality can be observed later. Submit early enough for verification, signing and inclusion. A local arrival timestamp alone cannot establish eligibility.
+
+For example, a receipt in a finalized 13:29 block counts for a 13:30 close, even if a validator downloads its proof at 13:31. A receipt first included in the 13:31 block misses the window.
+
+**How to recover it.** Validators recover the list of accepted batches from finalized blocks and request missing batch indices, Merkle paths and full reveals from any signer or public mirror. Signers retain and serve these public artifacts for at least the 14-day score window plus the last settlement delay. The leaderboard archives them with the historical result. A delayed relay with an anchored proof still qualifies. If an anchored batch cannot be recovered, its affected settlement stays pending until recovery. With no timely receipt for a miner in a working round, the affected submission counts as missing. Validators can anchor an explicitly empty, quorum-signed batch for a round with no reveals. An absence of any qualifying batch for a round records a receipt-service outage and voids that public round for everyone once certified.
+
+## Reading the chain
+
+Validators record commitments from each block as it arrives. A validator that was offline during a deadline reads the missing blocks from an archive node, since ordinary nodes keep only recent state.
+
+## Cost on chain
+
+The three daily miner commitments carry four 32-byte schedule hashes in total. Receipt anchoring adds one fee-paying transaction per signed batch, independent of the number of schedules in it. The payer can be a validator or another participant.

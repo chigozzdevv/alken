@@ -1,0 +1,69 @@
+---
+title: Weights and emissions
+description: How each validator turns scores into weights for the two mechanisms, and how emissions reach miners.
+---
+
+Each validator turns the [mechanism scores](/docs/architecture/scoring#from-pair-scores-to-a-mechanism-score) $$S_{i,q}$$ into one weight vector per mechanism.
+
+<Steps>
+<Step>
+
+### Check eligibility
+
+For a given mechanism, a miner must have at least one timely valid submission on a settled, positive-gap public scenario on each of two distinct operating days in the current 14-day window. It also needs a qualifying market/template score in that mechanism. An ineligible miner has zero weight, including during duplicate sharing.
+
+</Step>
+<Step>
+
+### Raise and normalise
+
+If at least one eligible miner has a positive mechanism score, square the positive scores and divide by their total. The denominator includes only eligible miners in that mechanism. Otherwise apply the owner-recycling rule below.
+
+$$
+w_{i,q} = \frac{\max\left(S_{i,q}, 0\right)^{\gamma}}{\sum_j \max\left(S_{j,q}, 0\right)^{\gamma}}
+\qquad \gamma = 2
+$$
+
+</Step>
+<Step>
+
+### Share within duplicate groups
+
+Eligible positive-weight miners linked within this mechanism as [near-duplicates](/docs/architecture/threats#near-duplicates) share the weight of the group's best member equally. The weights are then normalised again.
+
+</Step>
+<Step>
+
+### Burn if nobody earns
+
+If no miner in a mechanism has an eligible positive score, the mechanism's whole weight goes to the owner's UID. This includes a window in which all groups lack a qualifying gap. The owner recycles that alpha with `recycle_alpha`, on chain. Nobody is paid for doing nothing.
+
+</Step>
+<Step>
+
+### Set the weights
+
+The validator submits both vectors with commit-reveal, so they stay hidden until the chain opens them one tempo later. It sets them every tempo, even when scores haven't changed, so the chain sees it as active.
+
+</Step>
+</Steps>
+
+## Why squared
+
+| Miner | Score | Share at $$\gamma = 1$$ | Share at $$\gamma = 2$$ |
+| ----- | ----- | ----------------------- | ----------------------- |
+| A     | 0.50  | 56%                     | 71%                     |
+| B     | 0.30  | 33%                     | 26%                     |
+| C     | 0.10  | 11%                     | 3%                      |
+
+Squaring pays the best miners more than in proportion, which rewards real improvement, while still paying the runners-up. $$\gamma = 2$$ is a starting value; we tune it on testnet.
+
+## Consensus
+
+Validators compute weights from certified public inputs and reveal receipts. A validator missing a required, verifiable input must recover it before issuing an updated weight vector. Bittensor's Yuma consensus combines them by stake. A validator whose weights stray from the consensus has them clipped and earns smaller dividends, so scoring carelessly costs it money.
+
+## Emissions
+
+Each mechanism gets its share of the subnet's emissions, 50% each at launch. Within each, Bittensor pays the subnet's standard split: 41% to miners by incentive, 41% to validators and their stakers by dividends, and 18% to the owner.
+
+Customer fees add buying pressure: the owner buys Alken's alpha with them, so the alpha miners earn is backed by real demand. See [Customers and revenue](/docs/solution/customers).

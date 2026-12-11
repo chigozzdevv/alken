@@ -1,0 +1,47 @@
+---
+title: Components
+description: The parts of Alken, what each one does, and which record is the source of truth.
+---
+
+<SystemDiagram />
+
+## Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| Miner | Builds schedules for public scenarios, commits them and supplies the full reveal for a timely inclusion receipt. A miner can separately accept private assignments. |
+| Validator | Verifies public reveals, signs receipt batches, certifies market data and independently computes scores and weights. |
+| Scenario generator | Derives synthetic scenarios from the finalized seed block and adds the frozen, owner-signed public opt-in list. |
+| Simulator | Derives feasible schedules or conditional producer policies from the frozen starting state and replays those same decisions to compute modeled profit. |
+| Market adapters | Fetch and normalize official [prices and generation](/docs/architecture/data), resolve report revisions and verify their digests. |
+| Customer API | Freezes operating inputs for each mechanism, assigns private jobs, publishes only opted-in customer scenarios, and records the issued plan and its simulated result. |
+| Leaderboard | Publishes public scores grouped by mechanism, market and asset type, and the evidence needed to reproduce them. |
+| Bittensor chain | Records miner commitments, receipt anchors, registrations, weights and stake. Yuma consensus determines emissions. |
+
+Validators need US access for the ERCOT and SPP feeds. The same shared simulator runs in miner, validator and customer delivery software.
+
+## Sources of truth
+
+| Record | Evidence |
+| --- | --- |
+| Public round scenarios | Finalized seed block, owner-signed public opt-in list and frozen scenario inputs |
+| Timely public submission | Original on-chain commitment, matching full reveal and inclusion proof against a quorum-signed receipt batch anchored within the reveal window |
+| Settlement and baseline inputs | Certified manifest with eligible receipt batches, official price and generation revisions, normalized content digests, completeness decisions and rule versions |
+| Public score | Independent replay of the public offers against those certified inputs under the named rule version, including missed-submission penalties |
+| Customer delivery | Immutable plan ID and delivery record with day, mechanism, frozen input revision, simulator version, source and the actual schedule or conditional policy issued |
+| Weights, stake and emissions | Finalized Bittensor chain state |
+
+A validator with an incomplete local download retries. It can score a public result after verifying its inputs against the shared manifest. Receipt signers retain full public bundles for recovery. Private assignments and results are visible only to the operator, customer service and authorized assigned planner. They contribute no public scores or weights.
+
+## Software
+
+| Part                         | Choice                                                              |
+| ---------------------------- | ------------------------------------------------------------------- |
+| Language                     | Python 3.13                                                         |
+| Bittensor                    | The `bittensor` Python package                                      |
+| Miner and validator HTTP     | FastAPI and httpx, every request signed with the sender's hotkey    |
+| Benchmark solver             | HiGHS through `highspy`, one thread, fixed options                  |
+| Price fetching               | One adapter per market                                              |
+| Storage                      | SQLite on each validator                                            |
+
+Miners and validators talk over HTTPS, and every request is signed with the sender's hotkey. Miners publish their address on chain with `serve_axon`.

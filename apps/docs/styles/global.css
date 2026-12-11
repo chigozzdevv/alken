@@ -1,0 +1,80 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import 'katex/dist/katex.min.css';
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    var(--font-sora), var(--font-inter), ui-sans-serif, sans-serif;
+}
+
+@theme {
+  --color-alken-green: #3ddc84;
+  --color-alken-ink: #0f0f0f;
+
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #0f0f0f;
+  --color-fd-muted: #f3f4f5;
+  --color-fd-muted-foreground: #5b5f66;
+  --color-fd-popover: #ffffff;
+  --color-fd-popover-foreground: #0f0f0f;
+  --color-fd-card: #f9f9fa;
+  --color-fd-card-foreground: #0f0f0f;
+  --color-fd-border: rgb(15 15 15 / 0.09);
+  --color-fd-primary: #0f0f0f;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-secondary: #f3f4f5;
+  --color-fd-secondary-foreground: #0f0f0f;
+  --color-fd-accent: rgb(15 15 15 / 0.05);
+  --color-fd-accent-foreground: #0f0f0f;
+  --color-fd-ring: #0f0f0f;
+}
+
+.dark {
+  --color-fd-background: #0f0f0f;
+  --color-fd-foreground: #ededed;
+  --color-fd-muted: #1a1a1a;
+  --color-fd-muted-foreground: #a1a1a1;
+  --color-fd-popover: #161616;
+  --color-fd-popover-foreground: #ededed;
+  --color-fd-card: #141414;
+  --color-fd-card-foreground: #ededed;
+  --color-fd-border: rgb(255 255 255 / 0.08);
+  --color-fd-primary: #3ddc84;
+  --color-fd-primary-foreground: #0f0f0f;
+  --color-fd-secondary: #1a1a1a;
+  --color-fd-secondary-foreground: #ededed;
+  --color-fd-accent: rgb(255 255 255 / 0.06);
+  --color-fd-accent-foreground: #ffffff;
+  --color-fd-ring: #3ddc84;
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: #1a1a1a;
+  --color-fd-secondary: #1c1c1c;
+  --color-fd-muted-foreground: #a1a1a1;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+::selection {
+  background: rgb(61 220 132 / 0.3);
+}
+
+.katex {
+  font-size: 1.05em;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
