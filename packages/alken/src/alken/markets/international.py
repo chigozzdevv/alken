@@ -5,6 +5,9 @@ import io
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from errno import EHOSTUNREACH, ENETUNREACH
+from socket import gaierror
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -13,6 +16,23 @@ def download(url):
     request = Request(url, headers={"User-Agent": "Alken market adapter", "Accept": "*/*"})
     with urlopen(request, timeout=60) as response:
         return response.read()
+
+
+def fetch_report(url):
+    """Return the report locator and bytes, trying AEMO's other NEM hostname on connection failure."""
+    try:
+        return url, download(url)
+    except OSError as exc:
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        failed_connection = isinstance(reason, (gaierror, TimeoutError, ConnectionError)) or (
+            getattr(reason, "errno", None) in {EHOSTUNREACH, ENETUNREACH}
+        )
+        if not failed_connection or not url.startswith(
+            "https://www.aemo.com.au/aemo/data/nem/priceanddemand/"
+        ):
+            raise
+    alternate = url.replace("https://www.aemo.com.au/", "https://aemo.com.au/", 1)
+    return alternate, download(alternate)
 
 
 def reports(market, day, location):

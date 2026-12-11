@@ -1,9 +1,13 @@
+import json
+import unittest
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-import json
+from hashlib import sha256
 from pathlib import Path
+from socket import gaierror
 from tempfile import TemporaryDirectory
-import unittest
+from unittest.mock import call, patch
+from urllib.error import HTTPError, URLError
 
 from alken.chain.evidence import Event, Pending, RoundContext, Store
 from alken.chain.settlement import snapshot_header
@@ -69,6 +73,46 @@ class CalendarTests(unittest.TestCase):
 
 
 class MarketTests(unittest.TestCase):
+    def test_nem_fallback_records_the_successful_operator_locator(self):
+        day = date(2026, 6, 30)
+        primary = international.reports("nem", day, "NSW1")[0]
+        alternate = primary.replace("www.aemo.com.au", "aemo.com.au")
+        start = datetime(2026, 6, 30)
+        lines = ["REGION,SETTLEMENTDATE,RRP,PERIODTYPE"]
+        for i in range(1, 289):
+            end = start + timedelta(minutes=5 * i)
+            lines.append(f"NSW1,{end:%Y/%m/%d %H:%M:%S},-1.25,TRADE")
+        body = "\n".join(lines).encode()
+        with TemporaryDirectory() as tmp:
+            archive = Archive(Path(tmp) / "nem.sqlite")
+            with patch.object(international, "download", return_value=body) as fetch:
+                primary_result = archive.fetch("nem", "real-time", day)
+                fetch.assert_called_once_with(primary)
+            with patch.object(
+                international, "download", side_effect=[URLError(gaierror()), body]
+            ) as fetch:
+                recovered = archive.fetch("nem", "real-time", day)
+                self.assertEqual(fetch.call_args_list, [call(primary), call(alternate)])
+            self.assertEqual(primary_result["sources"][0]["locator"], primary)
+            self.assertEqual(recovered["digest"], primary_result["digest"])
+            self.assertEqual(recovered["intervals"], 288)
+            digest = sha256(body).hexdigest()
+            self.assertEqual(recovered["sources"], [{"locator": alternate, "sha256": digest}])
+            self.assertEqual(archive.read(digest), body)
+
+    def test_alternate_is_only_used_for_nem_connection_failures(self):
+        day = date(2026, 6, 30)
+        nem = international.reports("nem", day, "NSW1")[0]
+        wem = international.reports("wem", day, "WEM")[0]
+        for url, failure in (
+            (nem, HTTPError(nem, 403, "Forbidden", None, None)),
+            (wem, URLError(gaierror())),
+        ):
+            with patch.object(international, "download", side_effect=failure) as fetch:
+                with self.assertRaises(URLError):
+                    international.fetch_report(url)
+                fetch.assert_called_once_with(url)
+
     def test_month_end_price_interval_and_missing_row(self):
         b = b"REGION,SETTLEMENTDATE,TOTALDEMAND,RRP,PERIODTYPE\nNSW1,2026/07/01 00:00:00,0,-12.4400,TRADE\n"
         rows = list(international.parse("nem", date(2026, 6, 30), "NSW1", b))

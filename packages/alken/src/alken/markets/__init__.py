@@ -124,8 +124,8 @@ class Archive:
         if market in {"gb", "nem", "wem"}:
             observations = []
             for url in international.reports(market, day, location):
-                body = international.download(url)
-                retain(url, body)
+                locator, body = international.fetch_report(url)
+                retain(locator, body)
                 observations.extend(international.parse(market, day, location, body))
         else:
             from .north_america import rows
