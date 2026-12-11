@@ -7,8 +7,11 @@ import json
 from pathlib import Path
 
 import bittensor as bt
+from bittensor.result import RpcConnectionError
 
 TESTNET = "wss://test.finney.opentensor.ai:443"
+TESTNET_ALIAS = "wss://test.chain.opentensor.ai:443"
+TESTNET_GENESIS = "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105"
 
 
 def text_field(value):
@@ -22,7 +25,16 @@ def text_field(value):
 
 
 async def inspect(public_key):
-    async with bt.Client(TESTNET, fallback_endpoints=[], archive_endpoints=[]) as client:
+    try:
+        return await _inspect(public_key, TESTNET)
+    except (RpcConnectionError, OSError, TimeoutError):
+        return await _inspect(public_key, TESTNET_ALIAS)
+
+
+async def _inspect(public_key, endpoint):
+    async with bt.Client(endpoint, fallback_endpoints=[], archive_endpoints=[]) as client:
+        if await client._substrate.block_hash(0) != TESTNET_GENESIS:
+            raise ValueError("endpoint does not serve the public Bittensor testnet")
         height = await client.finalized_block()
         module = bt.storage.SubtensorModule
         owners = dict(await client.query_map(module.SubnetOwner, block=height))
@@ -45,7 +57,8 @@ async def inspect(public_key):
         }
         named = sorted(int(n) for n, name in names.items() if name.casefold().strip() == "alken")
         return {
-            "endpoint": TESTNET,
+            "endpoint": endpoint,
+            "genesis": TESTNET_GENESIS,
             "finalized_block": height,
             "block_time": (await client.timestamp(block=height)).isoformat(),
             "subnets_checked": len(owners),

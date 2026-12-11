@@ -18,7 +18,7 @@ from alken.rounds import as_day, on
 from alken.scenarios import derive, verify_public_assets
 from alken.scoring import contribution
 
-from deploy.testnet.status import TESTNET
+from deploy.testnet.status import TESTNET, TESTNET_ALIAS, TESTNET_GENESIS
 
 
 def campaign(first_day):
@@ -114,10 +114,12 @@ async def coverage(args, rounds):
         raise ValueError("supply the two independently produced journal files")
     async with AsyncExitStack() as stack:
         client = await stack.enter_async_context(
-            bt.Client(TESTNET, fallback_endpoints=[], archive_endpoints=[])
+            bt.Client(TESTNET, fallback_endpoints=[TESTNET_ALIAS], archive_endpoints=[])
         )
         height = await client.finalized_block()
         genesis = (await client._substrate.block_hash(0)).removeprefix("0x")
+        if genesis != TESTNET_GENESIS.removeprefix("0x"):
+            raise ValueError("unexpected public testnet genesis")
         if args.archive_endpoint:
             if urlsplit(args.archive_endpoint).scheme != "wss":
                 raise ValueError("use a secure WebSocket URL for the testnet archive")
