@@ -27,7 +27,29 @@ On December 11, 2026, a run with the pinned image produced the following measure
 | Settlement certificate | 2107-2 | 707 | 0.000064172 | 2.50 |
 | Timelocked weights, two validators and two mechanisms | 2115-2, 2122-2, 2130-2, 2137-2 | 414 each | 0 | 2.46–3.82 |
 
-At finalized block 2674, both mechanism queues had cleared and both active weight maps were empty. The node logged repeated HTTP 429 responses while fetching drand pulses. The run verified all four encrypted submissions. Automatic activation remains unverified.
+In that first run, both queues had cleared and both active weight maps were empty at finalized block 2674. The node logged HTTP 429 responses while fetching drand pulses. A finalized submission by itself proves only that the encrypted transaction was included.
+
+## Verify a miner payout
+
+Start the pinned image above with a fresh database. Once the container is healthy, run these commands on the new chain in place of the compressed calendar exercise.
+
+```sh
+uv run python deploy/localnet/exercise.py --setup-only
+uv run python deploy/localnet/exercise.py --verify-rewards
+```
+
+Bob and Charlie each sign their own registration. The earlier setup registered Charlie under the subnet owner's coldkey. In a control run on that setup, all four weights revealed at block 831 and both mechanisms assigned their full miner incentive to Charlie. The metagraph showed 41.000228800 local alpha in emission while Charlie's stake stayed at zero. The pinned runtime withholds mining incentives for the subnet owner's immune hotkeys. [Runtime payout logic](https://github.com/RaoFoundation/subtensor/blob/91ecc5cc1ee943ff2c783c0cca64ef49795f0ad8/pallets/subtensor/src/coinbase/run_coinbase.rs#L820-L855)
+
+The payout exercise uses ten synthetic outcomes across two operating days per mechanism. The production ranking function selects Charlie for each product. Alice and Bob submit the resulting weights through Alken's normal encrypted submission path. The check requires four fresh finalized reveal events, four active rows pointing to Charlie, a positive incentive event on each mechanism, and an increase in Charlie's staked subnet alpha. Expired ciphertexts, previously active rows and a displayed emission without a credit all fail the check.
+
+On December 11, 2026, the independent miner (UID 2) held zero subnet alpha at finalized block 278. Subtensor automatically decrypted the following submissions at block 365.
+
+| Mechanism | Validator UIDs | Finalized submissions | drand reveal rounds | Miner incentive at block 365 |
+| --- | --- | --- | --- | ---: |
+| Day-ahead (0) | 0, 1 | 289-0002, 297-0002 | 34724653, 34724654 | 20.500114400 local alpha |
+| Real-time (1) | 0, 1 | 306-0002, 315-0002 | 34724654, 34724655 | 20.500114400 local alpha |
+
+At finalized block 371, all four active rows allocated 100% to UID 2, both encrypted queues were empty, and the miner's staked balance was **41.000228800 local alpha**. This run used the local development token and synthetic scoring history.
 
 Stop the disposable chain when finished. Its database lives in the container.
 

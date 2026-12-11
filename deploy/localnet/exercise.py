@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import secrets
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -50,6 +51,8 @@ async def exercise(client, args, alice):
     bob = Keypair.create_from_uri("//Bob")
     charlie = Keypair.create_from_uri("//Charlie")
     netuid = 2
+    if args.verify_rewards:
+        return await verify_rewards(client, netuid, [alice, bob], charlie)
     if args.round_only:
         return await certified_round(client, args, netuid, [alice, bob], charlie)
     calls = bt.calls
@@ -85,8 +88,13 @@ async def exercise(client, args, alice):
     if not await client.query(("SubtensorModule", "SubtokenEnabled"), [netuid]):
         await dispatch(st.start_call(netuid))
     for node in (bob, charlie):
+        account = await client.query(bt.storage.System.Account, [node.ss58_address])
+        if account["data"]["free"] < 20_000_000_000:
+            await dispatch(
+                calls.Balances.transfer_keep_alive({"Id": node.ss58_address}, 20_000_000_000)
+            )
         if node.ss58_address not in graph.hotkeys:
-            await dispatch(st.burned_register(netuid, node.ss58_address))
+            await dispatch(st.burned_register(netuid, node.ss58_address), signer=node)
     if await client.query(bt.storage.SubtensorModule.MechanismCountCurrent, [netuid]) != 2:
         for call in (
             admin.sudo_set_tempo(netuid, 100),
@@ -101,15 +109,9 @@ async def exercise(client, args, alice):
         ):
             await dispatch(call, sudo=True)
     graph = await client.subnets.metagraph(netuid, commitments=False)
-    for node in (bob, charlie):
-        account = await client.query(bt.storage.System.Account, [node.ss58_address])
-        if account["data"]["free"] < 1_000_000_000:
-            await dispatch(
-                calls.Balances.transfer_keep_alive({"Id": node.ss58_address}, 2_000_000_000)
-            )
     for node in (alice, bob):
         if graph.by_hotkey(node.ss58_address).alpha_stake.alpha < 1:
-            await dispatch(st.add_stake(node.ss58_address, netuid, 10_000_000_000))
+            await dispatch(st.add_stake(node.ss58_address, netuid, 10_000_000_000), signer=node)
     deadline = monotonic() + 180
     actors = {alice.ss58_address, bob.ss58_address}
     while monotonic() < deadline:
@@ -144,6 +146,156 @@ async def weight_status(client, netuid):
             bt.storage.SubtensorModule.RevealPeriodEpochs, [netuid], block=height
         ),
     }
+
+
+def reward_fixture(graph, miner, day, mechanism):
+    """Use the real ranking rules on ten synthetic results across two operating days."""
+    from alken.scoring import ScenarioResult, rank
+
+    registered = datetime.combine(day - timedelta(days=2), datetime.min.time(), UTC)
+    registrations = dict.fromkeys(graph.hotkeys, registered)
+    records = []
+    for index in range(10):
+        commit_at = registered + timedelta(days=1 + index // 5)
+        scenario = {
+            "id": f"reward-fixture/{mechanism}/{index}",
+            "round": str(commit_at.date()),
+            "day": str(commit_at.date()),
+            "source": "synthetic",
+            "product": ("da", "rt")[mechanism],
+            "market": "nyiso",
+            "template": "storage",
+        }
+        records.append(ScenarioResult(scenario, commit_at, 0, 10, {miner: 10}))
+    ranking = rank(
+        records,
+        registrations,
+        as_of=day,
+        mechanism=("day-ahead", "real-time")[mechanism],
+        owner=graph.owner_hotkey,
+    )
+    if ranking["eligible"] != {miner} or ranking["weights"][miner] != 1:
+        raise ValueError("the synthetic miner did not qualify for the full reward")
+    return {n.uid: float(ranking["weights"][n.hotkey]) for n in graph.neurons}
+
+
+def record_reward_events(records, height, miner_uid, commits, reveals, emissions):
+    for record in records:
+        event = record["event"]
+        if event["module_id"] != "SubtensorModule":
+            continue
+        attrs = event["attributes"]
+        if event["event_id"] == "TimelockedWeightsRevealed":
+            key = tuple(attrs)
+            if key in commits:
+                reveals.setdefault(key, height)
+        if event["event_id"] == "IncentiveAlphaEmittedToMiners":
+            index = attrs["netuid"]  # The event identifies the mechanism by its storage index.
+            expected = {key for key in commits if key[0] == index}
+            if expected and expected.issubset(reveals) and miner_uid < len(attrs["emissions"]):
+                amount = attrs["emissions"][miner_uid]
+                if amount > 0:
+                    emissions[index] = {"block": height, "miner_rao": amount}
+
+
+async def verify_rewards(client, netuid, validators, miner):
+    from alken.chain.subtensor import Subtensor
+
+    chain = Subtensor(client)
+    initial = await weight_status(client, netuid)
+    if any(m["pending_count"] for m in initial["mechanisms"].values()):
+        raise ValueError("wait for the previous local weight submissions to clear before testing")
+    start = initial["finalized_height"]
+    graph = await client.subnets.metagraph(netuid, block=start, commitments=False)
+    if not graph or {n.hotkey for n in graph.validators} != {v.ss58_address for v in validators}:
+        raise ValueError("run --setup-only to register the miner and obtain two validator permits")
+    recipient = graph.by_hotkey(miner.ss58_address)
+    if not recipient or recipient.coldkey != miner.ss58_address:
+        raise ValueError(
+            "this check needs an independently owned miner; use a fresh development chain with the updated --setup-only"
+        )
+    validator_uids = {n.uid for n in graph.validators}
+    day = (await client.timestamp(block=start)).date()
+    commits, observed, emissions = {}, {}, {}
+    for mechanism in (0, 1):
+        weights = reward_fixture(graph, miner.ss58_address, day, mechanism)
+        for validator in validators:
+            tx = await chain.weights(netuid, mechanism, weights, validator)
+            (event,) = [
+                e["event"]
+                for e in tx.events
+                if e["event"]["event_id"] == "TimelockedWeightsCommitted"
+            ]
+            hotkey, storage_index, _, reveal_round = event["attributes"]
+            if hotkey != validator.ss58_address or reveal_round != tx.data["reveal_round"]:
+                raise ValueError("unexpected timelocked commit receipt")
+            commits[storage_index, hotkey] = {
+                "mechanism": mechanism,
+                "validator_uid": graph.by_hotkey(hotkey).uid,
+                "extrinsic": tx.extrinsic_id,
+                "reveal_round": reveal_round,
+            }
+            print("committed", commits[storage_index, hotkey], flush=True)
+    deadline = monotonic() + 240
+    cursor = start + 1
+    while monotonic() < deadline:
+        state = await weight_status(client, netuid)
+        height = state["finalized_height"]
+        while cursor <= height:
+            blocks = range(cursor, min(height + 1, cursor + 12))
+            batches = await asyncio.gather(
+                *(client.query(bt.storage.System.Events, block=h) for h in blocks)
+            )
+            for h, records in zip(blocks, batches, strict=True):
+                record_reward_events(records, h, recipient.uid, commits, observed, emissions)
+            cursor = blocks.stop
+        current = (
+            await client.subnets.metagraph(netuid, block=height, commitments=False)
+        ).by_hotkey(miner.ss58_address)
+        if (
+            observed.keys() == commits.keys()
+            and len(observed) == 4
+            and len(emissions) == 2
+            and all(
+                all(m["active"].get(uid, {}).get(recipient.uid) == 1 for uid in validator_uids)
+                for m in state["mechanisms"].values()
+            )
+            and current.incentive > 0
+            and current.emission.rao > 0
+            and current.alpha_stake.rao > recipient.alpha_stake.rao
+        ):
+            print(
+                json.dumps(
+                    {
+                        "kind": "isolated-local-miner-reward",
+                        "initial_height": start,
+                        "state": state,
+                        "miner_uid": recipient.uid,
+                        "miner_incentive": current.incentive,
+                        "emission_rao": current.emission.rao,
+                        "mechanism_emissions": {
+                            commits[key]["mechanism"]: emissions[key[0]] for key in commits
+                        },
+                        "initial_stake_rao": recipient.alpha_stake.rao,
+                        "final_stake_rao": current.alpha_stake.rao,
+                        "submissions": [
+                            dict(commit, revealed_at=observed[key])
+                            for key, commit in commits.items()
+                        ],
+                    },
+                    indent=2,
+                ),
+                flush=True,
+            )
+            return
+        if not any(m["pending_count"] for m in state["mechanisms"].values()) and len(observed) < 4:
+            raise RuntimeError(
+                f"weight queues cleared before four reveals: {state}, submissions={list(commits.values())}, reveals={list(observed.values())}"
+            )
+        await asyncio.sleep(2)
+    raise RuntimeError(
+        f"miner reward verification timed out: {state}, reveals={list(observed.values())}, emissions={emissions}, miner={current}"
+    )
 
 
 async def certified_round(client, args, netuid, validators, miner):
@@ -302,8 +454,6 @@ async def certified_round(client, args, netuid, validators, miner):
         )
         # The isolated node prunes old registration state. These participants
         # were just verified as registered at the fixture seed.
-        from datetime import UTC, datetime
-
         registrations = {n.hotkey: datetime.fromtimestamp(seed_at, UTC) for n in graph.neurons}
         from alken.scoring import rank
 
@@ -342,5 +492,10 @@ if __name__ == "__main__":
         "--round-only", action="store_true", help="Reuse already prepared development subnet"
     )
     parser.add_argument("--setup-only", action="store_true")
+    parser.add_argument(
+        "--verify-rewards",
+        action="store_true",
+        help="Submit synthetic eligible-miner rankings and verify four reveals, active rows and credited miner rewards",
+    )
     parser.add_argument("--inspect", action="store_true")
     asyncio.run(run(parser.parse_args()))
