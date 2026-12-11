@@ -1,0 +1,24 @@
+[project]
+name = "alken"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "bittensor==11.3.8",
+    "gridstatus==0.37.0",
+    "highspy==1.16.1",
+    "z3-solver==4.15.4.0",
+    "numpy>=2,<3",
+    "pandas>=2,<3",
+    "requests>=2,<3",
+    "cryptography>=45,<51",
+]
+
+[project.scripts]
+alken = "alken.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "alken"
