@@ -1,6 +1,6 @@
 # Public Bittensor testnet trial
 
-On 11 December 2026 the public testnet showed no subnet owned by the Alken wallet and no subnet identity named Alken at finalized block 8,636,180. The wallet had 3 test TAO free and registration was quoted at 1 test TAO. The price changes on chain. There was no Alken public testnet NetUID or campaign start at that check.
+On 11 December 2026 at 08:26 UTC, finalized public testnet block 8,636,256 showed no subnet owned by the Alken wallet and no subnet identity named Alken. The wallet had 3 test TAO free and registration was quoted at 1 test TAO. There were 701 active non-root subnets against a limit of 1,024 and no queued registrations or dissolutions. The network allowed two mechanisms. The start-call delay and minimum validator stake threshold were both zero. These settings and the quote can change. There was no Alken public testnet NetUID or campaign start at that check.
 
 ## Preflight
 
@@ -12,7 +12,7 @@ uv run python -m deploy.testnet.status
 uv run python -m deploy.testnet.trial --first-day 2026-12-23 schedule
 ```
 
-The status command reads only the public wallet file and finalized state at the public testnet endpoint. It reports owner matches, exact name matches, the free balance, the registration quote and network capacity. Recheck before registration and record the finalized registration transaction and assigned NetUID. Confirm emissions have started, both incentive mechanisms exist and both validator hotkeys have permits before the first seed. Use an independently owned miner to measure rewards.
+The status command reads only the public wallet file and finalized state at the public testnet endpoint. It reports owner matches, exact name matches, the free balance, the registration quote and network settings. Recheck before registration and record the finalized registration transaction and assigned NetUID. Confirm emissions have started, both incentive mechanisms exist and both validator hotkeys have permits before the first seed. Use an independently owned miner to measure rewards.
 
 The date in the schedule command is an example operating day. It produces 56 rounds over 14 days. The first seed is two days before the first operating day and the last settlement checkpoint is two days after the last operating day. Allow time for finality, certification and the weight update after the last checkpoint. The schedule includes 1,596 synthetic scenarios. The published customer opt-ins increase that total.
 

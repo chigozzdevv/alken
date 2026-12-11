@@ -29,8 +29,14 @@ async def inspect(public_key):
         identities = dict(await client.query_map(module.SubnetIdentitiesV3, block=height))
         account = await client.query(bt.storage.System.Account, [public_key], block=height)
         cost = await client.subnets.subnet_registration_cost(block=height)
-        active = await client.query(module.TotalNetworks, block=height)
+        networks = dict(await client.query_map(module.NetworksAdded, block=height))
+        active = sum(bool(added) for netuid, added in networks.items() if int(netuid) != 0)
         limit = await client.query(module.SubnetLimit, block=height)
+        clearing = await client.query(module.DissolveCleanupQueue, block=height)
+        waiting = await client.query(module.NetworkRegistrationQueue, block=height)
+        delay = await client.query(module.StartCallDelay, block=height)
+        threshold = await client.query(module.StakeThreshold, block=height)
+        mechanisms = await client.query(module.MaxMechanismCount, block=height)
         owned = sorted(int(n) for n, owner in owners.items() if owner == public_key)
         names = {
             n: text_field(v.get("subnet_name", ""))
@@ -44,8 +50,13 @@ async def inspect(public_key):
             "block_time": (await client.timestamp(block=height)).isoformat(),
             "subnets_checked": len(owners),
             "identified_subnets": len(names),
-            "active_networks": active,
+            "active_non_root_subnets": active,
             "network_limit": limit,
+            "pending_dissolutions": len(clearing),
+            "pending_registrations": len(waiting),
+            "emissions_start_delay_blocks": delay,
+            "validator_stake_threshold_base_units": threshold,
+            "max_mechanisms": mechanisms,
             "wallet_owned_subnets": owned,
             "alken_named_subnets": named,
             "free_test_tao": str(Decimal(account["data"]["free"]) / 10**9),
