@@ -16,6 +16,7 @@ from alken.chain.signing import verify
 from alken.chain.subtensor import Subtensor
 from alken.rounds import as_day, on
 from alken.scenarios import derive, verify_public_assets
+from alken.scoring import contribution
 
 from deploy.testnet.status import TESTNET
 
@@ -88,6 +89,13 @@ def compare_round(r, scenarios, genesis, netuid, journals):
                         record["plans"]
                     ):
                         raise ValueError(f"inconsistent miner scores and plans: {sid}")
+                    if record["commit_time"] != r.commit_at.isoformat():
+                        raise ValueError(f"incorrect commitment cutoff: {sid}")
+                    contribution(None, record["baseline"], record["hindsight"])
+                    for miner, profit in record["profits"].items():
+                        if record["plans"][miner].get("scenario") != sid or profit is None:
+                            raise ValueError(f"score has no matching plan: {sid}")
+                        contribution(profit, record["baseline"], record["hindsight"])
                     by_id[sid] = record
                 indexed.append(by_id)
             if indexed[0] != indexed[1]:

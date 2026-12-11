@@ -38,7 +38,14 @@ class TestTrialCoverage(unittest.TestCase):
 
     def test_missing_void_and_unsubmitted_stay_in_denominator(self):
         ref = "b" * 64
-        one = {"scenario": self.scenario, "profits": {"miner": "2"}, "plans": {"miner": {}}}
+        one = {
+            "scenario": self.scenario,
+            "commit_time": self.r.commit_at.isoformat(),
+            "baseline": "0",
+            "hindsight": "5",
+            "profits": {"miner": "2"},
+            "plans": {"miner": {"scenario": self.scenario["id"]}},
+        }
         j = {self.identity: (ref, [one])}
         result = self.compare(j, j)
         self.assertEqual((result["expected"], result["matched_scores"]), (6, 1))
@@ -55,6 +62,9 @@ class TestTrialCoverage(unittest.TestCase):
         self.assertIn("certificate mismatch", self.compare(j, other)["groups"].values())
         with self.assertRaisesRegex(ValueError, "duplicate"):
             self.compare(j, {self.identity: (ref, [one, one])})
+        incomplete = dict(one, profits={"miner": None})
+        with self.assertRaisesRegex(ValueError, "matching plan"):
+            self.compare(j, {self.identity: (ref, [incomplete])})
 
     def test_missing_journal_is_never_created(self):
         with tempfile.TemporaryDirectory() as directory:
