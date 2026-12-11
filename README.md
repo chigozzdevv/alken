@@ -50,7 +50,7 @@ Two validators on a disposable local Subtensor independently verified a miner co
 - [Protocol and economics](alken.md)
 - [Shared simulator, scoring, market adapters and protocol](packages/alken/src/alken/)
 - [Miner setup and continuous operation](apps/miner/README.md) and [validator commands](apps/validator/src/validator/)
-- [Customer API](apps/api/) and [local-chain exercise](deploy/localnet/)
+- [Customer API](apps/api/), [local-chain exercise](deploy/localnet/) and [public testnet trial](deploy/testnet/README.md)
 - [Documentation site](apps/docs/) and [published design](https://aiken-hq.web.app/docs)
 
 Run `make test` for the Python suites. With pnpm installed, `pnpm install --frozen-lockfile` and `make verify` also check and build the documentation site. `pnpm dev` starts the local site. Credentials, private operating inputs and wallet files belong outside source control.

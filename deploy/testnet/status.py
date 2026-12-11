@@ -1,0 +1,67 @@
+"""Inspect only finalized public testnet state using the owner's public wallet file."""
+
+import argparse
+import asyncio
+from decimal import Decimal
+import json
+from pathlib import Path
+
+import bittensor as bt
+
+TESTNET = "wss://test.finney.opentensor.ai:443"
+
+
+def text_field(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, list) and all(isinstance(v, int) for v in value):
+        return bytes(value).decode("utf-8", errors="replace")
+    if isinstance(value, str) and value.startswith("0x"):
+        return bytes.fromhex(value[2:]).decode("utf-8", errors="replace")
+    return str(value)
+
+
+async def inspect(public_key):
+    async with bt.Client(TESTNET, fallback_endpoints=[], archive_endpoints=[]) as client:
+        height = await client.finalized_block()
+        module = bt.storage.SubtensorModule
+        owners = dict(await client.query_map(module.SubnetOwner, block=height))
+        identities = dict(await client.query_map(module.SubnetIdentitiesV3, block=height))
+        account = await client.query(bt.storage.System.Account, [public_key], block=height)
+        cost = await client.subnets.subnet_registration_cost(block=height)
+        active = await client.query(module.TotalNetworks, block=height)
+        limit = await client.query(module.SubnetLimit, block=height)
+        owned = sorted(int(n) for n, owner in owners.items() if owner == public_key)
+        names = {
+            n: text_field(v.get("subnet_name", ""))
+            for n, v in identities.items()
+            if isinstance(v, dict)
+        }
+        named = sorted(int(n) for n, name in names.items() if name.casefold().strip() == "alken")
+        return {
+            "endpoint": TESTNET,
+            "finalized_block": height,
+            "block_time": (await client.timestamp(block=height)).isoformat(),
+            "subnets_checked": len(owners),
+            "identified_subnets": len(names),
+            "active_networks": active,
+            "network_limit": limit,
+            "wallet_owned_subnets": owned,
+            "alken_named_subnets": named,
+            "free_test_tao": str(Decimal(account["data"]["free"]) / 10**9),
+            "registration_cost_test_tao": str(
+                Decimal(int(cost.rao if hasattr(cost, "rao") else cost)) / 10**9
+            ),
+        }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--public-key-file",
+        type=Path,
+        default=Path.home() / ".bittensor/wallets/alken/coldkeypub.txt",
+    )
+    args = parser.parse_args()
+    address = json.loads(args.public_key_file.read_text())["ss58Address"]
+    print(json.dumps(asyncio.run(asyncio.wait_for(inspect(address), 120)), indent=2))
