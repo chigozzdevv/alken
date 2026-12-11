@@ -25,6 +25,27 @@ Each validator fetches prices itself, straight from the market operator, with it
 
 ERCOT and SPP serve their files only to US connections, so validators run on US-hosted servers.
 
+## Live feed checks
+
+On December 11, 2026, the validator software tried to fetch the December 9 operating day on the development workstation. Both price products were checked at each market's first configured location.
+
+| Market | Location | Result |
+| ------ | -------- | ------ |
+| ERCOT | HB_NORTH | The operator returned HTTP 403 for day-ahead and real-time prices. The separate solar and wind API requires a registered username, password and public subscription key. This workstation had none configured. |
+| SPP | SPPNORTH_HUB | The connection to the operator's file portal timed out. |
+| NYISO | N.Y.C. | The OASIS report host returned HTTP 403 for both zonal price downloads. |
+| PJM | WESTERN HUB | Both Data Miner requests require a validator's `PJM_API_KEY`, which was absent here. |
+
+As a control, the same check fetched all 48 half-hourly Great Britain prices and read back the original Elexon report from the local archive. Its SHA-256 was `cb6494d9119a93283dcef1ebd363162946a8c1c07f08e5de3a778f23ef45c404`. The four markets above still need a successful run from the validators.
+
+Run the following from each validator, choosing a recent, completed operating day.
+
+```bash
+uv run examples/verify_market_feeds.py --day 2026-12-09 --archive .alken/feed-check.sqlite
+```
+
+Each result includes the product and either the failure reason or the interval count, normalized digest and original operator report digests. The check reads back the stored originals, compares every archived timestamp with the market calendar, and exits unsuccessfully if any product is unavailable. It covers prices at one location per market and ERCOT's regional solar and wind for both mechanisms. Use `--markets` to select individual markets.
+
 ## Price rows
 
 Every adapter turns its market's files into the same row:

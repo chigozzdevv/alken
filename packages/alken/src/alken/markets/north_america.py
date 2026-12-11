@@ -9,6 +9,7 @@ import io
 import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
+from urllib.error import HTTPError, URLError
 from zoneinfo import ZoneInfo
 
 import gridstatus
@@ -24,6 +25,11 @@ ERCOT_GENERATION = {
     "solar": "/np4-746-cd/spp_actual_5min_avg_values_geo",
     "wind": "/np4-743-cd/wpp_actual_5min_avg_values_geo",
 }
+ERCOT_CREDENTIALS = (
+    "ERCOT_API_USERNAME",
+    "ERCOT_API_PASSWORD",
+    "ERCOT_PUBLIC_API_SUBSCRIPTION_KEY",
+)
 
 
 class Unavailable(ValueError):
@@ -89,10 +95,17 @@ def _caiso_fuel(day, series, starts):
     return output
 
 
-def _ercot_fuel(day, series, starts):
+def _ercot_api():
     from gridstatus.ercot_api.ercot_api import ErcotAPI
 
-    frame = ErcotAPI().hit_ercot_api(
+    missing = [name for name in ERCOT_CREDENTIALS if not os.getenv(name)]
+    if missing:
+        raise Unavailable(f"ERCOT registered API requires {', '.join(missing)}")
+    return ErcotAPI()
+
+
+def _ercot_fuel(day, series, starts):
+    frame = _ercot_api().hit_ercot_api(
         ERCOT_GENERATION[series],
         intervalEndingFrom=datetime.combine(day, datetime.min.time()),
         intervalEndingTo=datetime.combine(day + timedelta(days=1), datetime.min.time()),
@@ -178,9 +191,7 @@ def _price(market, mechanism, day, location, starts, step):
     if market == "ercot":
         column = "SPP"
         if os.getenv("ERCOT_PUBLIC_API_SUBSCRIPTION_KEY"):
-            from gridstatus.ercot_api.ercot_api import ErcotAPI
-
-            api = ErcotAPI()
+            api = _ercot_api()
             fetch = api.get_spp_day_ahead_hourly if ahead else api.get_spp_real_time_15_min
             frame = fetch(start, end=end)
         else:
@@ -192,6 +203,8 @@ def _price(market, mechanism, day, location, starts, step):
     elif market == "pjm":
         # Alken's Western Hub is pricing node 51217. The dataset-wide methods
         # fetch every node, whereas this public interface filters at source.
+        if not os.getenv("PJM_API_KEY"):
+            raise Unavailable("PJM Data Miner requires PJM_API_KEY")
         frame = gridstatus.PJM().get_lmp(start, market=product, end=end, locations=[51217])
         loc_col = "Location Name"
     elif market == "miso":
@@ -261,6 +274,13 @@ def _read(market, mechanism, day, series, location, starts):
         return _generation(day, market, series, starts, step)
     except Unavailable:
         raise
+    except requests.HTTPError as exc:
+        code = exc.response.status_code if exc.response is not None else "unknown"
+        raise Unavailable(f"{market} {series} unavailable (operator HTTP {code})") from None
+    except HTTPError as exc:
+        raise Unavailable(f"{market} {series} unavailable (operator HTTP {exc.code})") from None
+    except URLError as exc:
+        raise Unavailable(f"{market} {series} unavailable ({type(exc.reason).__name__})") from None
     except Exception as exc:  # noqa: BLE001 - upstream SDKs have no common exception class
         # A transport exception may include an authenticated URL.
         raise Unavailable(f"{market} {series} unavailable ({type(exc).__name__})") from None

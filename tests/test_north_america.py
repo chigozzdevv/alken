@@ -5,6 +5,7 @@ import unittest
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -66,14 +67,17 @@ class OperatorDays(unittest.TestCase):
                             os.environ,
                             {
                                 "ERCOT_PUBLIC_API_SUBSCRIPTION_KEY": "",
-                                "PJM_API_KEY": "",
+                                "PJM_API_KEY": "test-only",
                                 "MISO_API_PRICING_SUBSCRIPTION_KEY": "",
                             },
                         ),
                         patch.object(na.gridstatus, name) as cls,
                     ):
                         getattr(cls.return_value, method).return_value = frame
-                        got = na.rows(market, product, day, location=location)
+                        if market == "pjm":  # The credentialed reader runs in a child process.
+                            got = na._read(market, product, day, "price", location, starts)
+                        else:
+                            got = na.rows(market, product, day, location=location)
                         self.assertEqual(got, [(t, Decimal("-9.17")) for t in starts])
                         kwargs = getattr(cls.return_value, method).call_args.kwargs
                         if market in {"caiso", "pjm", "ieso"} and product == "real-time":
@@ -174,13 +178,36 @@ class OperatorDays(unittest.TestCase):
                             "PostedDatetime": f"2026-11-02 04:0{j}:00",
                         }
                     )
-        with patch("gridstatus.ercot_api.ercot_api.ErcotAPI") as cls:
+        with patch.object(na, "_ercot_api") as cls:
             cls.return_value.hit_ercot_api.return_value = pd.DataFrame(records)
             got = na.rows("ercot", "real-time", d, "wind")
             self.assertEqual(got, [(t, 2) for t in starts])
             cls.return_value.hit_ercot_api.return_value = pd.DataFrame(records[2:])
             with self.assertRaises(na.Unavailable):
                 na.rows("ercot", "real-time", d, "wind")
+
+    def test_access_failures_report_missing_settings_or_status_without_secrets(self):
+        d = date(2026, 12, 9)
+        with patch.dict(os.environ, {"PJM_API_KEY": "", "ERCOT_API_USERNAME": ""}):
+            with self.assertRaisesRegex(na.Unavailable, "requires PJM_API_KEY"):
+                na.rows("pjm", "real-time", d)
+            with self.assertRaisesRegex(na.Unavailable, "requires ERCOT_API_USERNAME"):
+                na.rows("ercot", "real-time", d, "wind")
+
+        url = "https://example.com/secret"
+        errors = (
+            (na.requests.HTTPError(url, response=Mock(status_code=403)), "operator HTTP 403"),
+            (HTTPError(url, 429, "rate limited", None, None), "operator HTTP 429"),
+            (URLError(TimeoutError(url)), "TimeoutError"),
+        )
+        for error, expected in errors:
+            with (
+                self.subTest(error=error),
+                patch.object(na, "_price", side_effect=error),
+                self.assertRaisesRegex(na.Unavailable, expected) as raised,
+            ):
+                na.rows("nyiso", "real-time", d)
+            self.assertNotIn(url, str(raised.exception))
 
     def test_source_locators_keep_public_filters_and_strip_credentials(self):
         self.assertEqual(
