@@ -15,6 +15,7 @@ from alken.scoring import (
     rank,
     ranking_plan,
 )
+from alken.scoring.battery_dp import _earlier_storage, battery_benchmark
 from alken.scoring.exact import _fixed_terminal_upper, certify
 from alken.scoring.window import _duplicate_distance
 from alken.simulator import available_generation, project, settle
@@ -63,6 +64,81 @@ def scenario(template="storage", count=3, **changes):
 
 
 class DispatchTests(unittest.TestCase):
+    def test_repeated_price_exchange_preserves_canonical_schedule_and_capacity(self):
+        # Enumerate all feasible allocations of identical-price charge ticks.
+        # The cut may transfer a tick earlier only when the intervening battery
+        # inventory has room. Fixed discharges can free room later in the day.
+        for capacity, terminal in itertools.product(range(1, 5), range(3)):
+            lower, upper = [-2, 1, -2, -2], [0, 1, 0, 0]
+            feasible = []
+            for q in itertools.product(*(range(x, y + 1) for x, y in zip(lower, upper))):
+                states = [0]
+                for action in q:
+                    states.append(states[-1] - action)
+                if min(states) >= 0 and max(states) <= capacity and states[-1] == terminal:
+                    feasible.append((q, states))
+            if not feasible:
+                continue
+            q, states = min(feasible)
+            dom = (
+                lower,
+                upper,
+                [0, 0, 0, 0, terminal],
+                [0, min(2, capacity), capacity, capacity, terminal],
+            )
+            qlo, qhi, slo, shi = _earlier_storage(
+                dom, [1, 2, 1, 1], 1, 1, capacity, monotonic() + 5
+            )
+            self.assertTrue(all(lo <= x <= hi for lo, x, hi in zip(qlo, q, qhi)))
+            self.assertTrue(all(lo <= x <= hi for lo, x, hi in zip(slo, states, shi)))
+
+    def test_integer_lattice_matches_independent_canonical_proof(self):
+        # The verifier separately models each renewable share, including ties
+        # from generation clipping, free production and hours with no sun.
+        for template, grid, prices in (
+            ("storage", True, [-7, 10, 3, -9, 1]),
+            ("storage", True, [0] * 5),
+            ("producer", True, [-7, 10, 3, -9, 1]),
+            ("producer", False, [0, 2, 3, 0, 1]),
+        ):
+            with self.subTest(template=template, grid=grid, prices=prices):
+                s = scenario(template, len(prices))
+                battery = s["asset"] if template == "storage" else s["asset"]["battery"]
+                battery.update(
+                    power_mw=".003",
+                    energy_mwh=".006",
+                    start_energy_mwh=".003",
+                    round_trip_efficiency=".75",
+                    wear_cost_per_mwh="0",
+                )
+                generation = None
+                if template == "producer":
+                    s["asset"].update(
+                        connection_mw=".0032",
+                        capacity_mw=".005",
+                        production_credit_per_mwh=0,
+                        grid_charging=grid,
+                    )
+                    generation = [D(v) for v in (".00412345", "0", ".002", ".005", ".00333")]
+                asset = asset_model(s)
+                deadline = monotonic() + 10
+                plan, profit = battery_benchmark(s, asset, prices, generation, D(60), deadline)
+                replay = settle(s, plan, prices, generation)["profit"]
+                certify(s, asset, prices, generation, D(60), plan, replay, True, deadline)
+                self.assertAlmostEqual(float(profit), float(replay), places=14)
+
+    def test_full_day_battery_baseline_keeps_earliest_tied_actions(self):
+        s = scenario("storage", 48)
+        s["asset"].update(
+            power_mw=".002",
+            energy_mwh=".004",
+            start_energy_mwh=".002",
+            round_trip_efficiency=1,
+            wear_cost_per_mwh=0,
+        )
+        plan = baseline(s, [0] * 48)
+        self.assertEqual(plan["net_mw"], ["-0.002"] + ["0.000"] * 47)
+
     def test_delivery_is_exactly_what_is_replayed(self):
         s = scenario()
         proposal = {"net_mw": ["-20.000", "-20.000", "-20.000"]}

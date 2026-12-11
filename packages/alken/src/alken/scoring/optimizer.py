@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR
+from fractions import Fraction
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,7 @@ from alken.simulator.model import (
     wire,
 )
 
+from .battery_dp import battery_benchmark
 from .exact import certify
 
 
@@ -154,6 +156,21 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
     n, minutes = dimensions(scenario)
     price = series(prices, n, "prices")
     asset = asset_model(scenario)
+    deadline = monotonic() + time_limit
+    if n >= 48 and not isinstance(asset, Consumer):
+        try:
+            result = battery_benchmark(scenario, asset, price, generation, minutes, deadline)
+        except ValueError as exc:
+            raise BenchmarkUnavailable(str(exc)) from exc
+        if result is not None:
+            plan, proved = result
+            replay = settle(scenario, plan, price, generation)
+            field = "net_mw" if scenario["template"] == "storage" else "battery_mw"
+            if replay["actions"][field] != plan[field]:
+                raise BenchmarkUnavailable("settlement changed an optimized battery action")
+            if abs(Fraction(replay["profit"]) - proved) > Fraction(1, 10**22):
+                raise BenchmarkUnavailable("exact battery benchmark disagrees with settlement")
+            return plan
     model = hi.Highs()
     for key, value in {
         "output_flag": False,
@@ -171,8 +188,6 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
         objective, vectors, order = _battery_problem(
             model, scenario, asset, price, generation, minutes
         )
-
-    deadline = monotonic() + time_limit
 
     def solve(expr, sense):
         remaining = deadline - monotonic()

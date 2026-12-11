@@ -35,7 +35,7 @@ The adapters cover ERCOT, CAISO, PJM, MISO, SPP, NYISO, ISO-NE, IESO, NEM, WEM a
 | `uv run alken-validator --help` | Recover receipts, sign snapshots, certify inputs, settle public scenarios and compute mechanism weights. |
 | `uv run alken-api --help` | Run the private customer service, manage customer and planner access, and publish verified rankings. |
 
-To measure solver throughput on a reproducible five-minute market day, run `uv run examples/time_realtime_benchmarks.py --seconds 30`. In that 288-interval fixture the factory plans passed independent exact checks within 30 seconds. The storage and solar hybrid baseline and hindsight remained pending at both the 30-second and 90-second budgets. Settlement retains completed scenario replays and allows a larger proof budget on retry.
+Run `uv run examples/time_realtime_benchmarks.py --seconds 90` to reproduce the synthetic 288-interval California test. In one local run, storage hindsight and baseline took 0.6 and 0.7 seconds, the solar hybrid took 1.0 and 1.4 seconds, and the factory took 0.9 and 2.8 seconds. Every result passed exact optimality and settlement replay checks. Settlement keeps a scenario pending if its proof exceeds the budget and preserves completed scenario replays on retry.
 
 For a settlement group, `alken-validator follow --help` lists the options for a supervised validator. Point each validator at its own state and market archive, the frozen public asset list, and a shared or synchronized vote directory. After the checkpoint each node rebuilds the expected manifest, exchanges verifiable votes, anchors the proposal or certificate when due, and records the proven result. This command uses the configured validator wallet for on-chain anchors. Receipt and price snapshots must be collected by their earlier deadlines.
 
@@ -43,7 +43,7 @@ The customer service records the asset's starting state and the issued plan ID. 
 
 ## Local-chain verification
 
-Two validators on a disposable local Subtensor independently verified a miner commitment, a timely reveal receipt, a market snapshot and a settlement certificate. Both submitted encrypted weights on both mechanisms. Their active weight rows remained empty after five local epochs while the node logged rate-limited drand requests. The measured flags, dates and finalized transactions are in the [local-chain runbook](deploy/localnet/README.md). The public testnet and mainnet have separate deployment requirements.
+Two validators on a disposable local Subtensor independently verified a miner commitment, a timely reveal receipt, a market snapshot and a settlement certificate. A fresh payout run used synthetic scoring history and a miner registered with its own coldkey. All four encrypted weight submissions revealed at block 365. At finalized block 371 the miner’s staked balance had risen from zero to 41.000228800 local alpha. On December 11, the Alken wallet owned no public testnet subnet at finalized block 8,636,256. See the [local reward evidence](deploy/localnet/README.md) and [public testnet trial](deploy/testnet/README.md).
 
 ## Project and checks
 

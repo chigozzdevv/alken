@@ -59,7 +59,15 @@ The North Texas example uses these 24 hourly prices per MWh, beginning at midnig
 
 The example requires a 20 MW / 40 MWh battery to start and end empty, with 86% round-trip efficiency and $5 wear per MWh sold. The best feasible hourly plan on the 0.001 MW grid buys 0.018 MWh at 03:00, sells 0.015 at 07:00, buys 20, 20 and 3.132 at 12:00–14:00, and sells 17.094 and 20 at 18:00–19:00. All other intervals are idle. Sales of $5,593.520 minus purchases of $288.512 and wear of $185.545 leave **$5,119.463**, or **$5,119.46** to the cent. The mixed-integer solver returned the same feasible objective and upper bound. Replaying all 24 actions checks the final state exactly. Relaxing the action grid raises the physical upper bound to $5,119.556004.
 
-The previously reported 11–22 ms timings covered a continuous linear model with 24 hourly intervals. A reproducible 288-interval California fixture in the repository exercises all three asset types. In a local run with a 30-second search budget, independent exact checks accepted the factory baseline and hindsight. Both storage and hybrid cases exceeded that budget for baseline and hindsight, and remained pending when the budget was extended to 90 seconds per solve. Validators keep a result pending while its optimum is unproved.
+Run `uv run examples/time_realtime_benchmarks.py --seconds 90` for a reproducible synthetic 288-interval California day. Storage and solar hybrid hindsight and historical baseline each exceeded 90 seconds before the integer inventory search. One local run of the same fixture produced these verified timings.
+
+| Asset | Hindsight | Historical baseline |
+| --- | ---: | ---: |
+| Storage | 0.6 s | 0.7 s |
+| Solar hybrid | 1.0 s | 1.4 s |
+| Factory | 0.9 s | 2.8 s |
+
+For long battery days, a continuous relaxation proposes a feasible schedule and prices for stored energy. The validator recomputes an upper bound using rational arithmetic, discards only actions or inventory levels that cannot match the feasible schedule, and searches the surviving integer states for the optimum. For storage intervals with equal prices, the validator can also exclude a later action order when exchanging one tick preserves cash and respects capacity. It reconstructs the first optimal plan in the protocol's action order. The ordinary settlement engine replays the result. Cases outside the inventory search's resource or model limits use the general optimizer and exact verifier. On the 288 archived NSW1 prices for 30 June 2026, scenario `2026-06-30/real-time-1/nem/02` had a verified hindsight profit of AUD 1,309.452788. The standard solve took 6.8 seconds and the canonical solve on those same prices took 9.1 seconds. The normalized price series had SHA-256 digest `1e935b6191f65a3ed93a92456cb31b361471816f524d0ca9395aa52733cc414f`. The 14-day trial measures scoring coverage across live scenarios. [AEMO NSW1 monthly prices](https://www.aemo.com.au/aemo/data/nem/priceanddemand/PRICE_AND_DEMAND_202606_NSW1.csv)
 
 ## From pair scores to a mechanism score
 
