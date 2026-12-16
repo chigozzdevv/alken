@@ -1,0 +1,31 @@
+[Unit]
+Description=Alken customer %i worker
+After=network-online.target alken-registry.service alken-node@v1.service
+Wants=network-online.target alken-registry.service alken-node@v1.service
+
+[Service]
+User=alken-v1
+WorkingDirectory=/var/lib/alken-v1
+RuntimeDirectory=alken-customers-%i
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/alken-customers-%i
+Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+ExecStart=/opt/alken/current/.venv/bin/python -u -m deploy.testnet.customers %i --first-day ${FIRST_DAY} --keys /etc/alken/participants.json
+Restart=on-failure
+RestartSec=20
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/var/lib/alken-v1/.bittensor
+ReadWritePaths=/var/lib/alken-v1
+Nice=8
+CPUQuota=75%
+MemoryMax=850M
+TasksMax=75
+
+[Install]
+WantedBy=multi-user.target

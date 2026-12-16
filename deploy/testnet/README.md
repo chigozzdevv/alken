@@ -90,3 +90,13 @@ Both validators matched all 16 day-ahead cases due at the opening checkpoint. Ni
 The miner freezes new plans 60 minutes before commitment. The December 17 Ontario commitment was already on chain before the change. Historical comparisons stay outside the journals.
 
 After the last checkpoint and recovery day, each result exporter saves its public journal and signed registries under its own reports directory. The campaign-specific `alken-audit.timer` starts the coverage check on January 1, 2027 at 08:15 UTC. It requires historical RPC access and publishes aggregate results at `/trial.json`. Check `journalctl -u alken-audit.service` for missing evidence. Coverage alone cannot certify host independence, customer delivery or payout attribution.
+
+## Customer workers
+
+The loopback registry uses validator 1's market archive to prepare fallback schedules. Three separate `alken-customers@` services run without wallet access. The `rank` worker reconciles finalized certificates with the journal every 15 minutes. The `observe` worker checks signed receipts for enrolled public rounds during each reveal window. The `settle` worker checks delivered public schedules after their individual deadlines, retries missing evidence and allows longer for unresolved comparisons. Completed results do not re-enter the queue. Each worker stops after the final recovery day.
+
+```sh
+systemctl status alken-registry alken-customers@rank alken-customers@observe alken-customers@settle
+```
+
+Private schedules stay out of the public receipt and settlement queues. Their operator supplies verified market inputs through the [private settlement command](../../apps/api/README.md#operator-market-inputs). The public dashboard never reads the registry database.
