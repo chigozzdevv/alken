@@ -1,7 +1,9 @@
 import json
 
-from alken.rounds import MARKETS, for_market
+from alken.forecast import aligned
+from alken.rounds import MARKETS, for_market, intervals
 from alken.scoring import baseline
+from alken.scoring.optimizer import private_candidate
 from alken.simulator import MODEL_VERSION, project
 
 from ..errors import APIError
@@ -29,10 +31,10 @@ class Delivery:
                 candidate = item["hotkey"]
                 if candidate in allowed:
                     choice = db.execute(
-                        "SELECT available FROM planners WHERE hotkey=? AND at<? ORDER BY at DESC LIMIT 1",
+                        "SELECT available,expires FROM planners WHERE hotkey=? AND at<? ORDER BY at DESC LIMIT 1",
                         (candidate, cutoff),
                     ).fetchone()
-                    if choice and choice[0]:
+                    if choice and choice[0] and (choice[1] is None or choice[1] > cutoff):
                         assigned = candidate
                         break
         db.execute(
@@ -86,6 +88,15 @@ class Delivery:
                 "status": "delivered",
                 **actions,
             }
+            if row["visibility"] == "private":
+                if source == "miner":
+                    data["planner"] = row["assigned"]
+                else:
+                    data["fallback_reason"] = (
+                        "no timely valid proposal"
+                        if row["assigned"]
+                        else "no eligible authorized planner available"
+                    )
             if row["visibility"] == "public" and source == "miner":
                 evidence = db.execute(
                     "SELECT evidence FROM submissions WHERE reference=?", (candidate["reference"],)
@@ -151,7 +162,6 @@ class Delivery:
         generation=None,
     ):
         """Trusted market adapter supplies the most recent complete historical input, with provenance."""
-        from alken.rounds import intervals
 
         if not reference or published_at.tzinfo is None:
             raise ValueError("historical data requires a source revision and publication timestamp")
@@ -174,13 +184,20 @@ class Delivery:
         historic = intervals(source_day, s["market"], mechanism)
         if len(prices) != len(historic):
             raise ValueError("incomplete historical day")
-        proposed = baseline(
-            s,
-            prices,
-            generation,
-            historical_start=historic[0],
-            timezone=MARKETS[s["market"]].timezone,
-        )
+        if s["source"] == "private":
+            proposed = private_candidate(
+                s,
+                aligned(s, historic[0], prices),
+                aligned(s, historic[0], generation) if generation is not None else None,
+            )
+        else:
+            proposed = baseline(
+                s,
+                prices,
+                generation,
+                historical_start=historic[0],
+                timezone=MARKETS[s["market"]].timezone,
+            )
         plan = project(s, proposed)
         with self.store.connection(write=True) as db:
             if self.now() >= row["close_at"]:

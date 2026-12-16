@@ -27,3 +27,55 @@ def prepare_pending(service, archive):
             logging.getLogger(__name__).warning(
                 "baseline preparation pending for job %s: %s", row["id"], exc
             )
+
+
+def retry_comparisons(service, archive):
+    return settle_pending(service, archive, comparisons=True)
+
+
+def settle_pending(service, archive, *, comparisons=False):
+    from .markets import resolve, snapshot
+    from .store import digest
+
+    now = service.now()
+    with service.store.connection() as db:
+        rows = db.execute(
+            """SELECT id,asset,day,mechanism,scenario,result FROM jobs
+               WHERE visibility='private' AND checkpoint<=?
+               AND json_extract(delivery,'$.status')='delivered'
+               AND ((?=0 AND result IS NULL) OR (?=1 AND json_type(result,'$.source_manifest')='object'
+                    AND (json_extract(result,'$.comparison_status.hindsight')='pending'
+                      OR json_extract(result,'$.comparison_status.baseline')='pending')))
+               ORDER BY result IS NOT NULL,checkpoint,id""",
+            (now, comparisons, comparisons),
+        ).fetchall()
+    pending = []
+    for row in rows:
+        try:
+            scenario = json.loads(row["scenario"])
+            if row["result"]:
+                manifest = json.loads(row["result"])["source_manifest"]
+            else:
+                manifest = snapshot(
+                    archive, scenario, row["mechanism"], datetime.fromtimestamp(now, UTC)
+                )
+            prices, generation = resolve(archive, scenario, manifest)
+            result = service.settle_plan(
+                row["asset"],
+                row["day"],
+                row["mechanism"],
+                prices,
+                generation=generation,
+                reference="archive_" + digest(manifest),
+                source_manifest=manifest,
+                defer_comparisons=not row["result"],
+                solver_seconds=150,
+            )
+            if "pending" in result.get("comparison_status", {}).values():
+                pending.append(row["id"])
+        except Exception as exc:
+            pending.append(row["id"])
+            logging.getLogger(__name__).warning(
+                "Private settlement pending for %s (%s)", row["id"], type(exc).__name__
+            )
+    return {"checked": len(rows), "pending": len(pending)}

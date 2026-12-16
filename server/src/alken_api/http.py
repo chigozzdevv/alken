@@ -1,4 +1,4 @@
-"""HTTP boundary. Operator-only ingestion and credential provisioning have no network route."""
+"""HTTP boundary for public, planner and organization requests."""
 
 import json
 import logging
@@ -6,7 +6,10 @@ from http import HTTPStatus
 from importlib.resources import files
 from urllib.parse import parse_qs
 
+from . import accounts, portfolio, recurrence
 from . import replay as replay_api
+from .backtest import replay_asset
+from .markets import calendar, catalog, price_history, prices_for_day
 from .replay import MISO, LoadReplay
 from .service import APIError
 from .store import encode
@@ -53,6 +56,27 @@ def _replay_route(replay, env):
     raise APIError(405, "expected GET or POST")
 
 
+def _market_route(path, replay, now, query):
+    match path:
+        case ["markets"]:
+            return catalog()
+        case ["markets", market, "calendar", day]:
+            return calendar(market, day)
+        case _ if replay is None:
+            raise APIError(503, "market archive unavailable")
+        case ["markets", market, "prices", day, mechanism]:
+            return prices_for_day(replay.archive, market, day, mechanism, now)
+        case ["markets", market, "history", mechanism]:
+            options = parse_qs(query, strict_parsing=True, max_num_fields=2)
+            if set(options) != {"from", "to"}:
+                raise ValueError("from and to dates are required")
+            return price_history(
+                replay.archive, market, mechanism, options["from"][0], options["to"][0], now
+            )
+        case _:
+            raise APIError(404, "route not found")
+
+
 def application(service, *, replay=None):
     def route(env):
         method = env["REQUEST_METHOD"]
@@ -66,14 +90,32 @@ def application(service, *, replay=None):
             return 200, service.leaderboard()
         if method == "GET" and len(rest) == 3 and rest[0] == "customers":
             return 200, service.public_assets("/".join(rest[1:]))
+        if method == "POST" and rest in (["auth", "signup"], ["auth", "login"]):
+            response = accounts.authenticate(
+                service, rest[1], _body(env), env.get("REMOTE_ADDR", "local")
+            )
+            return (201 if rest[1] == "signup" else 200), response
         token = env.get("HTTP_X_API_KEY")
         auth = env.get("HTTP_AUTHORIZATION", "")
         if auth.startswith("Bearer "):
             token = auth[7:]
-        role, subject = service.authenticate(token)
+        if rest and rest[0] in ("team", "auth", "organization", "keys"):
+            data = _body(env) if method in ("PUT", "POST") and rest != ["auth", "logout"] else {}
+            return accounts.manage(service, token, method, rest, data)
+        if token and token.startswith("session_"):
+            with service.store.connection() as db:
+                actor = accounts.session(db, token, service.now())
+            if actor["role"] == "viewer" and method != "GET":
+                raise APIError(403, "read-only membership")
+            role, subject = "customer", actor["org"]
+        else:
+            role, subject = service.authenticate(token)
         if role == "planner":
             if method == "PUT" and rest == ["planner", "availability"]:
-                return 200, service.set_available(subject, _body(env).get("available"))
+                body = _body(env)
+                return 200, service.set_available(
+                    subject, body.get("available"), body.get("lease_seconds")
+                )
             if method == "GET" and rest == ["planner", "jobs"]:
                 return 200, service.private_jobs(subject)
             if (
@@ -87,6 +129,36 @@ def application(service, *, replay=None):
                     subject, rest[2], body.get("input_revision"), body.get("proposal")
                 )
             raise APIError(404, "route not found")
+        if (
+            len(rest) == 4
+            and rest[0] == "assets"
+            and rest[2] == "recurrences"
+            and method in ("PUT", "DELETE")
+        ):
+            rule = _body(env) if method == "PUT" else None
+            return 200, recurrence.configure(service, subject, rest[1], rest[3], rule)
+        query = env.get("QUERY_STRING", "")
+        if method == "GET":
+            if rest == ["recurrences"]:
+                return 200, recurrence.rules(service, subject)
+            if rest == ["assets"]:
+                return 200, portfolio.assets(service, subject, query)
+            if rest == ["jobs"]:
+                return 200, portfolio.history(service, subject, query)
+            if len(rest) == 2 and rest[0] == "jobs":
+                return 200, portfolio.job(service, subject, rest[1])
+            if len(rest) == 3 and rest[0] == "assets" and rest[2] == "jobs":
+                return 200, portfolio.history(service, subject, query, asset=rest[1])
+            if rest == ["billing", "usage"]:
+                return 200, portfolio.usage(service, subject)
+        if method == "GET" and rest == ["planners"]:
+            return 200, service.available_planners()
+        if method == "GET" and rest and rest[0] == "markets":
+            return 200, _market_route(rest, replay, service.clock(), query)
+        if method == "POST" and rest == ["replay", "assets"]:
+            if replay is None:
+                raise APIError(503, "market archive unavailable")
+            return 200, replay_asset(replay.archive, _body(env), service.clock())
         if rest == ["replay"] and replay is not None:
             return _replay_route(replay, env)
         if method == "POST" and rest == ["assets"]:

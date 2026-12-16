@@ -1,11 +1,11 @@
 """Private jobs and public delivery share one immutable plan per asset/day/mechanism."""
 
-import hashlib
 import json
 import secrets
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from .accounts import fingerprint
 from .errors import APIError
 from .store import Store
 from .workflows.assets import Assets
@@ -17,12 +17,6 @@ from .workflows.settlement import Settlement
 
 def _now():
     return datetime.now(UTC)
-
-
-def _key_bytes(hotkey):
-    from alken.chain.signing import public_key
-
-    return public_key(hotkey)
 
 
 class CustomerService(Assets, Delivery, Proposals, Rankings, Settlement):
@@ -44,12 +38,14 @@ class CustomerService(Assets, Delivery, Proposals, Rankings, Settlement):
         if role not in {"customer", "planner"} or not subject:
             raise ValueError("invalid credential")
         if role == "planner":
-            _key_bytes(subject)
+            from alken.chain.signing import public_key
+
+            public_key(subject)
         token = secrets.token_urlsafe(32)
         with self.store.connection(write=True) as db:
             db.execute(
                 "INSERT INTO credentials VALUES (?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(), role, subject),
+                (fingerprint(token), role, subject),
             )
         return token
 
@@ -59,7 +55,7 @@ class CustomerService(Assets, Delivery, Proposals, Rankings, Settlement):
         with self.store.connection() as db:
             row = db.execute(
                 "SELECT role,subject FROM credentials WHERE digest=?",
-                (hashlib.sha256(token.encode()).hexdigest(),),
+                (fingerprint(token),),
             ).fetchone()
         if row is None:
             raise APIError(401, "invalid API key")

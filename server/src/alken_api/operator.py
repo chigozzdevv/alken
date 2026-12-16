@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 
 from alken.catalog import from_snapshots
 from alken.chain.evidence import Pending, Store, digest
-from alken.chain.settlement import certified_digest, settlement_key
 from alken.chain.node import add_node_options, context, history, receipt_history
+from alken.chain.settlement import certified_digest, settlement_key
 from alken.chain.signing import verify
 from alken.chain.subtensor import Subtensor
 from alken.evaluation import Journal, prove_scenario

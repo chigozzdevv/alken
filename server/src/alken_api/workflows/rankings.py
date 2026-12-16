@@ -143,3 +143,24 @@ class Rankings:
         if row is None:
             raise APIError(404, "unknown public ranking revision")
         return json.loads(row["evidence"])
+
+    def available_planners(self):
+        now = self.now()
+        with self.store.connection() as db:
+            rows = db.execute(
+                """SELECT p.hotkey FROM planners p
+                WHERE p.at=(SELECT max(at) FROM planners WHERE hotkey=p.hotkey AND at<=?)
+                AND available=1 AND (expires IS NULL OR expires>?)""",
+                (now, now),
+            )
+            active = {row[0] for row in rows}
+        result = []
+        for group in self.leaderboard():
+            candidates = [
+                score
+                for score in group["scores"]
+                if score["eligible"] and score["hotkey"] in active
+            ]
+            if candidates:
+                result.append({**group, "scores": candidates})
+        return result

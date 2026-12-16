@@ -1,5 +1,7 @@
 import json
 
+from alken.chain.evidence import Pending
+from alken.execution import bounded
 from alken.scoring import BenchmarkUnavailable, baseline, best
 from alken.simulator import MODEL_VERSION, settle
 
@@ -75,7 +77,17 @@ class Settlement:
         return result
 
     def settle_plan(
-        self, asset_id, day, mechanism, prices, *, reference, generation=None, solver_seconds=90
+        self,
+        asset_id,
+        day,
+        mechanism,
+        prices,
+        *,
+        reference,
+        generation=None,
+        solver_seconds=90,
+        source_manifest=None,
+        defer_comparisons=False,
     ):
         """Trusted private market-data importer; public submissions must pass settle_public()."""
         return self._settle(
@@ -86,6 +98,8 @@ class Settlement:
             reference=reference,
             generation=generation,
             visibility="private",
+            source_manifest=source_manifest,
+            defer_comparisons=defer_comparisons,
             solver_seconds=solver_seconds,
         )
 
@@ -100,6 +114,8 @@ class Settlement:
         generation,
         visibility,
         history=None,
+        source_manifest=None,
+        defer_comparisons=False,
         solver_seconds=90,
     ):
         """In-process hook for the trusted verifier after a market checkpoint has been certified."""
@@ -159,6 +175,8 @@ class Settlement:
                     "hindsight": "pending",
                 },
             }
+            if source_manifest is not None:
+                core["source_manifest"] = source_manifest
             with self.store.connection(write=True) as db:
                 db.execute(
                     "UPDATE jobs SET result=?,result_ref=? WHERE id=? AND result IS NULL",
@@ -170,17 +188,29 @@ class Settlement:
                 if current["result_ref"] != evidence:
                     raise APIError(409, "result already settled against different inputs")
                 previous = json.loads(current["result"])
+        if defer_comparisons:
+            return previous
         for label, status in previous.get("comparison_status", {}).copy().items():
             if status != "pending":
                 continue
             try:
                 if label == "hindsight":
-                    plan = best(s, prices, generation, time_limit=solver_seconds)
+                    if source_manifest is not None:
+                        plan = bounded(
+                            solver_seconds + 5,
+                            best,
+                            s,
+                            prices,
+                            generation,
+                            time_limit=solver_seconds,
+                        )
+                    else:
+                        plan = best(s, prices, generation, time_limit=solver_seconds)
                 elif history is not None:
                     plan = baseline(s, **history, time_limit=solver_seconds)
                 else:
                     plan = json.loads(row["baseline"])
-            except BenchmarkUnavailable:
+            except (BenchmarkUnavailable, Pending):
                 continue
             comparison = settle(s, plan, prices, generation, **contract)
             # Concurrent retries may independently finish different comparisons.

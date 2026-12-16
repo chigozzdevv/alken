@@ -1,0 +1,314 @@
+import io
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from alken.markets import Archive, normalized
+from alken.protocol import canonical
+from alken.rounds import for_market, intervals
+from alken_api import CustomerService
+from alken_api.http import application
+from alken_api.recurrence import schedule_pending
+from alken_api.replay import LoadReplay
+
+from test_customer_service import DA, DAY, INPUT, SPEC
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name)
+        self.now = for_market(DAY, "caiso", DA).seed_at - timedelta(hours=2)
+        self.service = CustomerService(self.path / "registry.sqlite", clock=lambda: self.now)
+        self.archive = Archive(self.path / "market.sqlite")
+        self.app = application(self.service, replay=LoadReplay(self.archive))
+        self.key = self.service.issue_key("customer", "customer-a")
+        self.foreign = self.service.issue_key("customer", "customer-b")
+        self.asset = self.call("POST", "assets", {**SPEC, "name": "Battery"}, expected=201)["id"]
+        self.rule = f"assets/{self.asset}/recurrences/{DA}"
+
+    def call(self, method, path, data=None, token=None, expected=200):
+        raw = json.dumps(data).encode() if data is not None else b""
+        url = urlsplit(path)
+        env = {
+            "PATH_INFO": "/v1/" + url.path,
+            "QUERY_STRING": url.query,
+            "REQUEST_METHOD": method,
+            "HTTP_AUTHORIZATION": "Bearer " + (self.key if token is None else token),
+            "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(raw)),
+            "wsgi.input": io.BytesIO(raw),
+        }
+        code = []
+        out = json.loads(
+            b"".join(self.app(env, lambda status, headers: code.append(int(status[:3]))))
+        )
+        self.assertEqual(
+            code, [expected], (path, out.get("error") if isinstance(out, dict) else None)
+        )
+        return out
+
+    def signup(self, email):
+        return self.call(
+            "POST",
+            "auth/signup",
+            {"email": email, "password": "a test password", "organization": "Plant"},
+            token="",
+            expected=201,
+        )["token"]
+
+    def test_account_session_and_keys(self):
+        email = "test@example.com"
+        token = self.signup(email)
+        self.call(
+            "POST",
+            "auth/signup",
+            {"email": email.upper(), "password": "a test password", "organization": "Plant"},
+            expected=409,
+        )
+        self.call(
+            "POST", "auth/login", {"email": email, "password": "wrong password"}, expected=401
+        )
+        self.call("POST", "auth/logout", token=token)
+        self.call("GET", "assets", token=token, expected=401)
+        token = self.call("POST", "auth/login", {"email": email, "password": "a test password"})[
+            "token"
+        ]
+        self.call("PUT", "organization", {"name": "Site"}, token)
+        self.assertEqual(self.call("GET", "auth/session", token=token)["name"], "Site")
+        key = self.call("POST", "keys", {"name": "integration"}, token, 201)
+        self.call("GET", "keys", token=key["key"], expected=401)
+        self.assertNotIn("key", self.call("GET", "keys", token=token)[0])
+        self.call("POST", "assets", SPEC, key["key"], 201)
+        self.assertEqual(len(self.call("GET", "assets", token=token)), 1)
+        self.assertEqual(self.call("GET", "assets", token=self.foreign), [])
+        self.call("DELETE", "keys/" + key["id"], token=token)
+        self.call("GET", "assets", token=key["key"], expected=401)
+        self.now += timedelta(hours=13)
+        self.call("GET", "assets", token=token, expected=401)
+        with self.service.store.connection() as db:
+            dump = " ".join(db.iterdump())
+        for value in [token, key["key"], "a test password"]:
+            self.assertNotIn(value, dump)
+
+    def test_invitation_is_single_use_and_access_ends_on_removal(self):
+        owner = self.signup("owner@example.com")
+        viewer = self.signup("viewer@example.com")
+        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        accepted = self.call("POST", "team/accept", {"token": invite["token"]}, viewer)["token"]
+        self.call("POST", "team/accept", {"token": invite["token"]}, viewer, 404)
+        self.call("POST", "assets", SPEC, owner, 201)
+        self.assertEqual(len(self.call("GET", "assets", token=accepted)), 1)
+        self.call("POST", "assets", SPEC, accepted, 403)
+        self.call("POST", "keys", {"name": "key"}, accepted, 403)
+        self.call("POST", "team/invitations", {"role": "owner"}, owner, 422)
+        who = self.call("GET", "auth/session", token=accepted)["user"]
+        self.call("DELETE", "team/" + who, token=owner)
+        self.call("GET", "assets", token=accepted, expected=401)
+        self.assertEqual(self.call("GET", "assets", token=viewer), [])
+
+    def test_history_is_private_and_usage_tracks_active_assets(self):
+        created = self.call("PUT", f"assets/{self.asset}/inputs/{DAY}/{DA}", INPUT)
+        self.assertEqual(self.call("GET", "billing/usage")["registered_mw"], "20")
+        self.assertEqual(self.call("GET", "assets?status=active")[0]["name"], "Battery")
+        self.assertEqual(
+            self.call("GET", "jobs?from=" + DAY + "&limit=1")[0]["delivery"], "pending"
+        )
+        self.assertEqual(self.call("GET", "jobs/" + created["job"])["inputs"], INPUT)
+        self.call("GET", "jobs/" + created["job"], token=self.foreign, expected=404)
+        self.call("GET", f"assets/{self.asset}/jobs", token=self.foreign, expected=404)
+        self.assertEqual(self.call("GET", "jobs", token=self.foreign), [])
+        self.call("GET", "jobs?limit=-1", expected=422)
+        self.call("DELETE", f"assets/{self.asset}")
+        self.assertEqual(self.call("GET", "billing/usage")["registered_mw"], "0")
+
+    def test_recurring_jobs_never_replace_manual_inputs(self):
+        rule = {"inputs": INPUT, "start": DAY}
+        self.call("PUT", self.rule, rule)
+        self.call("PUT", self.rule, rule)
+        self.assertEqual(len(self.call("GET", "recurrences")), 1)
+        self.assertEqual(len(self.call("GET", "jobs")), 2)
+        self.call("PUT", self.rule, rule, self.foreign, 404)
+        override = {**INPUT, "start_energy_mwh": 10}
+        manual = self.call("PUT", f"assets/{self.asset}/inputs/{DAY}/{DA}", override)
+        self.now += timedelta(days=1)
+        service = CustomerService(self.service.store.path, clock=lambda: self.now)
+        schedule_pending(service)
+        schedule_pending(service)
+        self.assertEqual(len(self.call("GET", "jobs")), 3)
+        self.call("DELETE", self.rule)
+        self.assertEqual(len(self.call("GET", "jobs")), 1)
+        self.assertEqual(self.call("GET", "jobs/" + manual["job"])["inputs"], override)
+        self.assertEqual(self.call("GET", "recurrences"), [])
+
+    def test_recurrence_stops_and_retains_committed_jobs(self):
+        for disallowed in (
+            {"visibility": "public"},
+            {"state_basis": "measured"},
+            {"contracted_mwh": [1]},
+        ):
+            self.call(
+                "PUT", self.rule, {"inputs": {**INPUT, **disallowed}, "start": DAY}, expected=422
+            )
+        self.call(
+            "PUT",
+            self.rule,
+            {"inputs": INPUT, "start": DAY, "weekdays": [self.now.date().isoweekday()]},
+            expected=200,
+        )
+        self.call("PUT", self.rule, {"inputs": INPUT, "start": DAY})
+        self.now = for_market(DAY, "caiso", DA).commit_at
+        self.call("DELETE", f"assets/{self.asset}")
+        self.assertEqual(self.call("GET", "recurrences"), [])
+        self.assertEqual(len(self.call("GET", "jobs")), 1)
+
+    def report(self, day):
+        ticks = intervals(day, "caiso", DA)
+        rows = normalized(
+            "caiso", DA, day, SPEC["location"], "price", [(t, i - 4) for i, t in enumerate(ticks)]
+        )
+        revision = self.archive.put(canonical(rows))
+        with closing(sqlite3.connect(self.archive.path)) as db, db:
+            db.execute(
+                "INSERT INTO observations(series,observed,digest,sources) VALUES(?,?,?,?)",
+                (
+                    f"caiso/{DA}/{SPEC['location']}/price/{day}",
+                    (self.now - timedelta(seconds=1)).isoformat(),
+                    revision,
+                    "[]",
+                ),
+            )
+        return revision
+
+    def test_price_integrity_and_replay_isolation(self):
+        self.assertEqual(len(self.call("GET", "markets")), 6)
+        query = f"markets/caiso/prices/{DAY}/day-ahead"
+        self.call("GET", query, expected=503)
+        self.call("GET", f"markets/gb/prices/{DAY}/day-ahead", expected=422)
+        payload = {"day": DAY, "mechanism": DA, "inputs": INPUT, "spec": SPEC}
+        self.call("POST", "replay/assets", payload, expected=409)
+        self.now += timedelta(days=5)
+        revised = self.report(DAY)
+        prices = self.call("GET", query)
+        self.assertEqual(prices["negative_intervals"], 4)
+        self.assertEqual(prices["source"]["digest"], revised)
+        self.report("2026-12-22")
+        self.call("POST", "replay/assets", payload, expected=503)
+        previous = self.report("2026-12-21")
+        replay = self.call("POST", "replay/assets", payload)
+        self.assertEqual(replay["forecast_price_digests"], {"2026-12-21": previous})
+        self.assertEqual(replay["source_manifest"]["price"]["digest"], revised)
+        self.assertEqual(len(replay["plan"]["net_mw"]), 24)
+        self.assertEqual(self.call("GET", "jobs"), [])
+        self.assertEqual(self.call("GET", "events"), [])
+
+    def test_calendar_tracks_market_products_and_price_history_has_gaps(self):
+        rounds = self.call("GET", f"markets/caiso/calendar/{DAY}")
+        self.assertEqual([r["intervals"] for r in rounds], [24, 288])
+        self.assertEqual(rounds[0]["private_cutoff"], "2026-12-22T13:00:00+00:00")
+        self.assertEqual(rounds[0]["public_cutoff"], "2026-12-21T13:00:00+00:00")
+        self.assertEqual(len(self.call("GET", f"markets/gb/calendar/{DAY}")), 1)
+        self.call("GET", f"markets/ercot/calendar/{DAY}", expected=422)
+        self.now += timedelta(days=5)
+        self.report(DAY)
+        history = self.call("GET", f"markets/caiso/history/day-ahead?from=2026-12-22&to={DAY}")
+        self.assertEqual([day["status"] for day in history], ["unavailable", "complete"])
+        self.assertNotIn("average", history[0])
+        self.assertEqual(history[1]["intervals"], 24)
+        self.assertEqual(history[1]["average"], "7.5")
+        self.call(
+            "GET", "markets/caiso/history/day-ahead?from=2026-01-01&to=2026-02-01", expected=422
+        )
+
+    def test_available_planners_require_both_eligibility_and_presence(self):
+        from alken.chain.signing import ReplayKey
+
+        planner = ReplayKey().ss58_address
+        second = ReplayKey().ss58_address
+        self.service.publish_ranking(
+            DA,
+            "caiso",
+            "storage",
+            [
+                {"hotkey": planner, "score": 0.6, "eligible": True},
+                {"hotkey": second, "score": 0.7, "eligible": False},
+            ],
+            reference="rank",
+        )
+        self.service.set_available(second, True)
+        self.assertEqual(self.call("GET", "planners"), [])
+        self.service.set_available(planner, True, lease_seconds=90)
+        group = self.call("GET", "planners")[0]
+        self.assertEqual([x["hotkey"] for x in group["scores"]], [planner])
+        self.now += timedelta(seconds=91)
+        self.assertEqual(self.call("GET", "planners"), [])
+
+    def test_consumer_with_readings_preserves_daily_energy_and_bounds(self):
+        self.now += timedelta(days=5)
+        self.report(DAY)
+        self.report("2026-12-21")
+        spec = {
+            **SPEC,
+            "template": "consumer",
+            "asset": {
+                "profile": "factory",
+                "min_mw": 1,
+                "max_mw": 10,
+                "min_energy_mwh": 100,
+                "ramp_mw_per_hour": 3,
+                "value_per_mwh": 0,
+            },
+        }
+        data = {
+            "spec": spec,
+            "day": DAY,
+            "mechanism": DA,
+            "inputs": {"state_basis": "measured", "start_load_mw": 5},
+            "usual": {"load_mw": ["5.000"] * 24},
+        }
+        result = self.call("POST", "replay/assets", data)
+        plan = result["plan"]["load_mw"]
+        self.assertAlmostEqual(sum(map(float, plan)), 120)
+        self.assertEqual([plan[0], plan[-1]], ["5.000", "5.000"])
+        data["usual"]["load_mw"][0] = "80.000"
+        self.call("POST", "replay/assets", data, expected=422)
+
+    def test_revoking_invitations_and_credentials_is_owner_scoped(self):
+        one = self.signup("member@example.com")
+        two = self.signup("other@example.com")
+        key = self.call("POST", "keys", {"name": "data"}, one, 201)
+        self.call("DELETE", "keys/" + key["id"], token=two, expected=404)
+        self.call("GET", "assets", token=key["key"])
+        invitation = self.call("POST", "team/invitations", {"role": "editor"}, one, 201)
+        self.call("DELETE", "team/invitations/" + invitation["id"], token=two, expected=404)
+        self.call("DELETE", "team/invitations/" + invitation["id"], token=one)
+        self.call("POST", "team/accept", {"token": invitation["token"]}, two, 404)
+
+    def test_account_throttle_and_isolation_from_planners(self):
+        for _ in range(10):
+            self.call(
+                "POST",
+                "auth/login",
+                {"email": "test@example.com", "password": "too short"},
+                expected=422,
+            )
+        self.call(
+            "POST",
+            "auth/login",
+            {"email": "test@example.com", "password": "too short"},
+            expected=429,
+        )
+        self.now += timedelta(minutes=6)
+        self.call(
+            "POST",
+            "auth/login",
+            {"email": "test@example.com", "password": "a test password"},
+            expected=401,
+        )
+        self.call("GET", "planner/jobs", expected=404)

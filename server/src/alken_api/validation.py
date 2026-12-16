@@ -33,7 +33,16 @@ def num(value, *, low=None, high=None):
 
 
 def asset_spec(spec):
-    fields(spec, {"template", "market", "location", "asset"})
+    fields(spec, {"template", "market", "location", "asset"}, {"name"})
+    if "name" in spec:
+        name = spec["name"]
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not name.isprintable()
+            or len(name) > 100
+        ):
+            raise ValueError("invalid asset name")
     market, loc, kind = spec["market"], spec["location"], spec["template"]
     if market not in ACTIVE_LOCATIONS or loc != ACTIVE_LOCATIONS[market]:
         raise ValueError("unsupported market or location")

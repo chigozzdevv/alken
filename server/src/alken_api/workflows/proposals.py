@@ -10,12 +10,25 @@ from ..store import digest, encode
 
 
 class Proposals:
-    def set_available(self, hotkey, available):
+    def set_available(self, hotkey, available, lease_seconds=None):
         if type(available) is not bool:
             raise ValueError("available must be true or false")
+        if lease_seconds is not None and (
+            type(lease_seconds) is not int or not 1 <= lease_seconds <= 600
+        ):
+            raise ValueError("invalid availability lease")
         with self.store.connection(write=True) as db:
+            now = self.now()
+            # Preserve the last heartbeat before the oldest unprocessed assignment.
             db.execute(
-                "INSERT OR REPLACE INTO planners VALUES(?,?,?)", (hotkey, self.now(), available)
+                """DELETE FROM planners WHERE hotkey=? AND at < (
+                    SELECT max(at) FROM planners WHERE hotkey=? AND at < MIN(?, COALESCE(
+                    (SELECT min(commit_at) FROM jobs WHERE ranking IS NULL AND visibility='private'),?)))""",
+                (hotkey, hotkey, now - 86400, now),
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO planners(hotkey,at,available,expires) VALUES(?,?,?,?)",
+                (hotkey, now, available, now + lease_seconds if lease_seconds else None),
             )
         return {"available": available}
 
@@ -23,8 +36,8 @@ class Proposals:
         self.advance()
         with self.store.connection() as db:
             rows = db.execute(
-                """SELECT id,revision,scenario,close_at FROM jobs WHERE assigned=?
-                AND delivery IS NULL AND close_at>? ORDER BY close_at,id""",
+                """SELECT id,revision,scenario,close_at FROM jobs WHERE assigned=? AND visibility='private'
+                AND private_proposal IS NULL AND delivery IS NULL AND close_at>? ORDER BY close_at,id LIMIT 100""",
                 (planner, self.now()),
             )
             return [

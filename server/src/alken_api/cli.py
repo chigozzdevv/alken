@@ -14,8 +14,9 @@ from alken.chain.evidence import Pending
 from alken.markets import Archive
 
 from . import operator
-from .archive import prepare_pending
+from .archive import prepare_pending, retry_comparisons, settle_pending
 from .http import application, preview_application
+from .recurrence import schedule_pending
 from .replay import LoadReplay
 from .service import APIError, CustomerService
 from .store import encode
@@ -26,24 +27,13 @@ class ConcurrentServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
 
-def worker(service, stop):
+def periodic(stop, seconds, task, *args):
     while not stop.is_set():
         try:
-            service.advance()
-            send_next(service)
+            task(*args)
         except Exception:
-            logging.getLogger(__name__).exception("customer worker cycle failed")
-        stop.wait(1)
-
-
-def fallback_worker(service, archive, stop):
-    # Optimizing a fallback must never delay the delivery clock or notifications.
-    while not stop.is_set():
-        try:
-            prepare_pending(service, archive)
-        except Exception:
-            logging.getLogger(__name__).exception("market archive scan failed")
-        stop.wait(30)
+            logging.getLogger(__name__).exception("%s cycle failed", task.__name__)
+        stop.wait(seconds)
 
 
 def main(argv=None):
@@ -132,19 +122,28 @@ def main(argv=None):
     archive = Archive(args.archive) if args.archive else None
     app = application(service, replay=LoadReplay(archive) if archive else None)
     with make_server(args.host, args.port, app, server_class=ConcurrentServer) as server:
-        background = threading.Thread(target=worker, args=(service, stop), daemon=True)
-        background.start()
+        tasks = [(1, service.advance), (1, send_next, service), (30, schedule_pending, service)]
         if archive:
-            threading.Thread(
-                target=fallback_worker, args=(service, archive, stop), daemon=True
-            ).start()
+            tasks.extend(
+                [
+                    (30, prepare_pending, service, archive),
+                    (30, settle_pending, service, archive),
+                    (30, retry_comparisons, service, archive),
+                ]
+            )
+        workers = [
+            threading.Thread(target=periodic, args=(stop, *task), daemon=True) for task in tasks
+        ]
+        for thread in workers:
+            thread.start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             stop.set()
-            background.join(6)
+            for thread in workers:
+                thread.join(timeout=1)
 
 
 if __name__ == "__main__":

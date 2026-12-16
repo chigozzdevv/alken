@@ -40,6 +40,7 @@ class Assets:
             self._asset(db, customer, asset_id)
             now = self.now()
             db.execute("UPDATE assets SET stopped=COALESCE(stopped,?) WHERE id=?", (now, asset_id))
+            db.execute("DELETE FROM recurrences WHERE asset=?", (asset_id,))
             affected = db.execute(
                 "SELECT round FROM jobs WHERE asset=? AND visibility='public' AND seed_at>?",
                 (asset_id, now),
@@ -56,56 +57,61 @@ class Assets:
 
     def put_inputs(self, customer, asset_id, day, mechanism, inputs):
         with self.store.connection(write=True) as db:
-            asset = self._asset(db, customer, asset_id)
-            if asset["stopped"] is not None:
-                raise APIError(409, "asset stopped")
-            old = db.execute(
-                "SELECT * FROM jobs WHERE asset=? AND day=? AND mechanism=?",
-                (asset_id, day, mechanism),
-            ).fetchone()
-            job_id = old["id"] if old else uuid4().hex
-            r, scenario = operating_job(json.loads(asset["spec"]), day, mechanism, inputs, job_id)
-            if r.day.isoformat() != day:
-                raise ValueError("use ISO operating date")
-            visibility = inputs.get("visibility", "private")
-            cutoff = (
-                r.seed_at
-                if visibility == "public" or (old and old["visibility"] == "public")
-                else r.commit_at
-            )
-            revision = "inputs_" + digest([scenario, inputs])
-            if old and old["revision"] == revision:
-                return {"input_revision": revision, "job": job_id}
-            if self.now() >= cutoff.timestamp():
-                raise APIError(409, "operating inputs or publication consent already frozen")
-            if visibility == "public" and self.signer is None:
-                raise APIError(503, "public enrollment needs the subnet owner's configured signer")
-            db.execute(
-                """INSERT INTO jobs(id,asset,day,mechanism,round,visibility,seed_at,commit_at,close_at,
-                       checkpoint,revision,inputs,scenario) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                       ON CONFLICT(asset,day,mechanism) DO UPDATE SET visibility=excluded.visibility,
-                       revision=excluded.revision, inputs=excluded.inputs, scenario=excluded.scenario,
-                       baseline=NULL, baseline_ref=NULL, baseline_day=NULL, baseline_published=NULL""",
-                (
-                    job_id,
-                    asset_id,
-                    day,
-                    mechanism,
-                    r.id,
-                    visibility,
-                    r.seed_at.timestamp(),
-                    r.commit_at.timestamp(),
-                    r.reveal_at.timestamp(),
-                    r.checkpoint(scenario["template"]).timestamp(),
-                    revision,
-                    encode(inputs),
-                    encode(scenario),
-                ),
-            )
-            if visibility == "public" or (old and old["visibility"] == "public"):
-                self._update_envelope(db, r.id)
-            if self.now() >= cutoff.timestamp():
-                raise APIError(409, "input update completed after the publication cutoff")
+            result = self.write_inputs(db, customer, asset_id, day, mechanism, inputs)
+            db.execute("DELETE FROM recurring_jobs WHERE job=?", (result["job"],))
+            return result
+
+    def write_inputs(self, db, customer, asset_id, day, mechanism, inputs):
+        asset = self._asset(db, customer, asset_id)
+        if asset["stopped"] is not None:
+            raise APIError(409, "asset stopped")
+        old = db.execute(
+            "SELECT * FROM jobs WHERE asset=? AND day=? AND mechanism=?",
+            (asset_id, day, mechanism),
+        ).fetchone()
+        job_id = old["id"] if old else uuid4().hex
+        r, scenario = operating_job(json.loads(asset["spec"]), day, mechanism, inputs, job_id)
+        if r.day.isoformat() != day:
+            raise ValueError("use ISO operating date")
+        visibility = inputs.get("visibility", "private")
+        cutoff = (
+            r.seed_at
+            if visibility == "public" or (old and old["visibility"] == "public")
+            else r.commit_at
+        )
+        revision = "inputs_" + digest([scenario, inputs])
+        if old and old["revision"] == revision:
+            return {"input_revision": revision, "job": job_id}
+        if self.now() >= cutoff.timestamp():
+            raise APIError(409, "operating inputs or publication consent already frozen")
+        if visibility == "public" and self.signer is None:
+            raise APIError(503, "public enrollment needs the subnet owner's configured signer")
+        db.execute(
+            """INSERT INTO jobs(id,asset,day,mechanism,round,visibility,seed_at,commit_at,close_at,
+                   checkpoint,revision,inputs,scenario) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(asset,day,mechanism) DO UPDATE SET visibility=excluded.visibility,
+                   revision=excluded.revision, inputs=excluded.inputs, scenario=excluded.scenario,
+                   baseline=NULL, baseline_ref=NULL, baseline_day=NULL, baseline_published=NULL""",
+            (
+                job_id,
+                asset_id,
+                day,
+                mechanism,
+                r.id,
+                visibility,
+                r.seed_at.timestamp(),
+                r.commit_at.timestamp(),
+                r.reveal_at.timestamp(),
+                r.checkpoint(scenario["template"]).timestamp(),
+                revision,
+                encode(inputs),
+                encode(scenario),
+            ),
+        )
+        if visibility == "public" or (old and old["visibility"] == "public"):
+            self._update_envelope(db, r.id)
+        if self.now() >= cutoff.timestamp():
+            raise APIError(409, "input update completed after the publication cutoff")
         return {"input_revision": revision, "job": job_id}
 
     def _update_envelope(self, db, round_id):

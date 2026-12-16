@@ -8,6 +8,8 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+from .accounts import SCHEMA as ACCOUNT_SCHEMA
+
 
 def json_value(value):
     if isinstance(value, Decimal):
@@ -36,6 +38,7 @@ CREATE TABLE IF NOT EXISTS credentials (
 CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, spec TEXT NOT NULL, stopped REAL
 );
+CREATE INDEX IF NOT EXISTS owner_assets ON assets(owner);
 CREATE TABLE IF NOT EXISTS planners (
     hotkey TEXT NOT NULL, at REAL NOT NULL, available INTEGER NOT NULL,
     PRIMARY KEY (hotkey, at)
@@ -55,7 +58,16 @@ CREATE TABLE IF NOT EXISTS jobs (
     baseline_ref TEXT, baseline_day TEXT, baseline_published REAL, result_ref TEXT,
     UNIQUE (asset, day, mechanism)
 );
+CREATE TABLE IF NOT EXISTS recurrences(
+    asset TEXT NOT NULL REFERENCES assets(id), mechanism TEXT NOT NULL, rule TEXT NOT NULL,
+    PRIMARY KEY(asset,mechanism)
+);
+CREATE TABLE IF NOT EXISTS recurring_jobs(
+    job TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS job_due ON jobs(close_at) WHERE delivery IS NULL;
+CREATE INDEX IF NOT EXISTS job_unassigned ON jobs(commit_at) WHERE ranking IS NULL;
+CREATE INDEX IF NOT EXISTS private_due ON jobs(checkpoint) WHERE visibility='private';
 CREATE INDEX IF NOT EXISTS job_assignment ON jobs(assigned, close_at);
 CREATE TABLE IF NOT EXISTS customer_lists (
     round TEXT PRIMARY KEY, envelope TEXT NOT NULL
@@ -92,7 +104,10 @@ class Store:
         self.path.touch(mode=0o600, exist_ok=True)
         with self.connection() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(SCHEMA)
+            conn.executescript(SCHEMA + ACCOUNT_SCHEMA)
+        with self.connection(write=True) as conn:
+            if "expires" not in {row[1] for row in conn.execute("PRAGMA table_info(planners)")}:
+                conn.execute("ALTER TABLE planners ADD COLUMN expires REAL")
 
     @contextmanager
     def connection(self, *, write=False):
