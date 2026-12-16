@@ -13,7 +13,7 @@ All dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
       status: 'done',
       items: [
         'Subnet design: rounds, three asset templates, scoring, commit and reveal, weights',
-        'Coverage study: eleven launch markets and how to fetch each one\'s prices',
+        'Coverage study: eleven candidate markets and how to fetch each one\'s prices',
         'California battery study reported a baseline at 84% of hindsight and 11 to 22 ms per 24-hour linear solve',
       ],
     },
@@ -40,8 +40,8 @@ All dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
       title: 'Testnet',
       status: 'next',
       items: [
-        'Register the subnet with two mechanisms and the settings in Subnet design',
-        'Validators on US servers; four rounds a day',
+        'Verify public miner rewards on both mechanisms of testnet subnet 713',
+        'Validators on separate hosts; four rounds a day',
         'Public leaderboard and customer API preview',
       ],
     },
@@ -90,7 +90,11 @@ All dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 
 The repository includes functioning miners, validators, market adapters, three asset simulators and the customer API. Two local validators certified a reveal, a market snapshot and a settlement on a disposable development subnet. In a fresh local payout run, the two validators used qualifying synthetic results and an independently registered miner. All four encrypted weights revealed at block 365. The miner received 20.500114400 local alpha from each mechanism, with 41.000228800 credited by finalized block 371.
 
-At finalized public testnet block 8,636,256 on December 11, the Alken wallet owned no subnet and no published subnet identity was named Alken. The 14-day public campaign has yet to start. It covers 56 rounds and 1,596 synthetic scenarios, plus any public customer opt-ins.
+An offline replay for December 9–12 used historical operator reports, five miner roles and two local validator journals. The journals matched on 201 of 216 scheduled scenarios (93.1%). Twelve cases lacked complete market data and three battery proofs timed out. The 95% trial target remains open.
+
+[Public testnet subnet 713](https://alken.144-91-113-54.sslip.io/#leaderboard) runs two mechanisms with equal emission shares. The December 16–29 trial covers 56 rounds across six markets and 756 benchmark scenarios. Both validators agreed on all 16 cases due at the first checkpoint. The two validators and five registered miners share one host. The independence requirement remains open.
+
+The leaderboard counts results only when both validators agree. The initial window can have scored cases with no eligible miner. The first public payout still needs separate on-chain evidence.
 
 ## Testnet acceptance criteria
 
@@ -100,7 +104,7 @@ Alken is ready for mainnet when all of these hold on testnet:
 | ------------------- | ------------------------------------------------------------------------------------------------ |
 | Uptime              | 14 consecutive days with all four rounds held every day                                         |
 | Coverage            | At least 95% of scenarios scored                                                                 |
-| Independence        | At least 2 validators on separate US servers, with matching scores                               |
+| Independence        | At least 2 validators on separate hosts, with matching scores                               |
 | Defences            | Copying, cloning and withheld reveals earn nothing beyond what the rules allow                  |
 | Reproducibility | An outsider replays the same public plans from the receipt proofs and data revisions identified in the manifest |
 | Customer delivery | The reported result reproduces the delivered plan ID and starting state. Private jobs stay outside public records. |
@@ -111,6 +115,6 @@ Alken is ready for mainnet when all of these hold on testnet:
 | Risk                                    | Plan                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------ |
 | A market changes its files or terms     | One adapter per market; the other ten carry on                                       |
-| ERCOT and SPP refuse non-US connections | Validators run on US servers                                                         |
+| ERCOT and SPP refuse non-US connections | Keep these feeds outside the active schedule                                                         |
 | Few miners at first                     | The reference miner and open simulator make the first steps easy                    |
 | Customers are slow to trust schedules   | Public scores and second-opinion use with no change to operations                   |

@@ -8,25 +8,25 @@ A scenario is one asset, in one market, at one price location, for one operating
 | Field         | Example                                    |
 | ------------- | ------------------------------------------ |
 | Round         | `2026-12-23/day-ahead-2`                   |
-| Market        | `ercot`                                    |
-| Location      | `HB_NORTH`                                 |
+| Market        | `caiso`                                    |
+| Location      | `TH_NP15_GEN-APND`                                 |
 | Template      | `storage`                                  |
 | Asset         | 20 MW, 40 MWh, 86% round-trip, $4/MWh wear |
-| Operating day | 23 December 2026, in Texas time            |
+| Operating day | 23 December 2026, in California time            |
 
 The full field list is in [Schedule format](/docs/reference/schedule-format).
 
 ## How many
 
-Each round has six scenarios per market: two per asset template. Producer scenarios run in ERCOT and CAISO at launch. In the other markets, the two producer slots go to storage and consumer.
+Each round has six scenarios per market: two per asset template. Producer scenarios run in CAISO. In the other markets, the two producer slots go to storage and consumer.
 
 | Round        | Markets | Scenarios |
 | ------------ | ------- | --------- |
 | Day-ahead 1  | 1       | 6         |
-| Day-ahead 2  | 7       | 42        |
+| Day-ahead 2  | 2       | 12        |
 | Real-time 1  | 2       | 12        |
-| Real-time 2  | 9       | 54        |
-| **A day**    |         | **114**, plus assets opted into the public benchmark |
+| Real-time 2  | 4       | 24        |
+| **A day**    |         | **54**, plus assets opted into the public benchmark |
 
 ## Drawn from the chain
 
@@ -38,28 +38,22 @@ $$
 u_j = \frac{\operatorname{int}\left(\operatorname{SHA256}(\text{seed} \,\|\, \text{round} \,\|\, j)\right)}{2^{256}}
 $$
 
-a number in $$[0, 1)$$ that maps to a location, a template slot and each asset parameter in a fixed order. SHA-256 works the same in every language, so a miner in Rust and a validator in Python derive the same scenarios.
+a number in $$[0, 1)$$ that maps to each asset parameter for a fixed location and slot in a fixed order. SHA-256 works the same in every language, so a miner in Rust and a validator in Python derive the same scenarios.
 
 ## Customer assets
 
 Only assets explicitly opted into the public benchmark for this day and mechanism enter the round. The owner signs the list when it freezes at T − 24 hours. It identifies customer scenarios, location, operating inputs and asset parameters. The resulting submissions and scores are public. The operator can withdraw before the freeze. Private jobs stay between the operator, the customer service and its authorized assigned planner. They contribute no public scores or weights. See [Customer API](/docs/architecture/api).
 
-## Locations
+## Competition locations
 
-| Market | Locations                                                         |
-| ------ | ----------------------------------------------------------------- |
-| ERCOT  | Hubs: `HB_NORTH`, `HB_HOUSTON`, `HB_SOUTH`, `HB_WEST`              |
-| CAISO  | Trading hubs: `TH_NP15_GEN-APND`, `TH_SP15_GEN-APND`, `TH_ZP26_GEN-APND` |
-| PJM    | Hubs, starting with `WESTERN HUB`                                 |
-| MISO   | Hubs: `ILLINOIS.HUB`, `INDIANA.HUB`, `MICHIGAN.HUB`, `MINN.HUB`, `ARKANSAS.HUB`, `LOUISIANA.HUB`, `TEXAS.HUB`, `MS.HUB` |
-| SPP    | Hubs: `SPPNORTH_HUB`, `SPPSOUTH_HUB`                              |
-| NYISO  | Zones, starting with `N.Y.C.`, `LONGIL`, `CAPITL`, `WEST`         |
-| ISO-NE | `.H.INTERNAL_HUB` and the load zones                              |
-| IESO   | Ontario Zonal Price                                               |
-| NEM    | Regions: `NSW1`, `QLD1`, `VIC1`, `SA1`, `TAS1`                    |
-| WEM    | The single market price                                           |
-| GB     | The single system price                                           |
-
+| Market | Location |
+| --- | --- |
+| CAISO | `TH_NP15_GEN-APND` |
+| IESO | `Ontario Zonal Price` |
+| MISO | `ILLINOIS.HUB` |
+| NEM | `NSW1` |
+| WEM | `WEM` |
+| GB | `GB` |
 
 ## Asset ranges
 

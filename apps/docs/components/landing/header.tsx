@@ -32,6 +32,12 @@ export function Header() {
           <Logo className="h-[22px]" />
         </Link>
         <nav className="flex items-center gap-1">
+          <a
+            href={links.leaderboard}
+            className="rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-fd-muted"
+          >
+            Leaderboard
+          </a>
           <Link
             href={links.docs}
             className="rounded-full px-3 py-2 text-sm font-medium text-fd-muted-foreground transition-colors hover:text-fd-foreground"

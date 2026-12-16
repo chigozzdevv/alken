@@ -2,7 +2,7 @@
 
 Alken is a Bittensor subnet where miners compete to write the daily operating plan for flexible energy assets: batteries, solar and wind plants with batteries, and flexible loads such as data centers. Miners commit public schedules before prices are known. Validators check timely reveals and compare feasible plans against a baseline and the best plan in hindsight. Customers can use the ranking to request a private plan. The customer service delivers the same feasible plan or conditional producer policy that it later evaluates.
 
-This file explains all of Alken in one place: the background, how it works, who does what, the architecture and the code layout. The public docs are at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). This is the specification for the planned subnet. The repository currently implements the documentation site. See [Roadmap](#27-roadmap) for where it stands.
+This file explains all of Alken in one place: the background, how it works, who does what, the architecture and the code layout. The public docs are at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). The repository includes the miner, validator, market adapters, customer service, and [live competition dashboard](https://alken.144-91-113-54.sslip.io/#leaderboard). The six-market trial runs on Bittensor testnet subnet 713. See [Roadmap](#27-roadmap) for where it stands.
 
 ## Contents
 
@@ -58,7 +58,7 @@ Every other market works in a similar way, each run by its own operator.
 
 **Two markets for the same electricity.**
 - **Day-ahead:** an auction the day before. Sellers and buyers bid for every hour of tomorrow by a fixed deadline (10am Texas time for ERCOT). The results come out in the early afternoon: one price per hour.
-- **Real-time:** during the day itself, a new price every 5, 15 or 30 minutes depending on the market. It handles surprises such as a cloudy afternoon or a plant breaking down.
+- **Real-time:** during the day itself, a new price every 5 or 30 minutes depending on the market. It handles surprises such as a cloudy afternoon or a plant breaking down.
 
 **Units.**
 - **MW (megawatt)** is power, a rate: how much flows at once. 20 MW is roughly what a few thousand homes use at once.
@@ -105,7 +105,7 @@ It also helps the grid. The battery soaks up cheap solar at midday and gives it 
 
 Alken ranks planners on a common set of public assets. Customers can request a private plan from a ranked planner or explicitly enroll an asset in the public competition.
 
-- **The question (a scenario):** one asset, in one market, at one price location, for one day. Example: a 20 MW / 40 MWh battery at ERCOT's North hub, for Wednesday.
+- **The question (a scenario):** one asset, in one market, at one price location, for one day. Example: a 20 MW / 40 MWh battery at California’s NP15 hub for Wednesday.
 - **The answer (a schedule):** one value per market interval. Example: 24 hourly MW values, positive to sell and negative to buy.
 - **The grading:** once validators agree on the official prices and any required generation data, they replay the feasible plan and compare it with a baseline and a hindsight benchmark.
 - **The product:** the customer receives a feasible plan for a specified market, operating day and mechanism. Planner selection uses the public ranking for that mechanism, market and asset type. The service records the asset’s starting state and the exact plan used for the later result.
@@ -113,7 +113,7 @@ Alken ranks planners on a common set of public assets. Customers can request a p
 Three choices keep it about skill, not luck:
 - **Scored against a baseline.** A plan with no skill, replaying yesterday's best plan, already earns about 84% of the best possible (measured on two weeks of California prices). Alken pays only for the gap a miner closes beyond that.
 - **Money-weighted over 14 days.** A quiet day with little money at stake can't swing a score.
-- **Many price paths.** Eleven markets and many locations give more than 20 partly independent price paths a day.
+- **Many price paths.** The trial covers nine price series across six markets.
 
 **What Alken is not:**
 - **A price forecast feed.** Miners can forecast however they like. Alken scores the decision, in money, and customers receive schedules, never raw prices.
@@ -131,20 +131,22 @@ Each type is called a template. All three run on one simulator, in both the day-
 | **Producer** | A 100 MW solar farm with a battery behind one grid connection | Independent power producers | Share of available output to generate (0 to 1), and the battery's net power |
 | **Flexible consumer** | A data center, factory or crypto miner | Data centers, factories, crypto miners | How much power to draw (MW), while still meeting the day's energy need |
 
-Producer scenarios start in ERCOT and CAISO at launch and reach every market in 2027.
+The trial uses the CAISO solar and wind reports for producer scenarios.
 
 ### 6. The 11 markets
 
+The hackathon schedule uses six of the eleven adapters. Active locations are IESO Ontario Zonal Price, CAISO TH_NP15_GEN-APND, MISO ILLINOIS.HUB, NEM NSW1, WEM and GB. Adding a market or location requires a coordinated schedule change. A local connection failure never changes the competition.
+
 | Market | Where | Currency | Day-ahead | Real-time interval | Rounds |
 |---|---|---|---|---|---|
-| ERCOT | Texas | USD | Hourly | 15 min | Day-ahead 2, Real-time 2 |
+| ERCOT | Texas | USD | Hourly | 15 min | Adapter only |
 | CAISO | California | USD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
-| PJM | Mid-Atlantic US | USD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
+| PJM | Mid-Atlantic US | USD | Hourly | 5 min | Adapter only |
 | MISO | Midwest US | USD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
-| SPP | Central US | USD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
-| NYISO | New York | USD | Hourly | 5 min | Day-ahead 1, Real-time 2 |
-| ISO-NE | New England | USD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
-| IESO | Ontario, Canada | CAD | Hourly | 5 min | Day-ahead 2, Real-time 2 |
+| SPP | Central US | USD | Hourly | 5 min | Adapter only |
+| NYISO | New York | USD | Hourly | 5 min | Adapter only |
+| ISO-NE | New England | USD | Hourly | 5 min | Adapter only |
+| IESO | Ontario, Canada | CAD | Hourly | 5 min | Day-ahead 1, Real-time 2 |
 | NEM | Eastern Australia | AUD | None | 5 min | Real-time 1 |
 | WEM | Western Australia | AUD | None | 5 min | Real-time 1 |
 | GB | Great Britain | GBP | None | 30 min | Real-time 2 |
@@ -200,17 +202,17 @@ A round is one batch of scenarios with one deadline. There are four rounds a day
 
 | Round | Mechanism | Markets | Commit by | Reveal by | Settlement checkpoint |
 |---|---|---|---|---|---|
-| Day-ahead 1 | 0 | NYISO | 08:00 on D − 1 | 08:30 on D − 1 | 18:00 on D − 1 |
-| Day-ahead 2 | 0 | ERCOT, CAISO, PJM, MISO, SPP, ISO-NE, IESO | 13:00 on D − 1 | 13:30 on D − 1 | Storage and consumers at 00:00 on D. ERCOT and CAISO producers at 08:00 on D + 2. |
+| Day-ahead 1 | 0 | IESO | 08:00 on D − 1 | 08:30 on D − 1 | 00:00 on D |
+| Day-ahead 2 | 0 | CAISO, MISO | 13:00 on D − 1 | 13:30 on D − 1 | Storage and consumers at 00:00 on D. CAISO producers at 08:00 on D + 2. |
 | Real-time 1 | 1 | NEM, WEM | 13:00 on D − 1 | 13:30 on D − 1 | 16:00 on D + 1 |
-| Real-time 2 | 1 | GB, ERCOT, CAISO, PJM, MISO, SPP, NYISO, ISO-NE, IESO | 22:00 on D − 1 | 22:30 on D − 1 | 08:00 on D + 2 |
+| Real-time 2 | 1 | GB, CAISO, MISO, IESO | 22:00 on D − 1 | 22:30 on D − 1 | 08:00 on D + 2 |
 
 Three rules fix every time:
 1. **Commit before the market's own deadline.** A day-ahead schedule is useful only if the owner can still submit it to the auction. A real-time schedule must be set before its day starts.
-2. **Reveal before any related price is published.** Otherwise a miner could see prices, then decide whether to reveal. This includes neighbouring markets: New York's day-ahead results say a lot about PJM's and New England's, which is why New York has its own earlier round.
+2. **Reveal before any related price is published.** Otherwise a miner could see prices, then decide whether to reveal. This includes neighbouring markets: New York's day-ahead results say a lot about PJM's and New England's, so the two day-ahead reveals close early.
 3. **Fixed UTC times that work in winter and summer,** because the US, Britain and Australia change their clocks on different dates.
 
-**Example: Day-ahead 2 for an ERCOT battery, for Wednesday, in winter.**
+**Timing illustration for the inactive ERCOT adapter in winter**
 
 | Step | UTC | Lagos | Texas |
 |---|---|---|---|
@@ -222,7 +224,7 @@ Three rules fix every time:
 | Battery price and settlement checkpoint | Wed 00:00 | Wed 01:00 | Tue 18:00 |
 | Wednesday is operated | Wed 06:00 to Thu 06:00 | Wed 07:00 to Thu 07:00 | All of Wednesday |
 
-The day-ahead battery and consumer need only the day-ahead price snapshot to settle. At 00:00 UTC on D, pin the Day-ahead 2 price revision for every scenario location, including locations used only by its producers. A Texas or California solar or wind plant then needs all of day D’s actual regional generation. Its day-ahead producer checkpoint is 08:00 UTC on D + 2, Friday for a Wednesday plan. Both templates still deliver on Tuesday. Real-time checkpoints allow 24 hours after the last market day ends. Results finalize only once the [settlement manifest](#11-price-data) is certified.
+The day-ahead battery and consumer need only the day-ahead price snapshot to settle. At 00:00 UTC on D, pin the Day-ahead 2 price revision for every scenario location, including locations used only by its producers. A California solar or wind plant then needs all of day D’s actual regional generation. Its day-ahead producer checkpoint is 08:00 UTC on D + 2, Friday for a Wednesday plan. Both templates still deliver on Tuesday. Real-time checkpoints allow 24 hours after the last market day ends. Results finalize only once the [settlement manifest](#11-price-data) is certified.
 
 **Checking the deadline.** A commitment counts if it's in a block whose timestamp is earlier than the commit time. Blocks come about every 12 seconds and each carries its timestamp, so every validator applies the same cut-off. Day-ahead 2 and Real-time 1 share the 13:00 deadline, so a miner posts three commitments a day, one per deadline. A public reveal requires a batch receipt anchored in a successful chain transaction inside the reveal window. Historical finalized block timestamps govern inclusion even if a proof arrives locally later. Section 16 specifies the quorum and recovery rules.
 
@@ -233,22 +235,22 @@ The day-ahead battery and consumer need only the day-ahead price snapshot to set
 | Field | Example |
 |---|---|
 | Round | `2026-12-23/day-ahead-2` |
-| Market | `ercot` |
-| Location | `HB_NORTH` |
+| Market | `caiso` |
+| Location | `TH_NP15_GEN-APND` |
 | Template | `storage` |
 | Asset | 20 MW, 40 MWh, 86% round-trip efficiency, $4/MWh wear, starts half full |
-| Operating day | 23 December 2026, in Texas time |
+| Operating day | 23 December 2026, in California time |
 | Source | `synthetic` (random) or `customer` (explicit public opt-in) |
 
-**How many.** Each round has six scenarios per market, two per template. At launch, producer scenarios run only in ERCOT and CAISO; in the other markets, the two producer slots go to storage and consumer.
+**How many.** Each round has six scenarios per market, two per template. The hackathon schedule assigns producer scenarios to CAISO. Other markets split those two slots between storage and consumer.
 
 | Round | Markets | Scenarios |
 |---|---|---|
 | Day-ahead 1 | 1 | 6 |
-| Day-ahead 2 | 7 | 42 |
+| Day-ahead 2 | 2 | 12 |
 | Real-time 1 | 2 | 12 |
-| Real-time 2 | 9 | 54 |
-| **A day** | | **114**, plus public opt-in assets |
+| Real-time 2 | 4 | 24 |
+| **A day** | | **54**, plus public opt-in assets |
 
 **Drawn from the chain.** A round's random scenarios come from a seed: the hash of the first block whose timestamp is at or after the round's commit time minus 24 hours. Nobody can know that hash in advance, and once the block exists, everyone can read it. Each random choice j in the round uses:
 
@@ -256,11 +258,13 @@ The day-ahead battery and consumer need only the day-ahead price snapshot to set
 u_j = int( SHA256(seed || round || j) ) / 2^256        a number between 0 and 1
 ```
 
-Each u_j maps, in a fixed order, to a location, a template slot and each asset parameter. SHA-256 works the same in every programming language, so every miner and validator derives exactly the same list.
+Locations and template slots are fixed for the trial. Each u_j determines an asset parameter in a fixed order. SHA-256 works the same in every programming language, so every miner and validator derives exactly the same list.
 
 **Public opt-in assets.** An operator can explicitly include an asset in the public round for a named day and mechanism. Consent and valid publishable inputs are due before the signed list freezes at T − 24 hours. Anyone can see which scenarios came from customers, their location, equipment and operating parameters, the miners' submissions and the scores. Names and account IDs are omitted, but equipment details may identify a site. Withdrawal before the freeze prevents publication. Published history remains available for replay. The default private service sends a job only to the customer service and the assigned planner authorized by the operator. Private jobs do not enter this list or the public scores.
 
-**Locations:**
+**Adapter locations**
+
+Only the trial locations listed in Section 6 are eligible for scheduling.
 
 | Market | Locations |
 |---|---|
@@ -491,7 +495,7 @@ S(i,q,m,a) = sum(e) / sum(g)
 
 **From groups to mechanism weights.** For each miner and group, require at least ten settled positive-gap scenarios, a strictly positive sum of gaps and a gap of at least 1% of the sum of absolute hindsight profits. Omit groups failing those checks. This covers flat prices and negative profits without dividing by zero. Average qualifying template scores within each market, then weight those markets equally within the mechanism. Omit a market with no qualifying template. With no qualifying market the miner has no mechanism score and receives zero weight.
 
-**Reproducibility.** The certified manifest determines which public scenarios settle or are void, accepted reveals, and the sources and revisions used. An unavailable local file delays that validator's verification. It cannot change the manifest. Private jobs are excluded from public scores.
+**Reproducibility.** Each scenario certificate binds the frozen inputs, accepted reveals and hash of the independently computed result. A pending proof has no certificate. All finalized certificates for a mechanism must be reconciled before submitting its weights. An unavailable local file delays that validator's verification. It cannot change the manifest. Private jobs are excluded from public scores.
 
 ### 13. Weights and rewards
 
@@ -866,7 +870,7 @@ Run it with the reference miner, which handles everything else: deriving the sce
 uv run alken-miner --wallet alken --hotkey miner1 --network test --planner mypackage.planner:MyPlanner
 ```
 
-`--planner` also takes the built-in names `reference`, `forecast`, `copier` and `late`.
+The continuous miner defaults to the reference planner. `--planner module:function` loads trusted operator code. The offline competition exercises five miner roles.
 
 **Checking a plan locally, exactly as validators will score it:**
 
@@ -930,8 +934,8 @@ print(report.miner, report.baseline, report.best, report.score)
 
 | Mechanism | ID | Rounds | Markets | Interval |
 |---|---|---|---|---|
-| Day-ahead | 0 | Day-ahead 1 and 2 | The eight North American markets | Hourly |
-| Real-time | 1 | Real-time 1 and 2 | All eleven | 5, 15 or 30 minutes |
+| Day-ahead | 0 | Day-ahead 1 and 2 | IESO, CAISO and MISO | Hourly |
+| Real-time | 1 | Real-time 1 and 2 | All six | 5 or 30 minutes |
 
 Why two: they need different skills (forecasting tomorrow versus chasing five-minute swings); GB and Australia can only join real-time; a miner great at one isn't diluted by the other; and the owner can shift the split if customers value one more.
 
@@ -1058,7 +1062,7 @@ Alken pays for skill. Every attack below is a way to get paid without it.
 | Clones | Run one strategy on many hotkeys to multiply its weight | Near-duplicate miners share one miner's weight; each hotkey costs a registration |
 | Tuning to one asset | Overfit to a fixed battery at a fixed hub | New random assets every round, drawn from a block hash |
 | Gaming the baseline | Submit the baseline itself, or something close | Scores 0, so earns nothing |
-| Winning on noise | A lucky day in one small market | The 14-day money-weighted window, eleven markets weighted equally, pair scores clipped to −1 to 1 |
+| Winning on noise | A lucky day in one small market | The 14-day money-weighted window, qualifying markets weighted equally, pair scores clipped to −1 to 1 |
 | Breaking the simulator | Charge and discharge at once, or exceed limits | One net value per interval; values clipped to what the asset can do; the benchmark uses the same rules |
 | Treating customer assets differently | Spot real customers and give them worse schedules | Public customer scenarios are visibly labeled and require opt-in. Private jobs are delivered separately and earn no public weight |
 
@@ -1102,7 +1106,7 @@ Dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 | Done | Design and evidence | Subnet design (rounds, three templates, scoring, commit and reveal, weights); coverage study of eleven markets; a scoring test on two weeks of California prices (reported baseline at 84% of hindsight and 11 to 22 ms per 24-hour linear solve); the docs website |
 | To 21 December 2026 | Localnet prototype | Price adapters for all eleven markets; the simulator for all three templates; benchmark, baseline and scorer; the reference miner and the full validator loop on a local chain; test miners that copy, clone and withhold reveals |
 | 22 December 2026 | Checkpoint 2: working prototype | A full round, from scenarios to weights, on a local chain |
-| 22 December 2026 to 11 January 2027 | Testnet | Register the subnet with two mechanisms and its settings; validators on US servers; four rounds a day; the public leaderboard and a customer API preview |
+| 22 December 2026 to 11 January 2027 | Testnet | Register the subnet with two mechanisms and its settings; validators on separate hosts; four rounds a day; the public leaderboard and a customer API preview |
 | 12 January 2027 | Final submission | Testnet NetUID, the repository with docs, a demo video and the pitch |
 | First quarter of 2027 | Acceptance and pilots | The 14-day acceptance campaign; customer API beta; pilots with battery operators in ERCOT, CAISO, GB and the NEM; written confirmation of data terms from AEMO and CAISO; tuning the weight exponent, duplicate threshold and scenario ranges |
 | First half of 2027 | Mainnet and Phase 2 | Mainnet registration; Japan and Alberta; the producer template in every launch market; two-settlement scoring for producers; intraday real-time rounds |
@@ -1134,7 +1138,7 @@ Dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 |---|---|
 | Uptime | 14 consecutive days with all four rounds held every day |
 | Coverage | At least 95% of scenarios scored |
-| Independence | At least 2 validators on separate US servers produce matching scores from the certified inputs |
+| Independence | At least 2 validators on separate hosts produce matching scores from the certified inputs |
 | Delivery | Replaying each delivered plan ID from its frozen starting inputs reproduces the reported modeled result. Private jobs stay outside public records. |
 | Defences | Copying, cloning and withheld reveals earn nothing beyond what the rules allow |
 | Reproducibility | An outsider recomputes the published scores from public data |
@@ -1145,7 +1149,7 @@ Dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 | Risk | Plan |
 |---|---|
 | A market changes its files or terms | One adapter per market; the other ten carry on |
-| ERCOT and SPP refuse non-US connections | Validators run on US servers |
+| ERCOT and SPP refuse non-US connections | Keep these feeds outside the active schedule |
 | Few miners at first | The reference miner and the open simulator make the first steps easy |
 | Customers are slow to trust schedules | Public scores, and second-opinion use with no change to operations |
 
@@ -1215,7 +1219,7 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 | Operating day (D) | The day a schedule is for, in the market's own time |
 | Owner | The team that created the subnet and sets its settings |
 | Price row | The single format every market's prices are converted into |
-| Real-time market | Prices set during the day itself, every 5, 15 or 30 minutes |
+| Real-time market | Prices set during the day itself, every 5 or 30 minutes |
 | Reveal | A miner's bundle and salt, sent after the deadline |
 | Round | One batch of scenarios with one deadline. Four a day |
 | Round-trip efficiency | The share of energy that comes back out of a battery after charging and discharging |

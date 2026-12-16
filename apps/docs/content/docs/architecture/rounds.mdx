@@ -13,10 +13,10 @@ Times are UTC. D is the operating day being scheduled.
 
 | Round        | Mechanism | Markets                                           | Commit by       | Reveal by       | Settlement checkpoint |
 | ------------ | --------- | ------------------------------------------------- | --------------- | --------------- | --------------- |
-| Day-ahead 1  | 0         | NYISO                                             | 08:00 on D − 1  | 08:30 on D − 1  | 18:00 on D − 1  |
-| Day-ahead 2  | 0         | ERCOT, CAISO, PJM, MISO, SPP, ISO-NE, IESO        | 13:00 on D − 1  | 13:30 on D − 1  | Storage and consumers at 00:00 on D. ERCOT and CAISO producers at 08:00 on D + 2. |
+| Day-ahead 1  | 0         | IESO                                             | 08:00 on D − 1  | 08:30 on D − 1  | 00:00 on D  |
+| Day-ahead 2  | 0         | CAISO, MISO        | 13:00 on D − 1  | 13:30 on D − 1  | Storage and consumers at 00:00 on D. CAISO producers at 08:00 on D + 2. |
 | Real-time 1  | 1         | NEM, WEM                                          | 13:00 on D − 1  | 13:30 on D − 1  | 16:00 on D + 1  |
-| Real-time 2  | 1         | GB, ERCOT, CAISO, PJM, MISO, SPP, NYISO, ISO-NE, IESO | 22:00 on D − 1 | 22:30 on D − 1 | 08:00 on D + 2 |
+| Real-time 2  | 1         | GB, CAISO, MISO, IESO | 22:00 on D − 1 | 22:30 on D − 1 | 08:00 on D + 2 |
 
 D is each market's own calendar day in its market time. For the NEM that is Australian Eastern Standard Time all year, so the NEM's day D starts at 14:00 UTC on D − 1.
 
@@ -32,16 +32,11 @@ Day-ahead offers close at these times, in UTC:
 
 | Market  | Winter | Summer |
 | ------- | ------ | ------ |
-| NYISO   | 10:00  | 09:00  |
-| ISO-NE  | 15:00  | 14:00  |
 | MISO    | 15:30  | 15:30  |
-| SPP     | 15:30  | 14:30  |
-| ERCOT   | 16:00  | 15:00  |
-| PJM     | 16:00  | 15:00  |
 | CAISO   | 18:00  | 17:00  |
 | IESO    | 15:00  | 15:00  |
 
-New York closes hours before the others, so it has a round of its own. Its results come out around 16:00 UTC in winter, after both day-ahead reveals have closed. MISO and IESO keep Eastern Standard Time all year.
+The earlier day-ahead round covers Ontario. The second covers California and the Midwest. MISO and IESO use fixed Eastern Standard Time.
 
 **If a market's day-ahead close falls before its round's commit time in either season, it moves to Day-ahead 1.**
 
@@ -51,8 +46,8 @@ Day-ahead 2 and Real-time 1 share the 13:00 deadline, so a miner posts three com
 
 ## Scoring times
 
-Day-ahead storage and consumers can settle as soon as the day-ahead price snapshot is due. At the Day-ahead 2 price checkpoint, capture the eligible price revision for every scenario location, including locations used only by producers. Producers reuse that snapshot with the same 00:00 UTC cutoff on D. A Texas or California producer needs the full operating day’s actual generation. Its day-ahead checkpoint is 08:00 UTC on D + 2, the same time as Real-time 2. Its price product remains day-ahead. For a Wednesday operating day, the customer still receives the plan on Tuesday and the producer result is due on Friday morning UTC.
+Day-ahead storage and consumers can settle as soon as the day-ahead price snapshot is due. At the Day-ahead 2 price checkpoint, capture the eligible price revision for every scenario location, including locations used only by producers. Producers reuse that snapshot with the same 00:00 UTC cutoff on D. A California producer needs the full operating day’s actual generation. Its day-ahead checkpoint is 08:00 UTC on D + 2, the same time as Real-time 2. Its price product remains day-ahead. For a Wednesday operating day, the customer still receives the plan on Tuesday and the producer result is due on Friday morning UTC.
 
-Each result becomes final only after validators certify the [settlement manifest](/docs/architecture/data#settlement-manifest) for its round, market and template. While certification or input recovery is outstanding, its public status is pending.
+Each result becomes final only after validators certify the [settlement manifest](/docs/architecture/data#settlement-manifest) for its scenario. A slow proof leaves the other scenarios free to settle. While certification or input recovery is outstanding, its public status is pending.
 
 Real-time rounds are scored 24 hours after the last market day in the round ends, so late five-minute files have time to arrive. California's day D ends at 08:00 UTC on D + 1 in winter, so Real-time 2 is scored at 08:00 UTC on D + 2. Western Australia's day D ends at 16:00 UTC on D, so Real-time 1 is scored at 16:00 UTC on D + 1.

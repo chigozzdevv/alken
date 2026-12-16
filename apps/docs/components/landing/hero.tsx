@@ -4,7 +4,7 @@ import { SystemDiagram } from '@site/components/diagrams';
 import { links } from '@site/data/links';
 
 const stats = [
-  { value: '11', label: 'markets' },
+  { value: '11', label: 'market adapters' },
   { value: '3', label: 'asset types' },
   { value: '2', label: 'mechanisms' },
   { value: '4', label: 'rounds a day' },
