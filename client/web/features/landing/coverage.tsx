@@ -1,55 +1,123 @@
 'use client';
 
-import { useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
-import { regions, network } from '@/lib/catalog';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpRight } from 'lucide-react';
+import { network, regions } from '@/lib/catalog';
+import { MarketGlobe } from './market-globe';
+import '@/styles/coverage.css';
+
+// Leave half a step after the final stop before the panel scrolls away.
+const steps = regions.length - 0.5;
+const number = (n: number) => String(n).padStart(2, '0');
+
+function measure(section: HTMLElement) {
+  const panel = section.firstElementChild!;
+  const top = section.getBoundingClientRect().top - parseFloat(getComputedStyle(panel).top);
+  const distance = (section.clientHeight - panel.clientHeight) / steps;
+  return { top, distance };
+}
 
 export function Coverage({ counts }: { counts?: Record<string, number> }) {
-  const [region, setRegion] = useState(regions[0]);
+  const section = useRef<HTMLElement>(null);
+  const [index, setIndex] = useState(0);
+  const region = regions[index];
   const count = counts?.[region.id];
+
+  useEffect(() => {
+    const element = section.current!;
+    function update() {
+      const { top, distance } = measure(element);
+      const current = Math.round(-top / distance);
+      setIndex(Math.min(regions.length - 1, Math.max(0, current)));
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    window.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  function jump(i: number) {
+    const { top, distance } = measure(section.current!);
+    window.scrollBy({ top: top + i * distance, behavior: 'instant' });
+  }
+
   return (
-    <section className="coverage" id="markets">
-      <div className="wrap">
-        <h2>Electricity market coverage</h2>
-        <p>Choose a market to see where Alken evaluates schedules and which prices it uses.</p>
-        <div className="atlas">
-          <div className="map" aria-hidden="true">
-            <img src="/world.svg" width="3600" height="1450" loading="lazy" alt="" />
-            {regions.map((r) => (
-              <span
+    <section
+      id="markets"
+      className="coverage"
+      aria-labelledby="markets-heading"
+      ref={section}
+      style={{ '--steps': steps, '--visited': index + 1 } as CSSProperties}
+    >
+      <div className="coverage-panel">
+        <MarketGlobe index={index} />
+        <div className="market-guide">
+          <a className="skip" href="#competition">
+            Skip market tour
+          </a>
+          <div className="market-title">
+            <h2 id="markets-heading">Market coverage</h2>
+            <div className="market-controls">
+              <button
+                disabled={index === 0}
+                onClick={() => jump(index - 1)}
+                aria-label="Previous market"
+              >
+                <ArrowUp size={18} />
+              </button>
+              <button
+                disabled={index === regions.length - 1}
+                onClick={() => jump(index + 1)}
+                aria-label="Next market"
+              >
+                <ArrowDown size={18} />
+              </button>
+            </div>
+          </div>
+          <div className="market-progress">
+            <span>
+              {number(index + 1)} <span>/ {number(regions.length)}</span>
+            </span>
+            {regions.map((r, i) => (
+              <button
                 key={r.id}
-                data-selected={region === r}
-                style={{ left: (r.longitude + 180) / 3.6 + '%', top: (85 - r.latitude) / 1.45 + '%' }}
+                aria-label={`Show ${r.code}, ${r.name}`}
+                title={r.name}
+                aria-pressed={index === i}
+                data-past={i < index}
+                onClick={() => jump(i)}
               />
             ))}
           </div>
-          <div className="market-list" aria-label="Competition markets">
-            {regions.map((r) => (
-              <button key={r.id} onClick={() => setRegion(r)} aria-pressed={region === r}>
-                <b>{r.code}</b>
+          <div className="market-stack">
+            {regions.slice(0, index + 1).map((r, i) => (
+              <button
+                key={r.id}
+                onClick={() => jump(i)}
+                aria-current={i === index ? 'step' : undefined}
+              >
+                <img src={'/coverage/' + r.flag + '.svg'} alt={r.country} />
                 <span>{r.name}</span>
-                <ArrowUpRight size={17} />
+                <span>{r.code}</span>
               </button>
             ))}
           </div>
-        </div>
-        <div className="market-facts" aria-live="polite">
-          <div>
-            <small>{region.country}</small>
-            <strong>{region.location}</strong>
-          </div>
-          <div>
-            <small>Prices</small>
-            <strong>{region.hourly ? 'Day-ahead and real-time' : 'Real-time'}</strong>
-          </div>
-          <div>
-            <small>Real-time interval</small>
-            <strong>{region.id === 'gb' ? 30 : 5} minutes</strong>
-          </div>
-          <div>
+          <div className="market-detail" aria-live="polite" aria-atomic="true">
+            <div>
+              {region.country} · {region.location}
+            </div>
+            <div>
+              <span>{region.hourly ? 'Day-ahead and real-time' : 'Real-time'}</span>
+              {' · '}
+              <span>{region.id === 'gb' ? 30 : 5} minutes</span>
+            </div>
             <a href={network + '#coverage'}>
-              {count === undefined ? 'View coverage' : count + ' matched scenarios'}{' '}
-              <ArrowUpRight size={17} />
+              {count === undefined ? 'View network coverage' : count + ' matched scenarios'}
+              <ArrowUpRight size={16} />
             </a>
           </div>
         </div>

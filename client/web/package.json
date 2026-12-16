@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@alken/ui": "workspace:*",
+    "d3-geo": "^3.1.2",
     "lucide-react": "^1.71.0",
     "next": "16.4.6",
     "react": "^19.3.1",
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

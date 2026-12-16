@@ -47,4 +47,4 @@ ALKEN_TEST_PORT=3000 ALKEN_REPLAY_DAY=2026-12-12 pnpm --filter @alken/web test
 
 Omit `ALKEN_REPLAY_DAY` to skip the archive-dependent test.
 
-The map uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land outlines from [World Atlas](https://github.com/topojson/world-atlas). The markers identify the participating locations, not the boundaries of each market.
+The globe uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land and country outlines from [World Atlas](https://github.com/topojson/world-atlas) and [regional boundaries](https://github.com/nvkelso/natural-earth-vector/tree/master/geojson). Highlights locate the participating price hubs and zones within geographic regions. They do not describe the full service territory of each grid operator. Country flags come from [flag-icons](https://github.com/lipis/flag-icons) under the [MIT license](web/public/coverage/flags-license.txt).

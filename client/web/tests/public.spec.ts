@@ -9,21 +9,82 @@ test('market selection updates the location and testnet coverage', async ({ page
   const header = page.getByRole('banner');
   await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(255, 255, 255)');
-  await expect(hero).not.toContainText(/Finalized block|Matched scenarios|Bittensor testnet|Leaderboard/i);
+  await expect(hero).not.toContainText(
+    /Finalized block|Matched scenarios|Bittensor testnet|Leaderboard/i,
+  );
   await nav.getByRole('link', { name: 'Markets' }).click();
   await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(15, 15, 15)');
-  await page.getByRole('button', { name: /IESO/ }).click();
+  await page.getByRole('button', { name: 'Show IESO, Ontario' }).click();
   await expect(page.getByText('Ontario Zonal Price')).toBeVisible();
   await expect(page.getByText('Day-ahead and real-time')).toBeVisible();
-  await page.getByRole('button', { name: /Great Britain/ }).click();
+  await page.getByRole('button', { name: 'Show GB, Great Britain' }).click();
   await expect(page.getByText('30 minutes')).toBeVisible();
   await nav.getByRole('link', { name: 'Network' }).click();
   await expect(page.getByRole('heading', { name: 'Competition status' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute('href', '#leaderboard');
+  await expect(page.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute(
+    'href',
+    '#leaderboard',
+  );
 });
 
-test('the audience types out while the video plays and stays readable when paused', async ({ page }) => {
+test('scrolling the globe builds the market list and releases the page after Australia', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/#markets');
+  const panel = page.locator('.coverage-panel');
+  const visited = panel.locator('.market-stack button');
+  const label = panel.locator('.map-label');
+  await expect(label).toBeInViewport();
+  await expect(visited).toHaveCount(1);
+  await expect(label).toContainText('California');
+  await page.mouse.wheel(0, 410);
+  await expect(visited).toHaveCount(2);
+  await expect(label).toContainText('Illinois');
+  await page.mouse.wheel(0, -410);
+  await expect(visited).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Show WEM, Western Australia' }).click();
+  await expect(visited).toHaveCount(6);
+  await expect(label).toContainText('Western Australia');
+  await expect(panel.getByRole('button', { name: 'Next market' })).toBeDisabled();
+  await page.mouse.wheel(0, 800);
+  await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeInViewport();
+});
+
+test('the small-screen globe keeps the label, list and navigation in view', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/#markets');
+  const next = page.getByRole('button', { name: 'Next market' });
+  const label = page.locator('.map-label');
+  await expect(label).toBeInViewport();
+  const start = await next.boundingBox();
+  for (const name of [
+    'Illinois',
+    'Ontario',
+    'Great Britain',
+    'New South Wales',
+    'Western Australia',
+  ]) {
+    await next.click();
+    await expect(label).toContainText(name);
+    await expect(label).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.market-detail a')).toBeInViewport({ ratio: 1 });
+    expect(await next.boundingBox()).toEqual(start);
+  }
+  await expect(page.locator('.market-stack button')).toHaveCount(6);
+  await page
+    .locator('.market-stack')
+    .getByRole('button', { name: /Ontario/ })
+    .click();
+  await expect(label).toContainText('Ontario');
+  await expect(page.locator('.market-stack button')).toHaveCount(3);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+});
+
+test('the audience types out while the video plays and stays readable when paused', async ({
+  page,
+}) => {
   await page.goto('/');
   const name = page.locator('.audience span');
   await expect(name).toHaveText('Data Centers');
@@ -49,7 +110,10 @@ test('mobile navigation and protected dashboard', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
   await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.getByRole('button', { name: 'Open menu' }).click();
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Log in' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Log in' })
+    .click();
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   await page.goto('/dashboard');
   await page.waitForURL('**/login');

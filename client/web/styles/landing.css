@@ -10,14 +10,13 @@
 .intro :is(h1, h2) {
   font-family: Manrope, Inter, sans-serif;
 }
-.hero,
-.coverage {
+.hero {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-}
-.hero {
-  --nav-shade: linear-gradient(#080808b3, #08080899 48px, transparent 185px);
+  --nav-shade:
+    linear-gradient(transparent 76%, #050505),
+    linear-gradient(#080808b3, #08080899 48px, transparent 185px);
   position: relative;
   isolation: isolate;
   background: #181818;
@@ -109,8 +108,7 @@
   padding-inline: 20px;
   gap: 12px;
 }
-.network-link,
-.market-facts a {
+.network-link {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -118,8 +116,7 @@
   font-size: 15px;
   font-weight: 500;
 }
-.network-link:hover,
-.market-facts a:hover {
+.network-link:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
@@ -138,109 +135,12 @@
 .pause:hover {
   background: #0007;
 }
-.coverage p,
 .how p,
 .intro p {
   font-size: clamp(16px, 1.24vw, 20px);
   line-height: 1.55;
   letter-spacing: -0.016em;
   margin: 24px 0 30px;
-}
-.coverage {
-  background: var(--paper);
-}
-.coverage .wrap {
-  padding-block: calc(var(--nav) + 4svh) 5svh;
-}
-.coverage p {
-  color: var(--dim);
-  max-width: 63ch;
-  margin: 16px 0 30px;
-}
-.atlas {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 27%);
-  align-items: center;
-  gap: 5%;
-  padding-block: 3.5svh 5svh;
-}
-.map {
-  width: 100%;
-  aspect-ratio: 3600/1450;
-  position: relative;
-}
-.map img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.map span {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #525252;
-  position: absolute;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 3px #fff;
-}
-.map span[data-selected='true'] {
-  background: #101010;
-  box-shadow:
-    0 0 0 4px #fff,
-    0 0 0 12px #17171726;
-  z-index: 1;
-}
-.market-list button {
-  width: 100%;
-  min-height: clamp(50px, 6.6svh, 82px);
-  border-top: 1px solid var(--line);
-  display: grid;
-  grid-template-columns: 28% 1fr auto;
-  text-align: left;
-  align-items: center;
-  font-size: clamp(14px, 1.1vw, 19px);
-  color: var(--dim);
-}
-.market-list button:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.market-list b {
-  font-weight: 540;
-}
-.market-list button[aria-pressed='true'] {
-  border-top-color: var(--ink);
-  color: var(--ink);
-  font-weight: 550;
-}
-.market-list button[aria-pressed='true'] svg {
-  background: var(--ink);
-  color: white;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  padding: 6px;
-}
-.market-list button[aria-pressed='false'] svg {
-  visibility: hidden;
-}
-.market-facts {
-  padding-top: 3svh;
-  display: grid;
-  gap: 22px;
-  grid-template-columns: repeat(3, 1fr) auto;
-  align-items: center;
-}
-.market-facts small,
-.market-facts strong {
-  display: block;
-}
-.market-facts small {
-  color: var(--dim);
-}
-.market-facts strong {
-  font-weight: 500;
 }
 .how p {
   color: #d3d3d3;
@@ -289,29 +189,12 @@
   margin: 0;
 }
 @media (max-width: 920px) {
-  .atlas {
-    grid-template-columns: 1fr;
-    gap: 32px;
-  }
-  .map {
-    max-width: 690px;
-    justify-self: center;
-  }
-  .market-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 16px;
-  }
-  .market-facts {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .figures {
     grid-template-columns: repeat(2, 1fr);
   }
   .hero::before {
     background:
-      var(--nav-shade),
-      linear-gradient(90deg, #090909cc, #09090966 79%),
+      var(--nav-shade), linear-gradient(90deg, #090909cc, #09090966 79%),
       linear-gradient(transparent 18%, #09090988 64%);
   }
 }
@@ -321,8 +204,7 @@
   }
   .hero::before {
     background:
-      var(--nav-shade),
-      linear-gradient(transparent 14%, #09090933 31%, #090909d9 65%, #090909ed);
+      var(--nav-shade), linear-gradient(transparent 14%, #09090933 31%, #090909d9 65%, #090909ed);
   }
   .hero-wrap {
     align-items: flex-end;
@@ -354,18 +236,6 @@
   }
   .pause {
     bottom: 20px;
-  }
-  .market-list {
-    grid-template-columns: 1fr;
-  }
-  .market-facts {
-    gap: 18px 8px;
-    font-size: 13px;
-  }
-  .map span {
-    width: 7px;
-    height: 7px;
-    box-shadow: 0 0 0 1px #fff;
   }
   .solution {
     grid-template-columns: 1fr;
@@ -399,8 +269,7 @@
 .how + nav {
   padding-bottom: 72px;
 }
-.how h2,
-.coverage h2 {
+.how h2 {
   font-size: clamp(36px, 3.6vw, 64px);
 }
 .proof {
@@ -468,8 +337,7 @@
   }
 }
 @media (max-width: 630px) {
-  .how h2,
-  .coverage h2 {
+  .how h2 {
     font-size: 8.5vw;
   }
   .evidence table {
