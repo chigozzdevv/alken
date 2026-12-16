@@ -1,8 +1,8 @@
 # Customer service
 
-Alken issues a simulated schedule for each asset, operating day and mechanism. The local HTTP service uses SQLite to persist operating inputs, assignments, delivery decisions and settlement results. Customer assets are private by default.
+Alken issues an operating schedule for each asset, operating day and mechanism. It calculates modeled results from the issued plan and observed prices. The local HTTP service uses SQLite to persist operating inputs, assignments, delivery decisions and settlement results. Customer assets are private by default.
 
-From the repository root, install the workspace with `uv sync --frozen`. Keep the credential returned by the first command with the customer. Each planner receives a separate credential after the operator verifies ownership of the planner's hotkey.
+Run from the repository root. Install the workspace with `uv sync --locked`. The web client is independent of these commands. The [customer endpoints](#customer-accounts-and-teams) support self-service access. For operator-issued access, use the following commands. Keep the credential returned by the first command with the customer. Each planner receives a separate credential after the operator verifies ownership of the planner's hotkey.
 
 ```sh
 uv run alken-api --db customers.sqlite issue-key customer example-operator
@@ -40,8 +40,8 @@ Send the following JSON to `POST /v1/assets` using `Content-Type: application/js
 
 ```json
 {
-  "market": "ercot",
-  "location": "HB_NORTH",
+  "market": "caiso",
+  "location": "TH_NP15_GEN-APND",
   "template": "storage",
   "asset": {
     "power_mw": 20,
@@ -58,7 +58,7 @@ For each operating date, send a `PUT /v1/assets/{id}/inputs/{YYYY-MM-DD}/{mechan
 {"state_basis":"expected","start_energy_mwh":20}
 ```
 
-With eligible planners, include their SS58 hotkeys in `authorized_planners`. A planner uses `PUT /v1/planner/availability` with `{"available":true}`, reads its assigned jobs at `GET /v1/planner/jobs` after T, and returns the matching `input_revision` and `proposal` at `PUT /v1/planner/jobs/{job}/proposal`. Proposals use three-decimal strings and one value per interval. Without an eligible proposal, the service uses a feasible fallback from historical data available before T. Without either, delivery reports `unavailable` with a reason.
+Check `GET /v1/planners` for currently available eligible planners by market, asset and product. Include their SS58 hotkeys in `authorized_planners`. The [private worker](../subnet/miner/README.md#private-assignments) automates this flow. A planner uses `PUT /v1/planner/availability` with `{"available":true}`, reads its assigned jobs at `GET /v1/planner/jobs` after T, and returns the matching `input_revision` and `proposal` at `PUT /v1/planner/jobs/{job}/proposal`. Proposals use three-decimal strings and one value per interval. Without an eligible proposal, the service uses a feasible fallback from historical data available before T. Without either, delivery reports `unavailable` with a reason.
 
 Read the issued actions at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` from T + 30 minutes. Read the simulated result at `GET /v1/assets/{id}/results/{day}/{mechanism}` after market settlement. Both carry the same `plan_id`. `DELETE /v1/assets/{id}` stops future jobs. Previous published rounds and committed jobs remain available.
 
@@ -98,3 +98,79 @@ The public operator checks the signed opt-in list, the frozen asset and the fina
 Poll `GET /v1/events?after={sequence}` with the customer credential. To enable push delivery, supply `serve --webhook-allowlist callbacks.json` with a local JSON map of customer account IDs to permitted HTTPS URLs. The customer subscribes using `POST /v1/webhooks` with `{"url":"https://receiver.example/schedules"}` and saves the signing secret returned once. Verify `X-Alken-Signature` as the hex-encoded HMAC-SHA256 of the ASCII timestamp in `X-Alken-Timestamp`, a period and the raw request body. Check timestamp freshness and deduplicate on `event_id`. Events and retries survive restarts.
 
 Read `GET /v1/leaderboard` for public pair scores and reward eligibility. For a published score window, `GET /v1/leaderboard/{reference}` returns its operating date, chain, subnet, public registrations and certified manifest digests. An ineligible miner can have a published score. Only eligible miners are considered for customer assignment.
+
+## Customer accounts and teams
+
+All paths below are under `/v1`. Send JSON bodies and put the session token in the `Authorization: Bearer` header. Store secrets outside the repository. Login uses email as an identifier. The server does not send email or verify mailbox ownership.
+
+| Method and path | Purpose |
+| --- | --- |
+| POST /auth/signup | Send `email`, `password` (12–256 characters) and `organization` (display name) to create an owner and a 12-hour session |
+| POST /auth/login | Send email and password. Optionally select a membership using its ID in `organization` |
+| GET /auth/session | Inspect current user, role and memberships |
+| POST /auth/logout | Revoke the current bearer session |
+| PUT /organization | Owner updates the organization with `name` |
+| GET /team | List the active organization’s members |
+| POST /team/invitations | Owner chooses `role` of `viewer` or `editor`. Deliver the returned one-time token privately. It expires in 24 hours |
+| GET /team/invitations | Owner lists invitation IDs and expiration times |
+| DELETE /team/invitations/{id} | Owner cancels an invitation |
+| POST /team/accept | A signed-in user supplies `token` and receives a session for the inviting organization |
+| DELETE /team/{user} | Owner removes a member and revokes that member’s sessions in this organization |
+| POST /keys | Owner supplies `name`. Save the returned integration key immediately |
+| GET /keys | Owner lists key IDs and names |
+| DELETE /keys/{id} | Owner revokes a self-service key |
+
+Viewers can read customer data. Editors and organization API keys can submit jobs, change schedules, register and stop assets, and use replay. Keep organization keys with trusted integrations. Session-only operations cannot be invoked by API keys. Existing operator-issued credentials retain their original customer or planner scope.
+
+## Assets, job history and recurring inputs
+
+| Method and path | Purpose |
+| --- | --- |
+| GET /assets | Active and stopped assets, optionally filtered by `status`. Registration also accepts a private display `name` |
+| GET /jobs | Job summaries with delivery, source, deadlines, settlement and comparison status. Optional `asset`, `mechanism`, `from` and `to` filters |
+| GET /assets/{id}/jobs | History for a single asset |
+| GET /jobs/{job} | Summary and the original operating inputs |
+| PUT /assets/{id}/recurrences/{mechanism} | Set one recurring private rule per asset and product |
+| DELETE /assets/{id}/recurrences/{mechanism} | Remove a rule and its uncommitted generated jobs |
+| GET /recurrences | Organization rules and their effective date ranges |
+| GET /billing/usage | Free pilot, active asset count, registered MW by template and zero amount due |
+
+Assets and job lists accept `limit` (1–100, default 50) and `offset` (default 0). History dates are inclusive. Fetch the individual schedule and result by asset, day and mechanism. Use the plan ID to match the two. Capacity counts battery power, a hybrid plant’s grid connection or a flexible consumer’s maximum load. The pilot has no invoice, payment processing or automatic charges.
+
+Example weekday rule, using a start date for the desired operating period.
+
+```json
+{
+  "start": "2026-12-23",
+  "weekdays": [1, 2, 3, 4, 5],
+  "inputs": {"state_basis": "expected", "start_energy_mwh": 20}
+}
+```
+
+Supply `inputs.authorized_planners` with approved hotkeys for miner assignment. Omitting the list allows only a fallback. Weekdays use ISO numbers, Monday 1 through Sunday 7. Omitting weekdays selects all days. An optional `end` is inclusive. The server checks the next three operating dates every 30 seconds, skips closed deadlines and never replaces a manually submitted job. A manual submission takes ownership of that date even when it repeats the same starting inputs. Rules accept reusable expected starting states only. Submit measurements, GB contract positions and public consent individually for each date.
+
+## Market data and historical tests
+
+| Method and path | Purpose |
+| --- | --- |
+| GET /markets | Active locations, products, intervals, timezone, currency and supported asset types |
+| GET /markets/{market}/calendar/{day} | Public and private cutoffs, delivery, interval count and settlement checkpoints by template, in UTC |
+| GET /markets/{market}/prices/{day}/{mechanism} | Complete archived interval prices, minimum, average, maximum, negative intervals and source revision |
+| GET /markets/{market}/history/{mechanism}?from=YYYY-MM-DD&to=YYYY-MM-DD | Daily summaries for up to 31 dates. Missing days are explicitly unavailable |
+| POST /replay/assets | Test a battery, flexible consumer or supported hybrid plant on a completed operating date |
+
+For asset replay, provide the full registration object under `spec`, plus `day`, `mechanism` and the dated `inputs`. Omit visibility, consent and planner selection. Optionally supply a feasible schedule under `usual` using the same three-decimal interval strings as a delivered plan. For a supplied load profile the comparison preserves total energy and boundary loads. Otherwise the comparison uses the latest eligible prior operating profile.
+
+Forecasts blend up to ten archived price days ending at least two operating dates before the target date. Historical corrections can be included. A replay cannot establish what a miner knew at the time. Target prices and generation are applied after planning. Reports identify source revisions, assumptions and modeled cashflows. No job, assignment, public score or customer event is created. The existing MISO-only `/replay` and local preview keep their original format.
+
+To check a populated archive locally, run the following from the repository root. The verifier copies the database through SQLite, uses example equipment limits and checks the interval count and price revision against the customer analytics endpoint logic for every supported combination. It exits unsuccessfully if any replay fails.
+
+```sh
+uv run python examples/verify_customer_replays.py --archive markets.sqlite --day 2026-12-12
+```
+
+## Automatic private settlement
+
+With `serve --archive FILE`, independent workers prepare historical fallbacks, settle delivered private schedules and retry unfinished comparisons. Supply the archive collected by the market workers. The server reads complete reports and verifies the content digest, market, location, units and intervals. It does not fetch site data, guess a missing price or publish a private plan. A producer requires a generation report and 30 complete prior generation days.
+
+The first successful evaluation saves the plan ID, modeled cashflow and report revisions. A later report revision does not change those inputs. Baseline and hindsight results may complete later. Private forecast plans are feasible recommendations. Only the verified optimizer can supply a hindsight benchmark. A manual import with `settle-private` remains available for externally verified inputs. Retry such an import with exactly the same source data. Public enrollment still requires an owner signer and certified public settlement.

@@ -531,13 +531,13 @@ Squaring pays the best miners more than in proportion, while still paying the ru
 
 ### 14. Customer flow
 
-Ada operates a 20 MW / 40 MWh battery in North Texas.
+Ada operates a 20 MW / 40 MWh battery at the California NP15 hub.
 
-1. **Subscribe and register.** She receives an API key and registers her equipment limits once. Pricing is a monthly fee per registered MW, set with pilot customers.
+1. **Subscribe and register.** She creates an organization and registers her equipment limits once. An owner can issue API keys for integration. The hackathon pilot is free.
 2. **Supply operating inputs for each plan.** For the operating day and mechanism she reports measured or expected starting charge. A hybrid also supplies its battery's starting charge. A consumer supplies its starting load for ramp checks. A position-specific real-time result requires applicable contracted interval volumes and prices. The API validates the inputs and freezes their revision. Missing or invalid starting state makes the job unavailable.
 3. **Choose visibility.** Her job is private by default. At T the service assigns the highest-ranked available authorized planner who accepts private jobs. The planner and service can see the planning inputs. Private jobs stay out of public bundles and scores. Ada may instead explicitly opt into the public benchmark for that day and mechanism and submit the publishable inputs before its signed list freezes at T − 24 hours. Anyone may then inspect the scenario and submitted schedules.
 4. **Receive a feasible plan at T + 30 minutes.** The private planner has until delivery to return a valid proposal. Public jobs select the highest-ranked eligible miner with a verified timely reveal and a well-formed schedule for that asset. Both paths use the last published 14-day ranking available before T for that mechanism, market and template, breaking equal pair scores by ascending hotkey public-key bytes. Only proposals and public inclusion proofs verifiable by delivery time enter that decision. Later proof can establish public scoring eligibility without replacing the issued plan. A customer's required daily load must be satisfied by the issued plan, including a fallback. With no valid candidate the API issues its feasible baseline, or reports why no plan is available. The service records the chosen plan and its model version.
-5. **Decide whether to act.** Ada can fetch her plan at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` or receive a webhook. For an ERCOT day-ahead plan this is 13:30 UTC on the preceding day. She decides whether to bid, operate or compare it.
+5. **Decide whether to act.** Ada can fetch her plan at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` or receive a webhook. For a CAISO day-ahead plan this is 13:30 UTC on the preceding day. She decides whether to bid, operate or compare it.
 6. **Check the simulated result.** `GET /v1/assets/{id}/results/{day}/{mechanism}` replays the exact plan she received under its recorded inputs and model version. It reports its assumptions and compares the baseline and hindsight from the same starting state. Metered operations and her actual bill may differ.
 
 **How we go to market:**
@@ -936,7 +936,9 @@ Each supported market has one round per mechanism per operating day. The path ta
 
 Storage returns signed `net_mw`, consumers return `load_mw`, and producers receive both `output_share` and `battery_mw` as a conditional policy with the asset model's version. The immutable delivery record binds the plan to the operating inputs, versioned projection rule and source (public commitment and scenario, private proposal reference or baseline revision). Settlement replays these actions or that exact policy. Results explicitly label simulated earnings, including any zero-contract GB benchmark assumption. Customer-specific GB cashflow requires the operator's contract volumes and prices. See section 14 for assignment, opt-in and fallback.
 
-**Payment.** A monthly fee per registered MW, set with pilot customers. The owner uses the fees to buy Alken's alpha on chain.
+**Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
+
+The [server guide](server/README.md) also covers bearer sessions, team permissions, self-service API keys, portfolio and job history, recurring private inputs, market price history, historical comparisons and automatic private settlement.
 
 ### 25. Development workflow
 

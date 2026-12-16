@@ -99,4 +99,12 @@ The loopback registry uses validator 1's market archive to prepare fallback sche
 systemctl status alken-registry alken-customers@rank alken-customers@observe alken-customers@settle
 ```
 
-Private schedules stay out of the public receipt and settlement queues. Their operator supplies verified market inputs through the [private settlement command](../../server/README.md#operator-market-inputs). The public dashboard never reads the registry database.
+Private schedules stay out of the public receipt and settlement queues. The registry process with `serve --archive markets.sqlite` runs its own private settlement and comparison workers. See [private settlement](../../server/README.md#automatic-private-settlement) for report requirements, retries and manual imports. The public dashboard never reads the registry database.
+
+## Enabling private planning on a trial host
+
+Back up the existing SQLite registry with the SQLite backup API before switching releases. Run `uv sync --locked` in the new checkout. Restart the registry with its existing database, market archive and owner signer. Schema changes run on startup. Keep the registry bound to loopback.
+
+For each participating planner, verify its hotkey against the testnet participant list. Issue a distinct planner credential with `alken-api --db registry.sqlite issue-key planner HOTKEY` as the registry user. Transfer the output directly to a root-only file at `/etc/alken/private/INSTANCE.key`. Never reuse the signing wallet as a planner credential. The optional [private planner unit](systemd/alken-private@.service) uses systemd credentials and the miner’s local copy of the market archive. Its default forecast strategy fits the forecast participant, m2. Keep the copier, clone and late-reveal exercises separate.
+
+Install the unit, reload systemd and start the selected instance only after its market archive is populated. Check `GET /v1/planners` from an authenticated customer account. Availability alone cannot confer eligibility. A real customer must authorize the hotkey on a dated request before the cutoff. Verify delivery source, plan ID and settled result under the same account. Stopping the private unit leaves the public miner running and its private lease expires automatically.
