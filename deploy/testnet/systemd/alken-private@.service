@@ -1,0 +1,26 @@
+[Unit]
+Description=Alken private scheduling for %i
+Wants=alken-registry.service
+After=alken-registry.service
+
+[Service]
+User=alken-%i
+WorkingDirectory=/var/lib/alken-%i
+LoadCredential=planner:/etc/alken/private/%i.key
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/alken/current/.venv/bin/alken-miner private --customer-api http://127.0.0.1:8780 --archive markets.sqlite --key-file ${CREDENTIALS_DIRECTORY}/planner
+Restart=always
+RestartSec=15
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alken-%i
+InaccessiblePaths=-/var/lib/alken-%i/.bittensor
+CPUQuota=50%
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

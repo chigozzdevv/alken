@@ -39,3 +39,18 @@ The continuous miner prepares its first draft 60 minutes before the deadline. Se
 The included `--planner alken.forecast:plan_from_archive` combines the newest complete price curve with the median for up to five comparable weekdays or weekend days. It considers at most ten historical days observed before commitment and aligns local clock intervals. Storage uses hourly decisions. Consumers and producers use market intervals, with the latest eligible generation profile scaled from 30 days for producers. The reference planner handles unavailable forecasts.
 
 Use `--planner alken.reference:plan_from_archive` to explicitly select the default. Planners run inside the miner process and have access to its local environment. A restart reuses the saved schedules and salts for a prepared deadline.
+
+## Private assignments
+
+Run the private worker alongside the public miner. It uses a planner credential issued by the customer service for a verified hotkey. Keep it in a file readable only by the worker. This command needs the same pre-commit market history as the public miner and no wallet.
+
+```sh
+uv run alken-miner private --customer-api http://127.0.0.1:8080 \
+  --archive markets.sqlite --key-file /run/secrets/alken-planner
+```
+
+The default worker refreshes availability every 15 seconds. It loses eligibility for new assignments if the lease is not renewed within 180 seconds. A poll may return no work. A customer must authorize the planner, the planner must qualify in the latest applicable ranking before the cutoff, and the service selects one eligible planner per job. A successful proposal is omitted from subsequent polls. Once delivery closes, the server retains the original result.
+
+Use `--once` for a single poll or `--planner module:function` for a trusted strategy accepting a list of private scenarios and the archive. The default planner reads only history observed before the commitment deadline. Each strategy call runs with a time budget capped at 90 seconds and the remaining delivery time. Return one executable schedule with its scenario ID or an empty list. Keep inputs, decisions and diagnostics private. Never pass these jobs to the public commitment and reveal flow.
+
+Remote origins require HTTPS. Redirects are disabled. The public trial unit [alken-private@.service](../../deploy/testnet/systemd/alken-private@.service) is optional and uses a separate credential per participating miner.

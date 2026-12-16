@@ -1,4 +1,4 @@
-"""Prepare, seal and serve public schedule bundles."""
+"""Run public competition and private planning workers."""
 
 import argparse
 import asyncio
@@ -44,8 +44,10 @@ async def _commit(args, store):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    from . import private
     from .runner import add_run_command, run
 
+    private.add_command(commands)
     add_run_command(commands)
     p = commands.add_parser(
         "prepare", help="Persist a canonical public schedule list and secret salt"
@@ -70,8 +72,11 @@ def main():
         p.add_argument("--" + option, required=True)
     p.add_argument("--hotkey", default="default")
     args = parser.parse_args()
-    store = Store(args.state)
     try:
+        if args.command == "private":
+            print(json.dumps(private.run(args)))
+            return
+        store = Store(args.state)
         if args.command == "run":
             result = asyncio.run(run(args, store))
         elif args.command == "prepare":

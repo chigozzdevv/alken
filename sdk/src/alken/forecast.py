@@ -10,6 +10,7 @@ from .markets.history import editions, historical_inputs
 from .reference import plan_from_archive as reference
 from .rounds import MARKETS, get, intervals
 from .scoring import BenchmarkUnavailable, best, map_intervals
+from .scoring.optimizer import private_candidate
 from .simulator import project
 
 
@@ -78,7 +79,7 @@ def storage_plan(s, archive, *, historical=False):
 
 
 def forecast_plan(s, archive):
-    if s["template"] == "storage":
+    if s["template"] == "storage" and s.get("source") != "private":
         return storage_plan(s, archive)
     prices = predict(s, archive)
     if prices is None:
@@ -93,6 +94,8 @@ def forecast_plan(s, archive):
         values = history["generation"]
         generation = aligned(s, intervals(day, s["market"], r.mechanism)[0], values)
     try:
+        if s.get("source") == "private":
+            return private_candidate(s, prices, generation)
         return best(s, prices, generation, time_limit=15)
     except BenchmarkUnavailable:
         return None

@@ -405,3 +405,34 @@ def baseline(
         if key != "scenario":
             proposal[key] = [values[i] for i in indices]
     return project(scenario, proposal)
+
+
+@fixed_context
+def private_candidate(scenario, forecast, generation=None, *, time_limit=10):
+    """Optimize a private recommendation without certifying a public benchmark."""
+    if scenario.get("source") != "private":
+        raise ValueError("private forecast required")
+    n, minutes = dimensions(scenario)
+    prices = series(forecast, n, "forecast")
+    asset = asset_model(scenario)
+    model = _model()
+    if isinstance(asset, Consumer):
+        objective, columns, _ = _consumer_problem(model, scenario, asset, prices, minutes)
+    else:
+        objective, columns, _ = _battery_problem(
+            model, scenario, asset, prices, generation, minutes
+        )
+    model.setOptionValue("time_limit", float(time_limit))
+    if scenario["template"] == "storage":
+        # Project the continuous net dispatch onto the battery's executable grid.
+        model.setOptionValue("solve_relaxation", True)
+    model.setOptionValue("mip_rel_gap", 0.0001)
+    model.setObjective(objective, hi.ObjSense.kMaximize)
+    model.run()
+    if model.getInfo().primal_solution_status != hi.SolutionStatus.kSolutionStatusFeasible:
+        raise BenchmarkUnavailable("no feasible private forecast within the time limit")
+    proposal = {
+        field: [wire(D(round(model.val(v))) * GRID) for v in variables]
+        for field, variables in columns.items()
+    }
+    return project(scenario, proposal)
