@@ -103,6 +103,7 @@ Alken registered on **Bittensor public testnet as subnet 713** at finalized bloc
 - [Shared simulator, scoring, market adapters and protocol](sdk/src/alken/)
 - [Miner setup and continuous operation](subnet/miner/README.md) and [validator commands](subnet/validator/src/validator/)
 - [Customer API](server/), [local-chain exercise](deploy/localnet/) and [public testnet trial](deploy/testnet/README.md)
-- [Documentation site](apps/docs/) and [published design](https://aiken-hq.web.app/docs)
+- [Website, customer workspace and network dashboard](client/README.md)
+- [Documentation site](client/docs/) and [published design](https://aiken-hq.web.app/docs)
 
-Run `make test` for the Python suites. With pnpm installed, `pnpm install --frozen-lockfile` and `make verify` also check and build the documentation site. `pnpm dev` starts the local site. Credentials, private operating inputs and wallet files belong outside source control.
+Run `make test` for the Python suites. After `pnpm install --frozen-lockfile`, `make verify` also checks and builds both sites. Use `pnpm dev` for the web client and `pnpm dev:docs` for documentation. Keep credentials, private operating inputs and wallet files outside source control.

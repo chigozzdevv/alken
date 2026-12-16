@@ -1,0 +1,372 @@
+.access {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100svh;
+  background: white;
+}
+.photo {
+  background:
+    linear-gradient(#09100f85, transparent),
+    url('/videos/energy.jpg') 72% center/cover;
+  color: white;
+  padding: 6%;
+}
+.photo .logo {
+  width: max-content;
+}
+.access-form {
+  display: grid;
+  place-items: center;
+  padding: 42px 6%;
+}
+.access-form form {
+  width: min(412px, 100%);
+}
+.access-form h1,
+.workspace h1 {
+  font-size: clamp(34px, 3.4vw, 52px);
+  line-height: 1.13;
+}
+.access-form p,
+.workspace p,
+.workspace small,
+.access small {
+  color: var(--dim);
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+  min-width: 0;
+}
+.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 530;
+  min-width: 0;
+}
+.stack :is(input:not([type='checkbox'], [type='range']), select, textarea) {
+  padding: 11px 13px;
+  min-height: 46px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+  border: 1px solid #b9c8bf;
+  background: white;
+  border-radius: 5px;
+  width: 100%;
+  font-weight: 400;
+}
+.stack :is(input, select, textarea):focus {
+  outline: 2px solid #22885b;
+  outline-offset: 1px;
+}
+.stack .check {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 11px;
+  min-height: 44px;
+  cursor: pointer;
+}
+input {
+  accent-color: #0c6c46;
+}
+input[type='checkbox'] {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-size: 15px;
+  font-weight: 520;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  min-height: 100svh;
+}
+.workspace aside {
+  background: #101914;
+  color: white;
+  padding: 30px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 38px;
+}
+.workspace aside a {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 46px;
+  padding: 0 14px;
+  white-space: nowrap;
+  font-size: 14px;
+  color: #d6e0db;
+  border-radius: 6px;
+}
+.workspace aside .logo {
+  color: white;
+}
+.workspace aside nav {
+  display: grid;
+  gap: 5px;
+}
+.workspace aside a[aria-current='page'] {
+  background: #244b37;
+  color: #92eabb;
+}
+.workspace aside a:not(.logo):hover {
+  background: #23372c;
+  color: white;
+}
+.workspace-body {
+  overflow-wrap: anywhere;
+}
+.workspace-body header,
+.split,
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.workspace-body header {
+  padding: 10px 5%;
+  min-height: 73px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.workspace-body main {
+  padding: 50px 0 96px;
+  width: min(90%, 1130px);
+  margin: auto;
+  gap: 28px;
+}
+.workspace h2 {
+  font-size: clamp(23px, 2vw, 30px);
+  letter-spacing: -0.04em;
+}
+.workspace h3 {
+  font-size: 19px;
+}
+.workspace strong,
+.workspace b {
+  font-weight: 550;
+}
+.workspace .panel,
+.numbers {
+  background: white;
+  padding: clamp(18px, 3.3vw, 38px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.numbers,
+.fields,
+.filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 21px;
+}
+.numbers {
+  color: var(--dim);
+  font-size: 14px;
+}
+.numbers div::first-letter,
+.details dt::first-letter {
+  text-transform: uppercase;
+}
+.numbers b {
+  display: block;
+  color: var(--ink);
+  font-size: clamp(20px, 2vw, 29px);
+  letter-spacing: -0.04em;
+  margin-top: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.panel .numbers {
+  padding: 20px 0;
+  border-width: 1px 0;
+  border-radius: 0;
+}
+.fields {
+  grid-template-columns: 1fr 1fr;
+}
+.filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.filters label {
+  flex: 1 1 155px;
+  max-width: 100%;
+}
+.workspace .btn {
+  font-size: 14px;
+  min-height: 46px;
+  padding-inline: 18px;
+}
+.workspace .text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 560;
+  min-height: 44px;
+  color: #12613f;
+  width: max-content;
+  max-width: 100%;
+}
+.workspace .text:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.workspace .danger,
+.stack [role='alert'] {
+  color: #a33325;
+}
+.stack [role='status'],
+.notice,
+.warning {
+  background: #e5f6ec;
+  color: #125634;
+  border-radius: 6px;
+  padding: 16px;
+}
+.notice code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+}
+.row {
+  border-top: 1px solid var(--line);
+  padding: 19px 2px;
+  line-height: 1.55;
+  font-size: 15px;
+}
+a.row:hover {
+  color: #00643b;
+  background: #f5fbf7;
+}
+.details > div {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.details dt {
+  color: var(--dim);
+  font-size: 14px;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  height: 210px;
+  margin-block: 15px;
+  background: repeating-linear-gradient(#e1ece6 0 1px, transparent 1px 42px);
+}
+.chart input {
+  width: 100%;
+  min-height: 30px;
+  cursor: ew-resize;
+}
+.chart output {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.scroll {
+  overflow: auto;
+  max-height: 380px;
+}
+table {
+  width: 100%;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+td,
+th {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 920px) {
+  .access {
+    grid-template-columns: 1fr;
+    grid-template-rows: 160px 1fr;
+  }
+  .photo {
+    padding: 5vw;
+  }
+  .workspace {
+    display: block;
+  }
+  .workspace aside {
+    padding: 12px 5% 10px;
+    gap: 11px;
+  }
+  .workspace aside nav {
+    display: flex;
+    overflow-x: auto;
+  }
+  .workspace aside > a:not(.logo) {
+    display: none;
+  }
+  .workspace aside .logo {
+    padding: 0;
+  }
+  .workspace-body main {
+    padding-top: 32px;
+  }
+}
+@media (max-width: 620px) {
+  .fields,
+  .numbers {
+    grid-template-columns: 1fr;
+  }
+  .numbers div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .numbers b {
+    margin: 0;
+    font-size: 18px;
+  }
+  .workspace-body header {
+    gap: 5px;
+    min-height: 60px;
+  }
+  .details > div {
+    grid-template-columns: 1fr;
+  }
+  .row {
+    font-size: 14px;
+    gap: 8px;
+  }
+  .row > div:first-child {
+    width: 100%;
+  }
+  .chart svg {
+    height: 150px;
+  }
+  .filters .btn {
+    width: 100%;
+  }
+}

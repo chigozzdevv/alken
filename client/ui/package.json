@@ -1,0 +1,14 @@
+{
+  "name": "@alken/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./logo": "./logo.tsx"
+  },
+  "dependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0"
+  }
+}

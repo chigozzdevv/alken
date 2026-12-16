@@ -1,0 +1,123 @@
+'use client';
+import { createContext, useContext } from 'react';
+import { usePathname } from 'next/navigation';
+import Link from 'next/link';
+import { Logo } from '../landing/header';
+import { request, useRead, useAction, type Account, type Market } from '@/lib/customer';
+import { docs } from '@/lib/catalog';
+import {
+  LayoutGrid,
+  Battery,
+  CalendarDays,
+  ChartNoAxesCombined,
+  BarChart3,
+  Bell,
+  History,
+  Settings,
+  LogOut,
+  ArrowUpRight,
+} from 'lucide-react';
+
+const tools = [
+  ['', 'Overview', LayoutGrid],
+  ['assets', 'Assets', Battery],
+  ['schedules', 'Schedules', CalendarDays],
+  ['results', 'Results', ChartNoAxesCombined],
+  ['markets', 'Market prices', BarChart3],
+  ['replay', 'Test a schedule', History],
+  ['notifications', 'Notifications', Bell],
+  ['settings', 'Settings', Settings],
+] as const;
+const Workspace = createContext<{ user: Account; markets: Market[]; canEdit: boolean } | null>(null);
+export function useWorkspace() {
+  const context = useContext(Workspace);
+  if (!context) throw new Error('Missing workspace');
+  return context;
+}
+
+export function Feedback({ state }: { state: ReturnType<typeof useAction> }) {
+  return state.error ? (
+    <p role="alert">{state.error}</p>
+  ) : state.notice ? (
+    <p role="status">{state.notice}</p>
+  ) : null;
+}
+
+export function Waiting({ error, retry }: { error?: string; retry?: () => void }) {
+  return error ? (
+    <div className="stack">
+      <p role="alert">{error}</p>
+      {retry && (
+        <button className="text" onClick={retry}>
+          Try again
+        </button>
+      )}
+    </div>
+  ) : (
+    <p aria-live="polite">Loading…</p>
+  );
+}
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const session = useRead<Account>('auth/session');
+  const catalog = useRead<Market[]>(session.data ? 'markets' : null);
+  const action = useAction();
+  const path = usePathname();
+  const user = session.data;
+  const markets = catalog.data;
+  if (!user || !markets)
+    return (
+      <main id="main" className="wrap intro">
+        <Waiting error={session.error || catalog.error} retry={() => location.reload()} />
+      </main>
+    );
+  const canEdit = user.role !== 'viewer';
+  return (
+    <Workspace.Provider value={{ user, markets, canEdit }}>
+      <div className="workspace">
+        <aside>
+          <Logo />
+          <nav aria-label="Workspace">
+            {tools.map(([slug, title, Icon]) => {
+              if (!canEdit && slug === 'replay') return null;
+              const href = '/dashboard' + (slug ? '/' + slug : '');
+              const selected = path === href || (!!slug && path.startsWith(href + '/'));
+              return (
+                <Link key={href} href={href} aria-current={selected ? 'page' : undefined}>
+                  <Icon size={18} />
+                  {title}
+                </Link>
+              );
+            })}
+          </nav>
+          <a href={docs} target="_blank" rel="noopener">
+            Documentation <ArrowUpRight size={16} />
+          </a>
+        </aside>
+        <div className="workspace-body">
+          <header>
+            <div>
+              <b>{user.name}</b> · {user.role}
+            </div>
+            <button
+              className="text"
+              disabled={action.busy}
+              onClick={() =>
+                action.run(async () => {
+                  await request('auth/logout', 'POST');
+                  location.replace('/login');
+                })
+              }
+            >
+              Log out <LogOut size={16} />
+            </button>
+          </header>
+          <main id="main" className="stack">
+            <Feedback state={action} />
+            {children}
+          </main>
+        </div>
+      </div>
+    </Workspace.Provider>
+  );
+}

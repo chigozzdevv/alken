@@ -589,7 +589,7 @@ A miner publishes commitments and reveals for public scenarios. A planner that a
 4. Recover each eligible bundle and inclusion proof from any signer or public mirror, even after the deadline. The list comes from finalized blocks and timeliness comes from the anchor. An unavailable anchored batch leaves settlement pending until recovery. With no qualifying batch for a round, certify a receipt-service outage and void the round for every miner. A missing miner in a working round receives the missing-submission treatment. Signers hold public reveals and indices for at least 14 days plus the last settlement delay, and the leaderboard archives the evidence with the results.
 5. At each template checkpoint, verify the agreed source revisions, completeness and accepted reveal list. Vote only for the selected proposal in each attempt after matching the inputs. A quorum certificate anchored inside a successful attempt fixes the final manifest. Independently calculate scores using the certified manifest and update the 14-day window. Each tempo, submit weights for the two mechanisms derived from certified results.
 
-The full receipt encoding and Merkle proof rules are in [Commit and reveal](apps/docs/content/docs/bittensor/commitments.mdx).
+The full receipt encoding and Merkle proof rules are in [Commit and reveal](client/docs/content/docs/bittensor/commitments.mdx).
 
 ### 17. Owner flow
 
@@ -695,13 +695,14 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories.
+The Python SDK and three services run in a uv workspace. The web client, documentation and shared UI use the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories.
 
 ```text
 alken/
-├── apps/
-│   ├── demo/                 Public testnet dashboard
-│   └── docs/                 Website and documentation
+├── client/
+│   ├── docs/                 Documentation and search
+│   ├── ui/                   Shared brand and interface components
+│   └── web/                  Website, customer workspace and testnet dashboard
 ├── server/
 │   ├── src/alken_api/
 │   │   └── workflows/        Assets, proposals, delivery, settlement and rankings
@@ -733,9 +734,12 @@ alken/
 | Price adapters | `sdk/src/alken/markets` |
 | Wire format and hashes | `sdk/src/alken/protocol` |
 | Bittensor calls | `sdk/src/alken/chain` |
-| Docs website | `apps/docs` |
+| Website and customer workspace | `client/web` |
+| Public testnet dashboard and leaderboard | `client/web/public/network` |
+| Shared UI | `client/ui` |
+| Docs website | `client/docs` |
 
-**Dependency direction.** Apps depend on the SDK, never the other way round. Inside the SDK, `protocol` depends on nothing, and `chain` is the only module that imports bittensor:
+The web client calls the customer API and reads published testnet results. The API, miner and validator depend on the SDK. Inside the SDK, `protocol` has no internal dependencies and `chain` handles Bittensor access.
 
 ```text
 protocol  ←  rounds  ←  scenarios  ←  markets  ←  simulator  ←  scoring
@@ -811,7 +815,7 @@ print(report.miner, report.baseline, report.best, report.score)
 |---|---|---|
 | Language | Python 3.13 | Bittensor's SDK is Python. Our docs and environment use 3.13 |
 | Workspace | A uv workspace with one lockfile and a project file for each Python package | Reproducible installs across the services |
-| Layout | `server/` for the API, `subnet/` for miners and validators, `sdk/` for shared code, and `apps/` for the dashboard and docs | Each service has its own entry point |
+| Layout | `server/` for the API, `subnet/` for miners and validators, `sdk/` for shared code, and `client/` for the dashboard and docs | Each service has its own entry point |
 | Shared code | One SDK package, `alken`, used by the miner, validator and API | Everyone runs identical scenario, simulator and scoring code, with one version number to match |
 | Data models | Frozen dataclasses and explicit request validation | Reject invalid inputs before running the solver |
 | Wire numbers | Strings with exactly three decimals, held as `Decimal` in schedules | Canonical bytes round-trip exactly, so hashes always match |

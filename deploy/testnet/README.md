@@ -51,7 +51,7 @@ uv run python -m deploy.testnet.trial --first-day 2026-12-16 schedule
 
 The status command reads only the public wallet file and finalized state at the public testnet endpoint. Check `wallet_owned_subnets` for 713. The public display name was unset at registration, so a name search alone can miss it. The `owned_subnet_status` entries show the lifecycle state, first emission block, mechanism count and split, tempo, hotkey count and validator permits.
 
-Before each new campaign, check the [subnet settings](../../apps/docs/content/docs/bittensor/subnet.mdx), confirm emissions have started and verify permits for both validator hotkeys. Use an independently owned miner to measure rewards.
+Before each new campaign, check the [subnet settings](../../client/docs/content/docs/bittensor/subnet.mdx), confirm emissions have started and verify permits for both validator hotkeys. Use an independently owned miner to measure rewards.
 
 The schedule command produces 56 rounds over 14 days. The first seed is two days before the first operating day and the last settlement checkpoint is two days after the last operating day. Allow time for finality, certification and the weight update after the last checkpoint. The schedule includes 756 synthetic scenarios. The published customer opt-ins increase that total.
 
@@ -63,7 +63,7 @@ Rehearse on the available hardware first. Start with one proof worker per valida
 
 On December 11 a Nigerian connection with no configured proxy fetched complete products from seven operators. CAISO, ISO New England and Ontario IESO each supplied day-ahead and real-time prices. CAISO also supplied solar and wind. MISO supplied day-ahead prices. Great Britain, Australia's NEM (NSW1) and WEM supplied complete real-time days. Both official NEM hostnames yielded identical report bytes after a transient DNS failure.
 
-On December 12 a US VPN on the development workstation yielded complete day-ahead and real-time prices for ERCOT and MISO (December 11), and SPP and NYISO (December 6). The MISO reader recovered yesterday's last interval from the following midnight close. Check [the live results](../../apps/docs/content/docs/architecture/data.mdx#live-feed-checks) before scheduling the trial. SPP daily prices arrived five days late for the operating days inspected, NYISO sometimes published extra timestamps, and PJM prices and ERCOT generation still require credentials. Confirm each feed on both servers by its actual cutoff.
+On December 12 a US VPN on the development workstation yielded complete day-ahead and real-time prices for ERCOT and MISO (December 11), and SPP and NYISO (December 6). The MISO reader recovered yesterday's last interval from the following midnight close. Check [the live results](../../client/docs/content/docs/architecture/data.mdx#live-feed-checks) before scheduling the trial. SPP daily prices arrived five days late for the operating days inspected, NYISO sometimes published extra timestamps, and PJM prices and ERCOT generation still require credentials. Confirm each feed on both servers by its actual cutoff.
 
 - Save the owner-signed public registry returned by `GET /v1/customers/<day>/<round>` as `registries/<day>/<round>.json` for each round, including empty opt-in lists.
 - On each validator collect and sign reveals during the 30-minute reveal window. Finalize the matching receipt and market snapshots by the respective cutoffs. Use the [continuous validator](../../subnet/validator/README.md) to prove and certify individual scenarios. The validators exchange signed artifacts and each writes its own journal. See the [validator operations](../localnet/README.md) and [miner setup](../../subnet/miner/README.md).
@@ -81,7 +81,7 @@ uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" coverage \
 
 The coverage report reads the public testnet's historical round seeds and owner hotkeys. It validates the signed registries, rebuilds the expected scenarios, and compares the two journals' certificates, scores and plans. If the public endpoint has pruned a seed block, pass a historical testnet endpoint with `--archive-endpoint wss://…`. The reporter checks its genesis and a common finalized block against the official testnet. A historical RPC failure leaves coverage unverified. The command fails on a missing registry. Missing journal groups, void scenarios and scenarios without a miner score remain in the denominator. Groups with differing certificates or scores count zero and cause an unsuccessful exit. With synthetic scenarios alone, at least 719 must match across the two journals.
 
-This report measures coverage and journal agreement. The campaign also requires evidence of four rounds held daily, the physical independence of the two hosts, timing within one tempo, anti-copying behavior, customer delivery and independent replay. Keep those observations alongside the report. See the [acceptance criteria](../../apps/docs/content/docs/roadmap.mdx).
+This report measures coverage and journal agreement. The campaign also requires evidence of four rounds held daily, the physical independence of the two hosts, timing within one tempo, anti-copying behavior, customer delivery and independent replay. Keep those observations alongside the report. See the [acceptance criteria](../../client/docs/content/docs/roadmap.mdx).
 
 ## December 16 release
 

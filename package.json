@@ -3,8 +3,10 @@
   "private": true,
   "packageManager": "pnpm@12.3.4",
   "scripts": {
-    "dev": "pnpm --filter @alken/docs dev",
-    "build": "pnpm --filter @alken/docs build",
-    "typecheck": "pnpm --filter @alken/docs typecheck"
+    "dev": "pnpm --filter @alken/web dev",
+    "dev:docs": "pnpm --filter @alken/docs dev",
+    "start": "pnpm --filter @alken/web start",
+    "build": "pnpm -r --workspace-concurrency=1 run build",
+    "typecheck": "pnpm -r --workspace-concurrency=1 run typecheck"
   }
 }

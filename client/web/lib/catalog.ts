@@ -1,0 +1,105 @@
+export const docs = process.env.NEXT_PUBLIC_DOCS_URL || 'https://aiken-hq.web.app/docs';
+export const network = '/network/index.html';
+export const audiences = [
+  {
+    name: 'Data Centers',
+    text: 'Move flexible computing work to lower-priced intervals while preserving daily energy needs and ramp limits.',
+  },
+  {
+    name: 'Battery Operators',
+    text: 'Plan when to charge and discharge with battery capacity, efficiency and wear costs included.',
+  },
+  {
+    name: 'Power Producers',
+    text: 'Schedule battery use alongside wind or solar generation within your plant’s grid connection limit.',
+  },
+  {
+    name: 'Utilities',
+    text: 'Plan storage and flexible demand for individual assets in your portfolio and review each outcome.',
+  },
+  {
+    name: 'Industrial Consumers',
+    text: 'Shift flexible factory loads within operating limits and compare costs using the same daily energy.',
+  },
+];
+
+export const regions = [
+  {
+    id: 'caiso',
+    code: 'CAISO',
+    name: 'California',
+    country: 'United States',
+    location: 'TH_NP15_GEN-APND',
+    longitude: -121,
+    latitude: 37,
+    hourly: true,
+  },
+  {
+    id: 'miso',
+    code: 'MISO',
+    name: 'Midwest',
+    country: 'United States',
+    location: 'ILLINOIS.HUB',
+    longitude: -90,
+    latitude: 40,
+    hourly: true,
+  },
+  {
+    id: 'ieso',
+    code: 'IESO',
+    name: 'Ontario',
+    country: 'Canada',
+    location: 'Ontario Zonal Price',
+    longitude: -79,
+    latitude: 45,
+    hourly: true,
+  },
+  {
+    id: 'gb',
+    code: 'GB',
+    name: 'Great Britain',
+    country: 'United Kingdom',
+    location: 'GB',
+    longitude: -2,
+    latitude: 53,
+    hourly: false,
+  },
+  {
+    id: 'nem',
+    code: 'NEM',
+    name: 'New South Wales',
+    country: 'Australia',
+    location: 'NSW1',
+    longitude: 149,
+    latitude: -33,
+    hourly: false,
+  },
+  {
+    id: 'wem',
+    code: 'WEM',
+    name: 'Western Australia',
+    country: 'Australia',
+    location: 'WEM',
+    longitude: 116,
+    latitude: -31,
+    hourly: false,
+  },
+];
+
+export const products: Record<string, string> = { 'day-ahead': 'Day-ahead', 'real-time': 'Real-time' };
+export const templates = {
+  storage: 'Battery',
+  producer: 'Renewable plant with battery',
+  consumer: 'Flexible load',
+};
+export type Kind = keyof typeof templates;
+export const shortDate = (value: string) =>
+  new Date(value).toLocaleString('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }) + ' UTC';
+export const money = (value: string | number | null, currency: string) =>
+  value == null
+    ? '—'
+    : Number(value).toLocaleString('en-GB', { style: 'currency', currency, currencyDisplay: 'code' });

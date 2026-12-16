@@ -1,7 +1,7 @@
 {
   "hosting": {
     "site": "aiken-hq",
-    "public": "apps/docs/out",
+    "public": "client/docs/out",
     "cleanUrls": true,
     "trailingSlash": false,
     "ignore": ["firebase.json", "**/.*"],

@@ -4,6 +4,7 @@ const withMDX = createMDX();
 
 /** @type {import('next').NextConfig} */
 const config = {
+  transpilePackages: ['@alken/ui'],
   output: 'export',
   reactStrictMode: true,
   devIndicators: false,
