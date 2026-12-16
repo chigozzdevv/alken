@@ -92,12 +92,29 @@ class DispatchTests(unittest.TestCase):
             self.assertTrue(all(lo <= x <= hi for lo, x, hi in zip(qlo, q, qhi)))
             self.assertTrue(all(lo <= x <= hi for lo, x, hi in zip(slo, states, shi)))
 
+    def test_flexible_load_matches_canonical_proof(self):
+        for ramp, requirement in itertools.product((".0005", ".001", ".0025"), (0, ".004")):
+            s = scenario("consumer", 5)
+            s["asset"].update(
+                max_mw=".004",
+                min_mw=0,
+                start_load_mw=".002",
+                min_energy_mwh=requirement,
+                ramp_mw_per_hour=ramp,
+            )
+            for prices in ([30] * 5, [0, 20, 30, 40, 60], [60, 5, 50, 5, 60], [-3, 50, 50, 30, -4]):
+                plan = best(s, prices, lexicographic=True)
+                profit = settle(s, plan, prices)["profit"]
+                certify(s, asset_model(s), prices, None, D(60), plan, profit, True, monotonic() + 5)
+
     def test_integer_lattice_matches_independent_canonical_proof(self):
         # The verifier separately models each renewable share, including ties
         # from generation clipping, free production and hours with no sun.
         for template, grid, prices in (
             ("storage", True, [-7, 10, 3, -9, 1]),
             ("storage", True, [0] * 5),
+            ("storage", True, [D("122.59999999999999"), D("122.59999999999999"), 3, 2, 5]),
+            ("storage", True, [3, 0, 0, 4, 4]),
             ("producer", True, [-7, 10, 3, -9, 1]),
             ("producer", False, [0, 2, 3, 0, 1]),
         ):

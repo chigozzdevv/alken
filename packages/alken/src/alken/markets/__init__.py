@@ -5,7 +5,7 @@ import json
 import sqlite3
 import zlib
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -88,6 +88,7 @@ class Archive:
                     id INTEGER PRIMARY KEY, series TEXT NOT NULL, observed TEXT NOT NULL,
                     digest TEXT NOT NULL, sources TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS series_edition ON observations(series,observed,id);
             """)
 
     def put(self, data):
@@ -128,11 +129,63 @@ class Archive:
                 retain(locator, body)
                 observations.extend(international.parse(market, day, location, body))
         else:
-            from .north_america import rows
+            from .north_america import Unavailable, rows
 
-            observations = rows(
-                market, mechanism, day, series=series, location=location, archive=retain
-            )
+            try:
+                observations = rows(
+                    market, mechanism, day, series=series, location=location, archive=retain
+                )
+            except Unavailable as error:
+                if market != "miso" or mechanism != "real-time":
+                    raise
+                from . import miso
+
+                now = datetime.now(UTC)
+                if day != now.astimezone(miso.ZONE).date() - timedelta(days=1):
+                    raise
+                try:
+                    return miso.recover(self, day, location, now)
+                except IncompleteSeries as missing:
+                    raise Unavailable(f"{error}. Recovery failed: {missing}") from error
+        return self._record(market, mechanism, day, location, series, observations, sources)
+
+    def fetch_generation(self, day):
+        from .north_america import _generation
+
+        day = as_day(day)
+        url = f"https://www.caiso.com/outlook/history/{day:%Y%m%d}/fuelsource.csv"
+        data = international.download(url)
+        sources = [{"locator": url, "sha256": self.put(data)}]
+        reports = []
+        for mechanism in ("day-ahead", "real-time"):
+            ticks = intervals(day, "caiso", mechanism)
+            for kind in ("solar", "wind"):
+                values = _generation(
+                    day, "caiso", kind, ticks, ticks[1] - ticks[0], fuel_report=data
+                )
+                reports.append(
+                    self._record("caiso", mechanism, day, "caiso", kind, values, sources)
+                )
+        return reports
+
+    def latest(self, name):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT observed,digest,sources FROM observations WHERE series=? ORDER BY observed DESC,id DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+        if row is None:
+            return None
+        observed, revision, sources = row
+        return {
+            "series": name,
+            "digest": revision,
+            "observed_at": observed,
+            "intervals": len(json.loads(self.read(revision))),
+            "sources": json.loads(sources),
+        }
+
+    def _record(self, market, mechanism, day, location, series, observations, sources):
         rows = normalized(market, mechanism, day, location, series, observations)
         revision = self.put(canonical(rows))
         key = "/".join([market, mechanism, location, series, day.isoformat()])

@@ -66,7 +66,10 @@ async def advance(chain, ctx, events, store, wallet, signer, expected, first, en
         return "waiting for matching proposal"
     payload = vote_payload(key, attempt, current)
     signature = vote(ctx, events, store, key, first, attempt, signer, expected)
-    signatures = exchange_vote(directory, signer, ctx, payload, signature)
+    if callable(directory):
+        signatures = await directory(ctx, payload, signature)
+    else:
+        signatures = exchange_vote(directory, signer, ctx, payload, signature)
     if not quorum(ctx.permits, encode(payload), signatures, scheme=ctx.signature_scheme):
         return "waiting for quorum"
     if proposer != signer.ss58_address and offset < (ctx.tempo + 1) // 2:

@@ -37,6 +37,43 @@ def _integer(model, low, high):
     return model.addVariable(lb=float(low), ub=float(high), type=hi.HighsVarType.kInteger)
 
 
+def _flexible_load(scenario, asset, prices, minutes):
+    """Propagate discrete concave value slopes, then replay each leftmost optimum."""
+    low = int(ceil_grid(asset.low) / GRID)
+    high = int(floor_grid(asset.high) / GRID)
+    ramp = int(asset.ramp * minutes / (60 * GRID))
+    slopes = []
+    peaks = []
+    for price in reversed(prices):
+        gain = Fraction(asset.value) - Fraction(price)
+        positive = [(min(high, end - ramp), v) for end, v in slopes if v > 0 and end - ramp > low]
+        falling = [
+            (max(low, start + ramp), v)
+            for start, (_, v) in zip([low, *(end for end, _ in slopes)], slopes)
+            if v < 0 and start + ramp < high
+        ]
+        flat_end = falling[0][0] if falling else high
+        slopes = positive
+        if flat_end > (slopes[-1][0] if slopes else low):
+            slopes.append((flat_end, Fraction(0)))
+        for i, (_, v) in enumerate(falling):
+            slopes.append((falling[i + 1][0] if i + 1 < len(falling) else high, v))
+        slopes = [(end, v + gain) for end, v in slopes]
+        peaks.append(max((end for end, v in slopes if v > 0), default=low))
+
+    width = asset.ramp * minutes / 60
+    previous = asset.start
+    values = []
+    for peak in reversed(peaks):
+        lower = max(low, int(ceil_grid(previous - width) / GRID))
+        upper = min(high, int(floor_grid(previous + width) / GRID))
+        if lower > upper:
+            raise BenchmarkUnavailable("no reachable load on the execution grid")
+        previous = GRID * max(lower, min(peak, upper))
+        values.append(wire(previous))
+    return {"scenario": scenario["id"], "load_mw": values}
+
+
 def _consumer_problem(model, scenario, consumer, price, minutes):
     lower = int(ceil_grid(consumer.low) / GRID)
     upper = int(floor_grid(consumer.high) / GRID)
@@ -150,6 +187,74 @@ def _battery_problem(model, scenario, battery, prices, generation, minutes):
     return objective, vectors, order
 
 
+def _model():
+    model = hi.Highs()
+    for key, value in {
+        "output_flag": False,
+        "threads": 1,
+        "random_seed": 0,
+        "mip_rel_gap": 0.0,
+        "mip_abs_gap": 0.0,
+        "mip_feasibility_tolerance": 1e-8,
+    }.items():
+        if model.setOptionValue(key, value) == hi.HighsStatus.kError:
+            raise BenchmarkUnavailable(f"solver rejected {key}")
+    return model
+
+
+def _solve(model, deadline, expr, sense):
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise BenchmarkUnavailable("benchmark time limit reached")
+    model.setOptionValue("time_limit", remaining)
+    model.setObjective(expr, sense)
+    status = model.run()
+    if status != hi.HighsStatus.kOk or model.getModelStatus() != hi.HighsModelStatus.kOptimal:
+        raise BenchmarkUnavailable(model.modelStatusToString(model.getModelStatus()))
+    return model.getInfo().objective_function_value
+
+
+@fixed_context
+def shift_load(scenario, usual, forecast, *, time_limit=10):
+    """Plan a private load comparison with the same work and boundary loads.
+
+    Only the forecast belongs here. This is a candidate schedule, never a
+    certified hindsight benchmark or a submission to a public round.
+    """
+    n, minutes = dimensions(scenario)
+    prices = series(forecast, n, "forecast")
+    asset = asset_model(scenario)
+    if not isinstance(asset, Consumer) or project(scenario, usual) != usual:
+        raise ValueError("usual load must be an executable consumer schedule")
+    original = [int(D(v) / GRID) for v in usual["load_mw"]]
+    deadline = monotonic() + time_limit
+    model = _model()
+    objective, _, loads = _consumer_problem(model, scenario, asset, prices, minutes)
+    model.addConstr(sum(loads) == sum(original))
+    model.addConstr(loads[0] == original[0])
+    model.addConstr(loads[-1] == original[-1])
+    optimum = _solve(model, deadline, objective, hi.ObjSense.kMaximize)
+    # Within a tied forecast, prefer fewer changes to the customer's load.
+    model.addConstr(objective >= optimum)
+    deviations = []
+    for load, target in zip(loads, original, strict=True):
+        delta = model.addVariable(lb=0)
+        model.addConstr(delta >= load - target)
+        model.addConstr(delta >= target - load)
+        deviations.append(delta)
+    _solve(model, deadline, sum(deviations), hi.ObjSense.kMinimize)
+    shifted = [round(model.val(v)) for v in loads]
+    plan = {"scenario": scenario["id"], "load_mw": [wire(D(x) * GRID) for x in shifted]}
+    if (
+        sum(shifted) != sum(original)
+        or shifted[0] != original[0]
+        or shifted[-1] != original[-1]
+        or project(scenario, plan) != plan
+    ):
+        raise BenchmarkUnavailable("load comparison failed the execution check")
+    return plan
+
+
 @fixed_context
 def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=90):
     """Prove the maximal executable profit. Baselines also request a unique optimal plan."""
@@ -157,7 +262,24 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
     price = series(prices, n, "prices")
     asset = asset_model(scenario)
     deadline = monotonic() + time_limit
-    if n >= 48 and not isinstance(asset, Consumer):
+    if isinstance(asset, Consumer):
+        if not asset.requirement or enforce_load(scenario) or asset.value <= max(price):
+            unconstrained = _flexible_load(scenario, asset, price, minutes)
+            energy = sum(map(D, unconstrained["load_mw"])) * minutes / 60
+            if energy >= asset.requirement:
+                return unconstrained
+        full = floor_grid(asset.high)
+        if (
+            asset.value > max(price)
+            and full >= asset.low
+            and abs(full - asset.start) * 60 <= asset.ramp * minutes
+            and full * minutes * n > asset.requirement * 60
+        ):
+            plan = {"scenario": scenario["id"], "load_mw": [wire(full)] * n}
+            profit = settle(scenario, plan, price)["profit"]
+            certify(scenario, asset, price, None, minutes, plan, profit, lexicographic, deadline)
+            return plan
+    elif n >= 23:
         try:
             result = battery_benchmark(scenario, asset, price, generation, minutes, deadline)
         except ValueError as exc:
@@ -171,17 +293,7 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
             if abs(Fraction(replay["profit"]) - proved) > Fraction(1, 10**22):
                 raise BenchmarkUnavailable("exact battery benchmark disagrees with settlement")
             return plan
-    model = hi.Highs()
-    for key, value in {
-        "output_flag": False,
-        "threads": 1,
-        "random_seed": 0,
-        "mip_rel_gap": 0.0,
-        "mip_abs_gap": 0.0,
-        "mip_feasibility_tolerance": 1e-8,
-    }.items():
-        if model.setOptionValue(key, value) == hi.HighsStatus.kError:
-            raise BenchmarkUnavailable(f"solver rejected {key}")
+    model = _model()
     if isinstance(asset, Consumer):
         objective, vectors, order = _consumer_problem(model, scenario, asset, price, minutes)
     else:
@@ -189,27 +301,16 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
             model, scenario, asset, price, generation, minutes
         )
 
-    def solve(expr, sense):
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise BenchmarkUnavailable("benchmark time limit reached")
-        model.setOptionValue("time_limit", remaining)
-        model.setObjective(expr, sense)
-        status = model.run()
-        if status != hi.HighsStatus.kOk or model.getModelStatus() != hi.HighsModelStatus.kOptimal:
-            raise BenchmarkUnavailable(model.modelStatusToString(model.getModelStatus()))
-        return model.getInfo().objective_function_value
-
-    opt = solve(objective, hi.ObjSense.kMaximize)
+    opt = _solve(model, deadline, objective, hi.ObjSense.kMaximize)
     if abs(opt - model.getInfo().mip_dual_bound) > 1e-5:
         raise BenchmarkUnavailable("optimality bound disagrees with computed objective")
     if lexicographic:
         model.addConstr(objective >= opt)
         for action in order:
-            value = solve(action, hi.ObjSense.kMinimize)
+            value = _solve(model, deadline, action, hi.ObjSense.kMinimize)
             model.addConstr(action == round(value))
         # Last constraint invalidates the solver's current solution.
-        solve(objective, hi.ObjSense.kMaximize)
+        _solve(model, deadline, objective, hi.ObjSense.kMaximize)
     plan = {"scenario": scenario["id"]}
     for field, variables in vectors.items():
         plan[field] = [wire(D(round(model.val(v))) * GRID) for v in variables]

@@ -1,0 +1,111 @@
+"""Price and generation forecasts using complete pre-commit operator reports."""
+
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+from statistics import median
+
+from .evaluation import read_series
+from .markets.history import editions, historical_inputs
+from .reference import plan_from_archive as reference
+from .rounds import MARKETS, get, intervals
+from .scoring import BenchmarkUnavailable, best, map_intervals
+from .simulator import project
+
+
+def aligned(s, start, values):
+    indices = map_intervals(
+        start,
+        s["start"],
+        len(values),
+        s["intervals"],
+        s["interval_minutes"],
+        MARKETS[s["market"]].timezone,
+    )
+    return [values[i] for i in indices]
+
+
+def blend(target, profiles):
+    """Combine recent prices with a typical profile for the same kind of day."""
+    recent = profiles[0][1]
+    comparable = [
+        prices for day, prices in profiles if (day.weekday() < 5) == (target.weekday() < 5)
+    ]
+    typical = comparable[:5] if len(comparable) >= 2 else [p for _, p in profiles[:5]]
+    return [
+        ((latest + median(history)) / 2).quantize(Decimal("0.01"))
+        for latest, history in zip(recent, zip(*typical, strict=True), strict=True)
+    ]
+
+
+def predict(s, archive, *, historical=False):
+    r = get(s["round"])
+    if historical:
+        snapshots = []
+        for offset in range(2, 10):
+            day = r.day - timedelta(days=offset)
+            name = f"{s['market']}/{r.mechanism}/{s['location']}/price/{day}"
+            report = archive.latest(name)
+            if report:
+                snapshots.append((day, report["digest"]))
+    else:
+        prior = editions(archive, s, r.mechanism, s["location"], "price", r.commit_at)
+        snapshots = [
+            (date.fromisoformat(day), prior[day][1]) for day in sorted(prior, reverse=True)[:10]
+        ]
+    if not snapshots:
+        return None
+    profiles = []
+    for day, revision in snapshots:
+        rows = json.loads(archive.read(revision))
+        profiles.append((day, aligned(s, rows[0]["interval_start"], read_series(s, rows, day))))
+    return blend(r.day, profiles)
+
+
+def storage_plan(s, archive, *, historical=False):
+    if s["template"] != "storage":
+        return None
+    prices = predict(s, archive, historical=historical)
+    if prices is None:
+        return None
+    width = 60 // s["interval_minutes"]
+    hourly = [sum(prices[t : t + width]) / width for t in range(0, len(prices), width)]
+    try:
+        schedule = best(dict(s, intervals=len(hourly), interval_minutes=60), hourly, time_limit=8)
+    except BenchmarkUnavailable:
+        return None
+    return project(s, {"net_mw": [v for v in schedule["net_mw"] for _ in range(width)]})
+
+
+def forecast_plan(s, archive):
+    if s["template"] == "storage":
+        return storage_plan(s, archive)
+    prices = predict(s, archive)
+    if prices is None:
+        return None
+    generation = None
+    if s["template"] == "producer":
+        r = get(s["round"])
+        history = historical_inputs(archive, s, r.mechanism, r.commit_at)
+        if not history:
+            return None
+        day = history["source_day"]
+        values = history["generation"]
+        generation = aligned(s, intervals(day, s["market"], r.mechanism)[0], values)
+    try:
+        return best(s, prices, generation, time_limit=15)
+    except BenchmarkUnavailable:
+        return None
+
+
+def plan_from_archive(scenarios, archive):
+    plans = []
+    for s in scenarios:
+        if s.get("source") not in {"synthetic", "customer"}:
+            raise ValueError("the forecast planner accepts only public scenarios")
+        plan = forecast_plan(s, archive)
+        if plan is not None:
+            plans.append(plan)
+        else:
+            plans.extend(reference([s], archive))
+    return plans

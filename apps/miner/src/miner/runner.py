@@ -3,18 +3,15 @@
 import asyncio
 import json
 import logging
-import sqlite3
 import time
-from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
 
 from alken.chain.evidence import Pending, digest, last_commitments
 from alken.chain.node import identity, prepare
 from alken.chain.peer import request
-from alken.chain.signing import public_key, verify
+from alken.chain.signing import verify
 from alken.chain.subtensor import Subtensor
+from alken.chain.worker import fetch_registry, origin, run_lock, validators
 from alken.markets import Archive
 from alken.protocol import bundle_hash
 from alken.reference import plan_from_archive
@@ -22,43 +19,34 @@ from alken.rounds import get, on
 from alken.scenarios import derive, verify_public_assets
 
 
-def origin(url):
-    parts = urlsplit(url)
-    loopback = parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}
-    if (
-        not (parts.scheme == "https" or loopback)
-        or not parts.hostname
-        or parts.username
-        or parts.password
-        or parts.query
-        or parts.fragment
-        or parts.path not in {"", "/"}
-    ):
-        raise ValueError("use an HTTPS origin or a loopback HTTP origin")
-    return url.rstrip("/")
+def load_planner(spec):
+    from importlib import import_module
+
+    if not spec:
+        return plan_from_archive
+    module, separator, name = spec.partition(":")
+    if not separator or not module or not name.isidentifier():
+        raise ValueError("use --planner module:function")
+    try:
+        planner = getattr(import_module(module), name)
+    except (ImportError, AttributeError) as exc:
+        raise ValueError(f"cannot load miner planner {spec}") from exc
+    if not callable(planner):
+        raise ValueError("planner must be callable")
+    return planner
 
 
-def validators(config):
-    if not isinstance(config, dict) or not config:
-        raise ValueError("configure at least one validator hotkey and origin")
-    peers = {}
-    for hotkey, address in config.items():
-        public_key(hotkey)
-        peers[hotkey] = origin(address)
-    return peers
+def validate_plans(scenarios, plans):
+    from alken.simulator import project
 
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def fetch_registry(endpoint, round_id):
-    with build_opener(NoRedirect()).open(f"{endpoint}/v1/customers/{round_id}", timeout=10) as res:
-        body = res.read(8_000_001)
-    if len(body) > 8_000_000:
-        raise ValueError("oversized public customer list")
-    return json.loads(body)
+    if not isinstance(plans, list):
+        raise ValueError("planner must return a list of schedules")
+    available = {s["id"]: s for s in scenarios}
+    for plan in plans:
+        sid = plan.get("scenario") if isinstance(plan, dict) else None
+        if not isinstance(sid, str) or sid not in available:
+            raise ValueError("planner returned an unknown or duplicate scenario")
+        project(available.pop(sid), plan)
 
 
 def groups_at(now):
@@ -86,7 +74,11 @@ class Miner:
         clock=time.time,
         planner=plan_from_archive,
         send=request,
+        lead_minutes=60,
     ):
+        if not 1 <= lead_minutes <= 1440:
+            raise ValueError("planning lead must be between 1 and 1440 minutes")
+        self.lead_seconds = lead_minutes * 60
         self.store = store
         self.archive = archive
         self.netuid = netuid
@@ -146,6 +138,7 @@ class Miner:
         plans = {}
         for rid, scenarios in registry.items():
             plans[rid] = await asyncio.to_thread(self.planner, scenarios, self.archive)
+            validate_plans(scenarios, plans[rid])
             drafts[rid]["schedules"] = plans[rid]
         if not any(plans.values()):
             raise Pending("no complete precommit history in the market archive")
@@ -210,7 +203,7 @@ class Miner:
                     report[rid][peer] = f"pending: {exc}"
         return report
 
-    async def once(self, chain):
+    async def once(self, chain, *, first_day=None, last_day=None):
         last = await chain.client.finalized_block()
         chain_time = (await chain.client.timestamp(block=last)).timestamp()
         # A local clock running ahead of finality must never reveal early or
@@ -219,8 +212,15 @@ class Miner:
         reports = []
         for rounds in groups_at(now):
             r = rounds[0]
+            if (first_day and r.day < first_day) or (last_day and r.day > last_day):
+                continue
             committing = now < r.commit_at.timestamp()
             if committing and self.clock() >= r.commit_at.timestamp():
+                break
+            if committing and now < r.commit_at.timestamp() - self.lead_seconds:
+                reports.append(
+                    {"rounds": [x.id for x in rounds], "result": "waiting-for-planning-window"}
+                )
                 break
             try:
                 outcome = await (
@@ -254,22 +254,17 @@ def add_run_command(commands):
         required=True,
         help="local JSON map of validator SS58 hotkeys to HTTPS origins",
     )
+    p.add_argument(
+        "--planner", help="trusted Python module:function accepting (scenarios, archive)"
+    )
     p.add_argument("--interval", default=12, type=int, help="seconds between checks")
+    p.add_argument(
+        "--lead-minutes",
+        type=int,
+        default=60,
+        help="prepare this many minutes before the commitment deadline",
+    )
     p.add_argument("--once", action="store_true", help="process the current deadlines and exit")
-
-
-@contextmanager
-def run_lock(state_path):
-    # Serialize submitters sharing a local state database. SQLite releases this
-    # separate lock on process death, while the salt/evidence store stays usable.
-    with closing(sqlite3.connect(str(state_path) + ".runner-lock", timeout=0)) as conn:
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-        except sqlite3.OperationalError as exc:
-            if exc.sqlite_errorcode in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
-                raise Pending("another miner worker owns this state file") from exc
-            raise
-        yield
 
 
 async def run(args, store):
@@ -288,6 +283,8 @@ async def run(args, store):
         signer,
         read_json(args.validators),
         lambda rid: fetch_registry(endpoint, rid),
+        planner=load_planner(args.planner),
+        lead_minutes=args.lead_minutes,
     )
     with run_lock(store.path):
         while True:

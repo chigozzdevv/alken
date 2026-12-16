@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
@@ -88,27 +90,46 @@ def released(store, round_id, address, now):
     return reveal
 
 
+async def remarks(chain, ctx, store, start, end):
+    """Reuse finalized public remarks across rounds, including a growing final chunk."""
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS remarks(
+            genesis TEXT, first INTEGER, last INTEGER, events TEXT, PRIMARY KEY(genesis,first)
+        )""")
+        events = []
+        while start <= end:
+            stop = min(end, start | 127)
+            row = db.execute(
+                "SELECT last, events FROM remarks WHERE genesis=? AND first=?", (ctx.genesis, start)
+            ).fetchone()
+            last, rows = (row[0], json.loads(row[1])) if row else (start - 1, [])
+            if last < stop:
+                block = await chain.events(ctx, last + 1, stop)
+                rows.extend(asdict(e) for e in block if e.kind != "commit")
+                db.execute(
+                    """INSERT INTO remarks VALUES (?,?,?,?)
+                    ON CONFLICT(genesis,first) DO UPDATE SET last=excluded.last,events=excluded.events
+                    WHERE excluded.last > remarks.last""",
+                    (ctx.genesis, start, stop, json.dumps(rows)),
+                )
+                db.commit()
+            events.extend(Event(**e) for e in rows if e["height"] <= stop)
+            start = stop + 1
+        return events
+
+
 async def history(chain, ctx, store, seed_at):
-    """Cache finalized blocks in chunks; a restart resumes from the local cache."""
+    """Only the commitment storage at the finalized cutoff is authoritative."""
     start = await chain.block_at_or_after(seed_at)
     end = await chain.client.finalized_block()
-    events = []
-    while start <= end:
-        stop = min(end, start + 63)
-        scope = ["events", ctx.genesis, ctx.netuid, ctx.rounds, ctx.seed, start, stop]
-        raw = store.choice(scope)
-        if raw is None:
-            chunk = await chain.events(ctx, start, stop)
-            raw = store.bind(scope, [asdict(e) for e in chunk])
-        events.extend(Event(**e) for e in raw)
-        start = stop + 1
+    events = await remarks(chain, ctx, store, start, end)
     cutoff = (
         min(end, (await chain.block_at_or_after(ctx.commit_at)) - 1)
         if (await chain.client.timestamp(block=end)).timestamp() >= ctx.commit_at
         else end
     )
     authoritative = await chain.commitments(ctx, cutoff)
-    return authoritative + [e for e in events if e.kind != "commit"], end
+    return authoritative + events, end
 
 
 async def receipt_history(chain, ctx):

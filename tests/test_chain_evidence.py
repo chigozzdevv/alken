@@ -136,7 +136,7 @@ class EvidenceTests(unittest.TestCase):
         )
 
     def test_empty_batch_and_absent_batch_differ(self):
-        key = settlement_key(self.ctx, self.r, "nyiso", "storage", 300)
+        key = settlement_key(self.ctx, self.r, "ieso", "storage", 300)
 
         def manifest(events):
             return make_manifest(
@@ -153,7 +153,7 @@ class EvidenceTests(unittest.TestCase):
                         "id": "x",
                         "source": "synthetic",
                         "round": self.r,
-                        "market": "nyiso",
+                        "market": "ieso",
                         "template": "storage",
                     }
                 },
@@ -163,7 +163,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(manifest([self.receipt([])])["scenarios"]["x"]["status"], "scored")
 
     def test_rotating_proposals_and_scoped_votes(self):
-        key = settlement_key(self.ctx, self.r, "nyiso", "storage", 300)
+        key = settlement_key(self.ctx, self.r, "ieso", "storage", 300)
         body = {"key": key, "test": 1}
         ref = self.db.put(body)
         a, b = self.signers
@@ -339,7 +339,7 @@ class EvidenceTests(unittest.TestCase):
             self.ctx, commit_at=r.commit_at.timestamp(), reveal_at=r.reveal_at.timestamp()
         )
         cutoff = int(r.checkpoint("storage").timestamp())
-        key = settlement_key(ctx, r.id, "nyiso", "storage", cutoff)
+        key = settlement_key(ctx, r.id, "ieso", "storage", cutoff)
         m = {"key": key}
         events = [
             Event(
@@ -377,7 +377,9 @@ class EvidenceTests(unittest.TestCase):
         )
         chain = SimpleNamespace(
             client=client,
-            context=AsyncMock(return_value=ctx),
+            context=AsyncMock(
+                side_effect=lambda net, ids, *args: dataclasses.replace(ctx, rounds=tuple(ids))
+            ),
             block_at_or_after=AsyncMock(return_value=20),
         )
         with (
@@ -403,7 +405,7 @@ class EvidenceTests(unittest.TestCase):
         args = SimpleNamespace(
             round=self.r,
             public_assets=str(path),
-            market="nyiso",
+            market="ieso",
             template="storage",
             archive=self.db.path,
         )

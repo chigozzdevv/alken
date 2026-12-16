@@ -28,6 +28,7 @@ def certify_fixture_round(
     directory,
     genesis_hash=None,
     seed_hash=None,
+    individual=False,
 ):
     """Certify one synthetic group with two independent stores and fixed replay keys.
 
@@ -131,6 +132,16 @@ def certify_fixture_round(
                 scoring_version="alken/1",
             )
         )
+    if individual:
+        from alken.evaluation import prove_scenario
+
+        if len(scenarios) != 1:
+            raise ValueError("an individual certificate requires one scenario")
+        manifests = [
+            prove_scenario(ctx, events, db, manifest, first)
+            for db, manifest in zip(dbs, manifests, strict=True)
+        ]
+        key = manifests[0]["key"]
     events.append(
         Event(
             3,

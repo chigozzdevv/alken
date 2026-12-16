@@ -163,7 +163,7 @@ def reward_fixture(graph, miner, day, mechanism):
             "day": str(commit_at.date()),
             "source": "synthetic",
             "product": ("da", "rt")[mechanism],
-            "market": "nyiso",
+            "market": "ieso",
             "template": "storage",
         }
         records.append(ScenarioResult(scenario, commit_at, 0, 10, {miner: 10}))
@@ -387,7 +387,7 @@ async def certified_round(client, args, netuid, validators, miner):
             ),
         )
         checkpoint_height = await after(reveal_at)
-        key = settlement_key(ctx, r, "nyiso", "storage", reveal_at)
+        key = settlement_key(ctx, r, "ieso", "storage", reveal_at)
         manifests = []
         for db in stores:
             events, _ = await receipt_history(chain, ctx)
@@ -418,7 +418,7 @@ async def certified_round(client, args, netuid, validators, miner):
                             "id": "case",
                             "source": "synthetic",
                             "round": r,
-                            "market": "nyiso",
+                            "market": "ieso",
                             "template": "storage",
                         }
                     },

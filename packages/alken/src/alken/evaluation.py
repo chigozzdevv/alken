@@ -111,7 +111,18 @@ def market_inputs(s, outcome, sources, store):
 def scoring_inputs(s, outcome, sources, store, *, solver_seconds=90):
     """Load verified inputs and calculate the executable public scoring fallback."""
     prices, generation, history = market_inputs(s, outcome, sources, store)
-    return prices, generation, baseline(s, **history, time_limit=solver_seconds)
+    key = [
+        "baseline",
+        MODEL_VERSION,
+        BENCHMARK_VERSION,
+        digest(s),
+        {role: sources[ref]["digest"] for role, ref in outcome["inputs"].items()},
+    ]
+    cached = store.choice(key)
+    if cached is None:
+        plan = baseline(s, **history, time_limit=solver_seconds)
+        cached = store.bind(key, store.put(plan))
+    return prices, generation, store.get(cached)
 
 
 def _write_result(r):
@@ -170,12 +181,42 @@ def evaluate(ctx, events, store, expected, checkpoint_height, scenarios, *, solv
     r = get(expected["round"])
     market, template = expected["market"], expected["template"]
     key = settlement_key(ctx, r.id, market, template, int(r.checkpoint(template).timestamp()))
+    single = "result_digest" in expected
+    if single:
+        if len(expected["scenarios"]) != 1:
+            raise ValueError("one result per scenario certificate")
+        key.append(next(iter(expected["scenarios"])))
     if verified_manifest(ctx, events, store, key, checkpoint_height, expected) is None:
         raise Pending("waiting for validator quorum")
+    inputs = dict(expected)
+    if single:
+        inputs.pop("result_digest")
+    records = _compute(ctx, events, store, inputs, scenarios, solver_seconds)
+    if single and digest([_write_result(x) for x in records]) != expected["result_digest"]:
+        raise ValueError("certified result differs from local replay")
+    return records
+
+
+def prove_scenario(ctx, events, store, manifest, scenario, *, solver_seconds=90):
+    """Only proved results or certified data voids can enter a scenario proposal."""
+    sid = scenario["id"]
+    if set(manifest["scenarios"]) != {sid} or len(manifest["key"]) != 6:
+        raise ValueError("expected a single unscored scenario manifest")
+    inputs = dict(manifest, key=[*manifest["key"], sid], scoring_version="alken/2")
+    records = _compute(ctx, events, store, inputs, [scenario], solver_seconds)
+    result = dict(inputs, result_digest=digest([_write_result(x) for x in records]))
+    store.put(result)
+    return result
+
+
+def _compute(ctx, events, store, expected, scenarios, solver_seconds):
+    r = get(expected["round"])
+    market, template = expected["market"], expected["template"]
     group = {
         s["id"]: s
         for s in scenarios
-        if s["round"] == r.id
+        if (len(expected["key"]) == 6 or s["id"] == expected["key"][6])
+        and s["round"] == r.id
         and s["market"] == market
         and s["template"] == template
         and s["source"] in {"synthetic", "customer"}

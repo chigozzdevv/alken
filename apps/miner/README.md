@@ -29,3 +29,13 @@ The chain holds one commitment vector per hotkey. At the 13:00 UTC cutoff, the m
 During the 30-minute reveal window, the miner checks each stored bundle against the final precommit chain value and sends it to configured hotkeys that held validator permits at the seed. It retains authenticated acknowledgements and retries other receivers. Public scoring requires a timely quorum receipt on chain. Keep the state database private because it contains unreleased plans and salts.
 
 The `prepare`, `commit`, `reveal`, `push` and `serve` commands are also available individually. Use `uv run alken-miner --help` for their arguments.
+
+## Custom planners
+
+Pass `--planner my_package.strategy:plan` to load a trusted Python callable from the worker environment. It receives `(scenarios, archive)` for one round and returns a list of schedules. Each schedule must use a distinct scenario ID from that round. The miner checks each schedule with the simulator before saving the joint commitment. Missing schedules earn the normal omission penalty on positive-gap scenarios.
+
+The continuous miner prepares its first draft 60 minutes before the deadline. Set `--lead-minutes` from 1 to 1440 to allow a different preparation budget. Existing commitments keep their original schedules, including across restarts.
+
+The included `--planner alken.forecast:plan_from_archive` combines the newest complete price curve with the median for up to five comparable weekdays or weekend days. It considers at most ten historical days observed before commitment and aligns local clock intervals. Storage uses hourly decisions. Consumers and producers use market intervals, with the latest eligible generation profile scaled from 30 days for producers. The reference planner handles unavailable forecasts.
+
+Use `--planner alken.reference:plan_from_archive` to explicitly select the default. Planners run inside the miner process and have access to its local environment. A restart reuses the saved schedules and salts for a prepared deadline.

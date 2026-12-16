@@ -10,6 +10,12 @@ from alken.evaluation import read_series
 from alken.rounds import get
 
 
+class MissingRevision(Pending):
+    def __init__(self, name, reference):
+        super().__init__(f"recover the certified revision for {name}")
+        self.reference = reference
+
+
 def from_snapshots(ctx, events, store, archive, round_id, market, template, scenarios):
     """Call after scanning finalized blocks through the checkpoint, including quiet blocks.
 
@@ -64,7 +70,7 @@ def from_snapshots(ctx, events, store, archive, round_id, market, template, scen
                 try:
                     rows = json.loads(archive.read(meta["digest"]))
                 except KeyError as exc:
-                    raise Pending(f"recover the certified revision for {name}") from exc
+                    raise MissingRevision(name, meta["digest"]) from exc
                 read_series(s, rows, day, generation=gen)
                 if len(rows) != meta["intervals"] or store.put(rows) != meta["digest"]:
                     raise ValueError(f"rows differ from the signed snapshot for {name}")

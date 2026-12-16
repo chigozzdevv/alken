@@ -3,30 +3,19 @@
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
-from dataclasses import asdict
 from datetime import timedelta
 
 from alken.rounds import as_day, on
 
-from .evidence import Event, Pending, digest
+from .evidence import Pending, digest
+from .node import remarks
 from .settlement import certified_digest, settlement_key
 
 
 async def anchors(chain, store, ctx, first, end):
     """Cache ranges of finalized settlement anchors across every market and round."""
-    hits = []
-    start = first
-    while start <= end:
-        stop = min(end, ((start // 128) + 1) * 128 - 1)
-        scope = ["public-anchors", ctx.genesis, start, stop]
-        rows = store.choice(scope)
-        if rows is None:
-            events = await chain.events(ctx, start, stop)
-            rows = [asdict(e) for e in events if e.kind in ("proposal", "certificate")]
-            store.bind(scope, rows)
-        hits.extend(Event(**e) for e in rows)
-        start = stop + 1
-    return hits
+    events = await remarks(chain, ctx, store, first, end)
+    return [e for e in events if e.kind in ("proposal", "certificate")]
 
 
 async def reconcile_window(chain, store, journal, netuid, *, as_of, mechanism):
@@ -71,13 +60,24 @@ async def reconcile_window(chain, store, journal, netuid, *, as_of, mechanism):
     certificates = {}
     if groups:
         by_key = defaultdict(list)
+        scopes = {}
         for e in await anchors(chain, store, ctx, min(starts.values()), end):
             key = e.data.get("key")
-            if key and digest(key) in groups:
-                by_key[digest(key)].append(e)
-        for key_id, (ctx, key, height) in groups.items():
+            if not isinstance(key, list) or len(key) not in (6, 7):
+                continue
+            group = groups.get(digest(key[:6]))
+            if not group or (len(key) == 7 and not isinstance(key[6], str)):
+                continue
+            key_id = digest(key)
+            scopes[key_id] = (group[0], key, group[2])
+            by_key[key_id].append(e)
+        formats = {}
+        for key_id, (ctx, key, height) in scopes.items():
             cert = certified_digest(ctx, by_key[key_id], key, height)
             if cert is not None:
+                group_id = digest(key[:6])
+                if formats.setdefault(group_id, len(key)) != len(key):
+                    raise Pending("overlapping scenario and group certificates")
                 certificates[f"{genesis}/{netuid}/{key_id}"] = cert
     with closing(sqlite3.connect(journal.path)) as db:
         local = dict(

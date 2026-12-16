@@ -25,7 +25,7 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
                 (),
                 20,
             )
-            scope = [ctx.genesis, 1, ctx.rounds[0], "nyiso", "storage", 30]
+            scope = [ctx.genesis, 1, ctx.rounds[0], "ieso", "storage", 30]
             expected = {"key": scope, "fixture": "certification logic"}
             events = []
 

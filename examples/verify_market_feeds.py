@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.error import URLError
 
 from alken.markets import Archive, IncompleteSeries, utc_text
-from alken.rounds import MARKETS, as_day, intervals, on
+from alken.rounds import MARKETS, as_day, intervals
 
 
 def verify(archive, market, mechanism, day, series):
@@ -35,18 +35,18 @@ def main():
     failed = False
     for market in dict.fromkeys(args.markets):
         series = ("price", "solar", "wind") if market in {"ercot", "caiso"} else ("price",)
-        for round_ in on(args.day):
-            if market not in round_.markets:
+        for mechanism in ("day-ahead", "real-time"):
+            if mechanism == "day-ahead" and market in ("gb", "nem", "wem"):
                 continue
             for name in series:
                 try:
-                    item = verify(archive, market, round_.mechanism, args.day, name)
+                    item = verify(archive, market, mechanism, args.day, name)
                 except (ValueError, URLError) as exc:
                     failed = True
                     item = {
                         "day": args.day.isoformat(),
                         "market": market,
-                        "mechanism": round_.mechanism,
+                        "mechanism": mechanism,
                         "series": name,
                         "status": "unavailable",
                         "reason": str(exc),

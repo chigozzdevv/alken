@@ -65,15 +65,16 @@ MARKETS = {
 
 # Commit hour on D-1, default settlement day offset/hour, and stable market order.
 _TABLE = {
-    "day-ahead-1": (8, -1, 18, ("nyiso",)),
-    "day-ahead-2": (13, 0, 0, ("ercot", "caiso", "pjm", "miso", "spp", "iso-ne", "ieso")),
+    "day-ahead-1": (8, 0, 0, ("ieso",)),
+    "day-ahead-2": (13, 0, 0, ("caiso", "miso")),
     "real-time-1": (13, 1, 16, ("nem", "wem")),
-    "real-time-2": (
-        22,
-        2,
-        8,
-        ("gb", "ercot", "caiso", "pjm", "miso", "spp", "nyiso", "iso-ne", "ieso"),
-    ),
+    "real-time-2": (22, 2, 8, ("gb", "caiso", "miso", "ieso")),
+}
+
+ACTIVE_LOCATIONS = {
+    market: MARKETS[market].locations[0]
+    for _, _, _, markets in _TABLE.values()
+    for market in markets
 }
 
 
@@ -146,10 +147,14 @@ def for_market(day: str | date, market: str, mechanism: str) -> Round:
 
 
 def intervals(day: str | date, market: str, mechanism: str) -> tuple[datetime, ...]:
-    round_ = for_market(day, market, mechanism)
+    if market not in MARKETS or mechanism not in ("day-ahead", "real-time"):
+        raise ValueError("unknown market or price product")
+    if mechanism == "day-ahead" and market in {"gb", "nem", "wem"}:
+        raise ValueError("market has no day-ahead adapter")
+    day = as_day(day)
     config = MARKETS[market]
     tz = ZoneInfo(config.timezone)
-    start = datetime.combine(round_.day, time(), tz).astimezone(UTC)
-    end = datetime.combine(round_.day + timedelta(days=1), time(), tz).astimezone(UTC)
+    start = datetime.combine(day, time(), tz).astimezone(UTC)
+    end = datetime.combine(day + timedelta(days=1), time(), tz).astimezone(UTC)
     step = timedelta(minutes=60 if mechanism == "day-ahead" else config.rt_minutes)
     return tuple(start + i * step for i in range((end - start) // step))

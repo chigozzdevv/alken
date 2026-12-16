@@ -2,7 +2,7 @@
 
 import os
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
@@ -125,6 +125,121 @@ class OperatorDays(unittest.TestCase):
                 frame.iloc[-1:],
             ]
             self.assertEqual(len(na.rows("nyiso", "real-time", d, location="WEST")), 288)
+
+    def test_miso_previous_day_uses_only_the_requested_hubs_midnight_close(self):
+        d = date(2026, 12, 11)
+        ticks = intervals(d, "miso", "real-time")
+        step = timedelta(minutes=5)
+        frame = pd.DataFrame(
+            {
+                "Interval Start": ticks,
+                "Interval End": [t + step for t in ticks],
+                "Location": "ILLINOIS.HUB",
+                "LMP": "2.15",
+            }
+        )
+        prior_close = frame.iloc[:1].copy()
+        prior_close[["Interval Start", "Interval End"]] -= step
+        previous = pd.concat([prior_close, frame.iloc[:-1]])
+        close = frame.iloc[-1:].assign(LMP="-4.32")
+        other = close.assign(Location="INDIANA.HUB", LMP="900")
+        later = close.copy()
+        later[["Interval Start", "Interval End"]] += step
+        with (
+            patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": ""}),
+            patch.object(na, "datetime") as clock,
+            patch.object(na.gridstatus, "MISO") as cls,
+        ):
+            tz = ZoneInfo(MARKETS["miso"].timezone)
+            clock.now.return_value = datetime(2026, 12, 12, 11, tzinfo=tz)
+            read = cls.return_value.get_lmp_real_time_5_min
+            read.side_effect = [previous, pd.concat([close, other, later])]
+            got = na.rows("miso", "real-time", d)
+            self.assertEqual(
+                got, [(t, Decimal("2.15")) for t in ticks[:-1]] + [(ticks[-1], Decimal("-4.32"))]
+            )
+            self.assertEqual(read.call_args.args[0], pd.Timestamp("2026-12-12", tz=tz))
+            read.side_effect = [frame]
+            self.assertEqual(len(na.rows("miso", "real-time", d)), 288)
+            for bad in (pd.concat([other, later]), pd.concat([close, close])):
+                read.side_effect = [previous, bad]
+                with self.assertRaises(na.Unavailable):
+                    na.rows("miso", "real-time", d)
+
+    def test_miso_key_uses_one_complete_hub_edition_and_never_enters_the_locator(self):
+        day = date(2025, 1, 10)
+        tz = ZoneInfo(MARKETS["miso"].timezone)
+        for product in ("day-ahead", "real-time"):
+            ticks = intervals(day, "miso", product)
+            step = ticks[1] - ticks[0]
+            rows = [
+                {
+                    "node": "ILLINOIS.HUB",
+                    "timeInterval": {
+                        "start": t.astimezone(tz).replace(tzinfo=None).isoformat(),
+                        "end": (t + step).astimezone(tz).replace(tzinfo=None).isoformat(),
+                        "resolution": "5min" if product == "real-time" else "hourly",
+                    },
+                    "preliminaryFinal": "Final",
+                    "lmp": "-0.123456789",
+                }
+                for t in ticks
+            ]
+            page = dict(pageNumber=1, totalPages=1, lastPage=True, totalElements=len(rows))
+            response = Mock(status_code=200)
+            response.json.return_value = {"data": rows, "page": page}
+            with (
+                self.subTest(product=product),
+                patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": "test-only"}),
+                patch.object(na.requests, "get", return_value=response) as request,
+            ):
+                result = na.rows("miso", product, day)
+                self.assertEqual(result, [(t, Decimal("-0.123456789")) for t in ticks])
+                request.assert_called_once()
+                url = request.call_args.args[0]
+                options = request.call_args.kwargs
+                self.assertEqual(
+                    url, f"https://apim.misoenergy.org/pricing/v1/{product}/{day}/lmp-expost"
+                )
+                self.assertEqual(options["headers"]["Ocp-Apim-Subscription-Key"], "test-only")
+                self.assertFalse(options["allow_redirects"])
+                self.assertTrue(options.get("verify", True))
+                self.assertEqual(options["params"]["node"], "ILLINOIS.HUB")
+                self.assertNotIn("preliminaryFinal", options["params"])
+                self.assertNotIn("test-only", str(options["params"]))
+                page["lastPage"] = False
+                with self.assertRaisesRegex(na.Unavailable, "incomplete MISO"):
+                    na.rows("miso", product, day)
+                page["lastPage"] = True
+                rows[0]["node"] = "INDIANA.HUB"
+                with self.assertRaisesRegex(na.Unavailable, "location"):
+                    na.rows("miso", product, day)
+                rows[0]["node"] = "ILLINOIS.HUB"
+                if product == "real-time":
+                    rows[0]["preliminaryFinal"] = "Preliminary"
+                    with self.assertRaisesRegex(na.Unavailable, "edition"):
+                        na.rows("miso", product, day)
+                response.status_code = 403
+                with patch.object(na.gridstatus, "MISO") as public:
+                    reader = (
+                        public.return_value.get_lmp_day_ahead_hourly
+                        if product == "day-ahead"
+                        else public.return_value.get_lmp_real_time_5_min_final
+                    )
+                    reader.side_effect = na.Unavailable("missing public report")
+                    with self.assertRaisesRegex(na.Unavailable, "missing public report"):
+                        na.rows("miso", product, day)
+                    reader.assert_called_once()
+
+    def test_off_grid_prices_explain_rejection_even_with_all_expected_timestamps(self):
+        ticks = intervals(date(2026, 12, 11), "nyiso", "real-time")
+        step = timedelta(minutes=5)
+        starts = [*ticks, ticks[0] + timedelta(seconds=17)]
+        frame = pd.DataFrame(
+            {"Interval Start": starts, "Interval End": [t + step for t in starts], "LMP": 2}
+        )
+        with self.assertRaisesRegex(na.Unavailable, "288 of 288.*1 unexpected timestamp"):
+            na._checked(frame, ticks, step, "LMP")
 
     def test_missing_duplicate_wrong_duration_and_nan_are_unavailable(self):
         ticks = intervals(date(2026, 3, 8), "caiso", "day-ahead")

@@ -33,11 +33,16 @@ def main():
     inputs.add_argument(
         "--archive", type=Path, help="Local archive of timestamped operator observations"
     )
-    s = commands.add_parser(
-        "replay", help="Run two local validators on two days of synthetic battery fixtures"
-    )
+    s = commands.add_parser("replay", help="Run a local replay with two validator stores")
     s.add_argument(
-        "--state", required=True, help="Directory for durable validator evidence and score windows"
+        "--state", default=".alken/rehearsal", help="Directory for local replay evidence"
+    )
+    dates = s.add_mutually_exclusive_group()
+    dates.add_argument(
+        "--yesterday", action="store_true", help="Replay yesterday using MISO prices (fixed EST)"
+    )
+    dates.add_argument(
+        "--day", help="Replay a completed MISO day (YYYY-MM-DD). Omit both flags for fixtures."
     )
     args = parser.parse_args()
     if args.command == "scenarios":
@@ -68,6 +73,13 @@ def main():
         result = Archive(args.archive).fetch(
             args.market, args.mechanism, args.day, location=args.location, series=args.series
         )
+    elif args.yesterday or args.day is not None:
+        from alken.rehearsal import replay_miso
+
+        try:
+            result = replay_miso(args.state, args.day)
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
         from alken.rehearsal import replay
 

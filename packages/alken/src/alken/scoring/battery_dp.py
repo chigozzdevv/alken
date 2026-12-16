@@ -9,7 +9,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction as F
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from math import ceil, floor, lcm
 from time import monotonic
 
@@ -192,43 +192,83 @@ def _propagate(a, b, qlo, qhi, slo, shi):
     return qlo, qhi, slo, shi
 
 
+def _feasible(branch):
+    return all(
+        x <= y
+        for lo, hi in ((branch[0], branch[1]), (branch[2], branch[3]))
+        for x, y in zip(lo, hi, strict=True)
+    )
+
+
+def _delay_charging(domains, periods, a, b, low):
+    qlo, qhi, slo, _ = domains
+    for i in range(1, len(periods)):
+        if (
+            periods[i - 1].price > periods[i].price
+            and qhi[i - 1] < 0
+            and qhi[i] <= 0
+            and slo[i] - a >= low
+        ):
+            # A cheaper adjacent interval must fill before charging at the dearer one.
+            qhi[i] = periods[i].knots[0]
+    return _propagate(a, b, *domains)
+
+
 def _earlier_storage(domains, prices, a, b, capacity, deadline):
     """Tighten boxes around the earliest optimal schedule at repeated prices."""
     qlo, qhi, slo, shi = domains
     groups = defaultdict(list)
     for i, (lower, upper, price) in enumerate(zip(qlo, qhi, prices, strict=True)):
-        if lower < upper and (upper <= 0 or lower >= 0):
-            groups[price, upper <= 0].append(i)
+        if lower < upper:
+            groups[price, -lower > upper].append(i)
     for (_, charging), intervals in groups.items():
         step = a if charging else b
+        fixed_sign = all(qhi[i] <= 0 if charging else qlo[i] >= 0 for i in intervals)
         runs = []
         for i in intervals:
-            if not runs or max(shi[runs[-1][-1] + 1 : i + 1]) > capacity - step:
+
+            def headroom(j):
+                change = step
+                if qhi[j] > 0 and qlo[i] < 0:
+                    change = _delta(qlo[i], a, b) - _delta(qhi[j], a, b)
+                return max(shi[j + 1 : i + 1]) + change <= capacity
+
+            if not runs or not (fixed_sign or all(headroom(j) for j in runs[-1])):
                 runs.append([])
             runs[-1].append(i)
+        if fixed_sign and len(intervals) > 2:
+            runs.extend([i, j] for i, j in pairwise(intervals))
         for run in runs:
+            if len(run) < 2:
+                continue
+
+            def earlier_limit(i):
+                if not fixed_sign or max(shi[i + 1 : run[-1] + 1]) <= capacity - step:
+                    return qlo[i] if charging else max(qlo[i], 0)
+                # Reserve headroom up to the first later action that can give up a tick.
+                changes = (
+                    _delta(qhi[j] if j in later else qlo[j], a, b) for j in range(i + 1, run[-1])
+                )
+                rise = max(accumulate(changes, initial=0))
+                ticks = (capacity - shi[i] - rise) // step
+                return max(qlo[i], -max(0, ticks) if charging else max(0, -ticks))
+
             for cut in range(1, len(run)):
                 if monotonic() >= deadline:
                     raise ValueError("exact battery inventory proof timed out")
-                # Reducing an earlier q by one and increasing a later q by one
-                # leaves cash and the final state identical. Intermediate states
-                # rise by exactly 'step', which fits by construction. Hence
-                # either all earlier q are at their minimum or all later q are
-                # at their maximum in the canonical optimum.
+                later = set(run[cut:])
                 left = [v.copy() for v in domains]
                 right = [v.copy() for v in domains]
                 for i in run[:cut]:
-                    left[1][i] = left[0][i]
+                    limit = earlier_limit(i)
+                    left[1][i] = min(left[1][i], limit)
                 for i in run[cut:]:
-                    right[0][i] = right[1][i]
+                    limit = min(0, right[1][i]) if charging else right[1][i]
+                    right[0][i] = max(right[0][i], limit)
                 feasible = []
                 for branch in (left, right):
                     _propagate(a, b, *branch)
-                    if all(
-                        x <= y
-                        for lo, hi in ((branch[0], branch[1]), (branch[2], branch[3]))
-                        for x, y in zip(lo, hi, strict=True)
-                    ):
+                    if _feasible(branch):
                         feasible.append(branch)
                 if not feasible:
                     raise ValueError("no canonical storage trajectory in exact proof")
@@ -301,7 +341,7 @@ def _advance(segments, following, low, high, next_low, next_high):
     return result
 
 
-def _lattice(periods, a, b, sale, purchase, domains, deadline):
+def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, pilot=False):
     qlo, qhi, slo, shi = domains
     sizes = [y - x + 1 for x, y in zip(slo, shi, strict=True)]
     if max(sizes) > _ARRAY_LIMIT or sum(sizes) > 250_000_000:
@@ -309,20 +349,25 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline):
     # Subtract constant renewable income. Only payoff *differences* and the
     # terminal slopes need a common integer denomination, even on decimal feeds.
     segments, constants = [], []
-    units = lcm(sale.denominator, purchase.denominator)
+    units = lcm(sale.denominator if slo[-1] < 0 else 1, purchase.denominator if shi[-1] > 0 else 1)
+    exact = True
     for i, p in enumerate(periods):
         lower, upper = qlo[i], qhi[i]
-        constant = p.cash(lower)
+        pivot = lower if witness is None else witness[i]
+        constant = p.cash(pivot)
         constants.append(constant)
-        knots = sorted({lower, upper, *(q for q in p.knots if lower < q < upper)})
+        knots = sorted({lower, upper, pivot, *(q for q in p.knots if lower < q < upper)})
         row = []
         for left, right in zip(knots, knots[1:] or knots):
             base = p.cash(left) - constant
             slope = (p.cash(right) - p.cash(left)) / (right - left) if right > left else F(0)
             step = a if (right < 0 or (right == 0 and left < 0)) else b
             row.append((left, right, step, slope, base))
-            units = lcm(units, slope.denominator, base.denominator)
+            if right - left > 1:
+                units = lcm(units, slope.denominator)
         segments.append(row)
+    if units > 100_000_000:
+        units = 10_000_000
     scaled = []
     limit = 2**57
     total = max(abs(s) for s in (slo[-1], shi[-1])) * max(abs(sale), abs(purchase)) * units
@@ -332,14 +377,24 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline):
         for left, right, step, slope, base in row:
             width = right - left + 1
             cells = sizes[i] + (2 * width + 1) * step
-            slope, base = int(slope * units), int(base * units)
+            start_value, end_value = base * units, (base + slope * (right - left)) * units
+            if start_value.denominator != 1 or (slope * units).denominator != 1:
+                exact = False
+            if right == left:
+                slope, base = 0, ceil(start_value)
+            elif witness is not None and right <= witness[i]:
+                slope = (ceil(end_value) - ceil(start_value)) // (right - left)
+                base = ceil(end_value) - slope * (right - left)
+            else:
+                slope = ceil(F(ceil(end_value) - ceil(start_value), right - left))
+                base = ceil(start_value)
             if cells > _ARRAY_LIMIT * 3 or abs(slope) * (cells // step + 2) + abs(base) >= limit:
                 return None
             max_cash = max(max_cash, abs(base), abs(base + slope * (width - 1)))
             integer.append((left, right, step, slope, base))
         total += max_cash
         scaled.append(integer)
-    if total >= limit or max(map(abs, (*slo, *shi))) >= 2**60:
+    if 2 * total >= limit or max(map(abs, (*slo, *shi))) >= 2**60:
         return None
 
     def advance(i, following):
@@ -350,11 +405,29 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline):
     n = len(periods)
     inventory = np.arange(slo[n], shi[n] + 1, dtype=np.int64)
     # Avoid converting an out-of-range Python integer when terminal inventory is zero.
-    following = (
-        np.minimum(int(sale * units) * inventory, int(purchase * units) * inventory)
-        if slo[n] or shi[n]
-        else np.zeros(1, dtype=np.int64)
-    )
+    target = sum(_delta(q, a, b) for q in witness) if witness is not None else 0
+    terminal = min(sale * target, purchase * target)
+    constants.append(terminal)
+    following = np.zeros_like(inventory)
+    for lower, upper, rate in ((slo[n], min(0, shi[n]), sale), (max(0, slo[n]), shi[n], purchase)):
+        if lower > upper:
+            continue
+        if lower == upper == 0:
+            following[inventory == 0] = ceil(-terminal * units)
+            continue
+        if (rate * units).denominator != 1:
+            exact = False
+        for lo, stop, coefficient in (
+            (lower, min(upper, target), floor(rate * units)),
+            (max(lower, target), upper, ceil(rate * units)),
+        ):
+            if lo > stop:
+                continue
+            anchor = max(lo, min(stop, target))
+            mask = (inventory >= lo) & (inventory <= stop)
+            following[mask] = coefficient * (inventory[mask] - anchor) + ceil(
+                (rate * anchor - terminal) * units
+            )
     checkpoints = {n: following}
     for i in reversed(range(n)):
         following = advance(i, following)
@@ -362,7 +435,7 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline):
             checkpoints[i] = following
     optimum = int(following[0])
     if optimum == _UNREACHABLE:
-        raise ValueError("no feasible incumbent in exact battery inventory proof")
+        raise _Unreachable("no feasible incumbent in exact battery inventory proof")
     actions, shares, state = [], [], 0
     for start in range(0, n, _CHECKPOINT):
         end = min(start + _CHECKPOINT, n)
@@ -391,7 +464,73 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline):
             actions.append(action)
             shares.append(share)
             state += _delta(action, a, b)
+    if pilot:
+        cash = sum(p.cash(q) for p, q in zip(periods, actions, strict=True))
+        return actions, shares, cash + min(sale * state, purchase * state)
+    if not exact:
+        # Ceiling every segment relative to the candidate bounds every competing path from above.
+        if witness is None:
+            return _lattice(periods, a, b, sale, purchase, domains, deadline, actions)
+        if actions != witness:
+            for i, (q, w) in enumerate(zip(actions, witness, strict=True)):
+                if q != w:
+                    raise _Refine(i, (q + w) // 2)
     return actions, shares, sum(constants) + F(optimum, units)
+
+
+class _Refine(Exception):
+    """The upper bound selected another trajectory. Separate the two candidates."""
+
+
+class _Unreachable(ValueError):
+    pass
+
+
+def _partition(periods, a, b, sale, purchase, domains, deadline, storage, depth=0):
+    qlo, qhi, slo, shi = domains
+    width, i = max((y - x, j) for j, (x, y) in enumerate(zip(slo, shi, strict=True)))
+    split = None
+    if width < _ARRAY_LIMIT:
+        try:
+            return _lattice(periods, a, b, sale, purchase, domains, deadline)
+        except _Refine as conflict:
+            split = conflict.args
+    if depth >= 6 or monotonic() >= deadline:
+        return None
+
+    left, right = ([v.copy() for v in domains] for _ in range(2))
+    if split is not None:
+        j, mid = split
+        left[1][j], right[0][j] = mid, mid + 1
+    elif (
+        storage
+        and 0 < i < len(periods)
+        and periods[i - 1].price == periods[i].price
+        and qhi[i - 1] > 0
+        and 0 <= qhi[i] < periods[i].knots[-1]
+    ):
+        # A discharge can always move one tick to the next equal-price discharge.
+        left[1][i] = -1
+        right[0][i] = max(0, qlo[i])
+        right[1][i - 1] = 0
+    else:
+        mid = (slo[i] + shi[i]) // 2
+        left[3][i], right[2][i] = mid, mid + 1
+    results = []
+    for branch in (left, right):
+        _propagate(a, b, *branch)
+        if not _feasible(branch):
+            continue
+        try:
+            result = _partition(periods, a, b, sale, purchase, branch, deadline, storage, depth + 1)
+        except _Unreachable:
+            continue
+        if result is None:
+            return None
+        results.append(result)
+    if not results:
+        raise _Unreachable("no executable inventory in partition")
+    return min(results, key=lambda x: (-x[2], list(zip(x[1], x[0], strict=True))))
 
 
 def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
@@ -422,12 +561,16 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
             state += _delta(q, a, b)
             slo[i], shi[i] = max(slo[i], state - radius), min(shi[i], state + radius)
         corridor = _propagate(a, b, qlo, qhi, slo, shi)
-        pilot = _lattice(periods, a, b, sale, purchase, corridor, deadline)
+        pilot = _lattice(periods, a, b, sale, purchase, corridor, deadline, pilot=True)
         if pilot and pilot[2] > incumbent:
             domains = _restrict(periods, a, b, low, high, sale, purchase, multipliers, pilot[2])
-    if scenario["template"] == "storage" and len(set(price)) < len(price):
-        domains = _earlier_storage(domains, price, a, b, high, deadline)
-    solved = _lattice(periods, a, b, sale, purchase, domains, deadline)
+    if scenario["template"] == "storage":
+        domains = _delay_charging(domains, periods, a, b, low)
+        if len(set(price)) < len(price):
+            domains = _earlier_storage(domains, price, a, b, high, deadline)
+    solved = _partition(
+        periods, a, b, sale, purchase, domains, deadline, scenario["template"] == "storage"
+    )
     if solved is None:
         return None
     actions, shares, tick_cash = solved

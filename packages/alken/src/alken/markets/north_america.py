@@ -62,9 +62,15 @@ def _checked(frame, starts, step, column, location_column=None, location=None):
         if start in values or finish - start != step:
             raise Unavailable("duplicate interval or unexpected interval length")
         values[start] = _number(value)
-    if values.keys() != set(starts):
+    expected = set(starts)
+    if values.keys() != expected:
+        unexpected = values.keys() - expected
+        detail = f", plus {len(unexpected)} unexpected timestamp" if unexpected else ""
+        if len(unexpected) > 1:
+            detail += "s"
         raise Unavailable(
-            f"operator report covers {len(values.keys() & set(starts))} of {len(starts)} expected intervals"
+            f"operator report covers {len(values.keys() & expected)} of {len(starts)} "
+            f"expected intervals{detail}"
         )
     return [(t, values[t]) for t in starts]
 
@@ -74,7 +80,11 @@ def _caiso_fuel(day, series, starts):
     url = f"https://www.caiso.com/outlook/history/{day:%Y%m%d}/fuelsource.csv"
     response = requests.get(url, timeout=30)
     response.raise_for_status()
-    records = csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")))
+    return california_generation(response.content, series, starts)
+
+
+def california_generation(content, series, starts):
+    records = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
     tz = ZoneInfo(MARKETS["caiso"].timezone)
     output = []
     for record in records:
@@ -140,11 +150,14 @@ def _ercot_fuel(day, series, starts):
     return [(t, observations[t][1]) for t in starts]
 
 
-def _generation(day, market, series, starts, step):
+def _generation(day, market, series, starts, step, *, fuel_report=None):
     source_starts = tuple(
         starts[0] + i * FIVE_MINUTES for i in range(len(starts) * (step // FIVE_MINUTES))
     )
-    source = (_caiso_fuel if market == "caiso" else _ercot_fuel)(day, series, source_starts)
+    if fuel_report is None:
+        source = (_caiso_fuel if market == "caiso" else _ercot_fuel)(day, series, source_starts)
+    else:
+        source = california_generation(fuel_report, series, source_starts)
     n = step // FIVE_MINUTES
     if [t for t, _ in source] != list(source_starts):
         raise Unavailable("invalid measured generation intervals")
@@ -182,6 +195,53 @@ def _nyiso(day, ahead, location):
     return frame
 
 
+def _miso_pricing(day, location, ahead, key):
+    """One hub fits on one Data Exchange page. Use its current edition as a unit."""
+    product = "day-ahead" if ahead else "real-time"
+    params = {"node": location}
+    if not ahead:
+        # Filtering on Preliminary loses older operating days once MISO finalizes them.
+        params["timeResolution"] = "5min"
+    response = requests.get(
+        f"https://apim.misoenergy.org/pricing/v1/{product}/{day}/lmp-expost",
+        params=params,
+        headers={"Ocp-Apim-Subscription-Key": key},
+        allow_redirects=False,
+        timeout=30,
+    )
+    if response.status_code in {401, 403}:
+        return None
+    if response.status_code != 200:
+        raise Unavailable(f"miso price unavailable (operator HTTP {response.status_code})")
+    body = response.json(parse_float=Decimal)
+    page, records = body["page"], body["data"]
+    if (
+        page["pageNumber"] != 1
+        or page["totalPages"] != 1
+        or page["lastPage"] is not True
+        or page["totalElements"] != len(records)
+        or not records
+    ):
+        raise Unavailable("incomplete MISO pricing response")
+    if not ahead:
+        editions = {row["preliminaryFinal"] for row in records}
+        if editions not in ({"Preliminary"}, {"Final"}):
+            raise Unavailable("mixed or unknown MISO pricing edition")
+    zone = ZoneInfo(MARKETS["miso"].timezone)
+    prices = []
+    for row in records:
+        interval = row["timeInterval"]
+        if row["node"] != location or interval["resolution"] != ("hourly" if ahead else "5min"):
+            raise Unavailable("wrong MISO pricing location or resolution")
+        # Unlike the rolling public report, Data Exchange gives both endpoints in EST.
+        start = pd.Timestamp(interval["start"]).tz_localize(zone)
+        finish = pd.Timestamp(interval["end"]).tz_localize(zone)
+        if start.date() != day:
+            raise Unavailable("wrong MISO pricing day")
+        prices.append((start, finish, location, row["lmp"]))
+    return pd.DataFrame(prices, columns=["Interval Start", "Interval End", "Location", "LMP"])
+
+
 def _price(market, mechanism, day, location, starts, step):
     ahead = mechanism == "day-ahead"
     product = "DAY_AHEAD_HOURLY" if ahead else "REAL_TIME_5_MIN"
@@ -210,16 +270,24 @@ def _price(market, mechanism, day, location, starts, step):
     elif market == "miso":
         iso = gridstatus.MISO()
         today = datetime.now(ZoneInfo(MARKETS[market].timezone)).date()
-        if ahead:
-            frame = iso.get_lmp_day_ahead_hourly(start)
-        elif day >= today - timedelta(days=1):
-            frame = iso.get_lmp_real_time_5_min(start)
-        elif os.getenv("MISO_API_PRICING_SUBSCRIPTION_KEY"):
-            from gridstatus.miso_api import MISOAPI
-
-            frame = MISOAPI().get_lmp_real_time_5_min_ex_post_prelim(start, end=end)
-        else:
-            frame = iso.get_lmp_real_time_5_min_final(start)
+        key = os.getenv("MISO_API_PRICING_SUBSCRIPTION_KEY")
+        frame = _miso_pricing(day, location, ahead, key) if key and day < today else None
+        if frame is None:
+            if ahead:
+                frame = iso.get_lmp_day_ahead_hourly(start)
+            elif day >= today - timedelta(days=1):
+                frame = iso.get_lmp_real_time_5_min(start)
+                # Public reports group by interval END. Yesterday's last five minutes
+                # can appear at 00:00 EST in today's rolling report.
+                frame = frame.loc[frame["Location"] == location]
+                if day < today and not (frame["Interval End"] == end).any():
+                    rolling = iso.get_lmp_real_time_5_min(end)
+                    midnight = rolling.loc[
+                        (rolling["Location"] == location) & (rolling["Interval End"] == end)
+                    ]
+                    frame = pd.concat([frame, midnight])
+            else:
+                frame = iso.get_lmp_real_time_5_min_final(start)
     elif market == "spp":
         iso = gridstatus.SPP()
         frame = (

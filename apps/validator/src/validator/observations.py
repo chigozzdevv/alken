@@ -1,0 +1,145 @@
+"""Independent operator collection and jointly signed snapshots."""
+
+import asyncio
+import json
+import logging
+from datetime import UTC, datetime, timedelta
+
+from alken.chain.evidence import digest, encode
+from alken.chain.settlement import select_snapshot, snapshot_header
+from alken.chain.signing import public_key, quorum, sign
+from alken.markets import miso
+from alken.markets.collect import collect
+from alken.markets.history import editions
+from alken.rounds import ACTIVE_LOCATIONS, intervals, on
+
+log = logging.getLogger(__name__)
+
+
+def refresh(archive, now):
+    yesterday = now.date() - timedelta(days=1)
+    for result in collect(archive, yesterday, 1):
+        if result["status"] == "unavailable":
+            log.warning("Report pending %s", result["series"])
+    for offset in range(-2, 2):
+        day = now.date() + timedelta(days=offset)
+        for r in on(day):
+            for market in r.markets:
+                ticks = intervals(day, market, r.mechanism)
+                close = ticks[-1] + (ticks[1] - ticks[0])
+                start = r.commit_at if r.mechanism == "day-ahead" else close
+                if start <= now < r.checkpoint("storage"):
+                    try:
+                        archive.fetch(market, r.mechanism, day, location=ACTIVE_LOCATIONS[market])
+                    except (ValueError, OSError, ArithmeticError, KeyError) as error:
+                        log.warning("%s prices pending for %s: %s", market, r.id, error)
+        california = intervals(day, "caiso", "day-ahead")
+        if california[-1] + timedelta(hours=1) <= now < on(day)[1].checkpoint("producer"):
+            try:
+                archive.fetch_generation(day)
+            except (ValueError, OSError, ArithmeticError, KeyError) as error:
+                log.warning("CAISO generation pending for %s: %s", day, error)
+
+
+async def collect_days(archive):
+    while True:
+        try:
+            await asyncio.to_thread(refresh, archive, datetime.now(UTC))
+        except Exception:
+            log.exception("Market collection failed")
+        await asyncio.sleep(900)
+
+
+async def collect_miso(archive):
+    while True:
+        try:
+            await asyncio.to_thread(miso.capture, archive, datetime.now(UTC))
+        except Exception:
+            log.exception("MISO interval capture unavailable")
+        await asyncio.sleep(90)
+
+
+async def maintain(archive):
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(collect_days(archive))
+        tasks.create_task(collect_miso(archive))
+
+
+def sources(archive, rounds, now):
+    for r in rounds:
+        for market in r.markets:
+            location = ACTIVE_LOCATIONS[market]
+            prefix = f"{market}/{r.mechanism}"
+            prices = f"{prefix}/{location}/price"
+            plants = ("solar", "wind") if market == "caiso" else ()
+            if now < r.commit_at:
+                s = {"market": market, "day": r.day.isoformat()}
+                prior = editions(archive, s, r.mechanism, location, "price", r.commit_at)
+                days = {max(prior)} if prior else set()
+                for kind in plants:
+                    history = editions(archive, s, r.mechanism, market, kind, r.commit_at)
+                    overlap = history.keys() & prior.keys()
+                    needed = set(sorted(history, reverse=True)[:30])
+                    if overlap:
+                        days.add(max(overlap))
+                        needed.add(max(overlap))
+                    for day in sorted(needed):
+                        yield f"{prefix}/{market}/{kind}/{day}"
+                for day in sorted(days):
+                    yield f"{prices}/{day}"
+            else:
+                if now < r.checkpoint("storage"):
+                    yield f"{prices}/{r.day}"
+                if now < r.checkpoint("producer"):
+                    for kind in plants:
+                        yield f"{prefix}/{market}/{kind}/{r.day}"
+
+
+def observation(archive, name):
+    report = archive.latest(name)
+    if not report or not report["sources"]:
+        return None
+    market, mechanism, location, kind, day = name.split("/")
+    return dict(
+        series=name,
+        source=kind,
+        market=market,
+        mechanism=mechanism,
+        location=location,
+        day=day,
+        revision=report["digest"],
+        digest=report["digest"],
+        edition=0,
+        complete=True,
+        intervals=report["intervals"],
+    )
+
+
+async def publish(chain, ctx, events, rounds, now, exchange, wallet):
+    entries = []
+    for name in sources(exchange.archive, rounds, now):
+        source = observation(exchange.archive, name)
+        if not source or select_snapshot(ctx, events, name, now.timestamp()) == source:
+            continue
+        ref = source["digest"]
+        rows = json.loads(exchange.archive.read(ref))
+        if exchange.store.put(rows) != ref:
+            raise ValueError(f"noncanonical market report for {name}")
+        exchange.store.bind(["served-source", ref], True)
+        header = snapshot_header(ctx, source)
+        entries.append((header, sign(exchange.signer, encode(header))))
+    count = 0
+    for start in range(0, len(entries), 64):
+        batch = entries[start : start + 64]
+        signatures = await exchange.signatures(ctx, batch)
+        if exchange.address != min(ctx.permits, key=public_key):
+            continue
+        snapshots = []
+        for header, _ in batch:
+            votes = signatures[digest(header)]
+            if quorum(ctx.permits, encode(header), votes, ctx.signature_scheme):
+                snapshots.append({"source": header[-1], "signatures": votes})
+        if snapshots:
+            await chain.anchor("snapshot", {"snapshots": snapshots}, wallet)
+            count += len(snapshots)
+    return count

@@ -48,6 +48,7 @@ def select_versioned(editions, cutoff):
 def select_snapshot(ctx, events, series, cutoff):
     """A missing certified snapshot at its finalized cutoff is a shared void."""
     selected = None
+    versions = []
     for event in sorted(events, key=lambda e: (e.height, e.index)):
         if event.kind != "snapshot" or event.time > cutoff:
             continue
@@ -69,7 +70,19 @@ def select_snapshot(ctx, events, series, cutoff):
                 item.get("signatures"),
                 ctx.signature_scheme,
             ):
-                selected = source
+                if "published_at" in source:
+                    if (
+                        type(source["published_at"]) in (int, float)
+                        and source["published_at"] <= event.time
+                        and type(source.get("edition")) is int
+                    ):
+                        versions.append(source)
+                else:
+                    selected = source
+    if versions:
+        if selected is not None:
+            raise Pending("conflicting snapshot and publication policies")
+        return select_versioned(versions, cutoff)
     return selected
 
 

@@ -86,7 +86,7 @@ class ReferenceMinerTests(unittest.TestCase):
         self.key = ReplayKey()
         self.peers = [ReplayKey().ss58_address for _ in range(3)]
         self.endpoints = {p: f"https://validator-{i}.example" for i, p in enumerate(self.peers)}
-        self.r = for_market("2026-12-23", "ercot", "day-ahead")
+        self.r = for_market("2026-12-23", "caiso", "day-ahead")
         self.now = self.r.commit_at.timestamp() - 300
         self.chain = LocalChain(
             self.now, self.owner.ss58_address, self.key.ss58_address, self.peers[:2]
@@ -96,19 +96,19 @@ class ReferenceMinerTests(unittest.TestCase):
         self.unavailable = set()
         self.archive_day = "2026-12-20"
         rows = normalized(
-            "ercot",
+            "caiso",
             "day-ahead",
             self.archive_day,
-            "HB_NORTH",
+            "TH_NP15_GEN-APND",
             "price",
-            [(t, 20) for t in intervals(self.archive_day, "ercot", "day-ahead")],
+            [(t, 20) for t in intervals(self.archive_day, "caiso", "day-ahead")],
         )
         revision = self.archive.put(canonical(rows))
         with closing(sqlite3.connect(self.archive.path)) as db, db:
             db.execute(
                 "INSERT INTO observations(series,observed,digest,sources) VALUES(?,?,?,?)",
                 (
-                    "ercot/day-ahead/HB_NORTH/price/" + self.archive_day,
+                    "caiso/day-ahead/TH_NP15_GEN-APND/price/" + self.archive_day,
                     "2026-12-21T10:00:00Z",
                     revision,
                     "[]",
@@ -123,10 +123,15 @@ class ReferenceMinerTests(unittest.TestCase):
             first = next(
                 s
                 for s in derive(r, "b" * 64)
-                if s["market"] == "ercot" and s["template"] == "storage"
+                if s["market"] == "caiso" and s["template"] == "storage"
             )
             public = [
-                dict(first, source="customer", id=rid + "/ercot/customer-a", location="HB_NORTH")
+                dict(
+                    first,
+                    source="customer",
+                    id=rid + "/caiso/customer-a",
+                    location="TH_NP15_GEN-APND",
+                )
             ]
         return {
             "owner": self.owner.ss58_address,
@@ -157,6 +162,16 @@ class ReferenceMinerTests(unittest.TestCase):
     def tick(self, miner):
         return asyncio.run(miner.once(self.chain))
 
+    def test_wait_for_fresh_history_before_planning(self):
+        miner = self.restart()
+        self.now = self.chain.time = self.r.commit_at.timestamp() - 3601
+        self.assertEqual(self.tick(miner)[0]["result"], "waiting-for-planning-window")
+        self.assertEqual(self.registries, [])
+        self.assertEqual(self.chain.posts, [])
+        self.now = self.chain.time = self.r.commit_at.timestamp() - 3599
+        self.assertEqual(self.tick(miner)[0]["result"], "committed")
+        self.assertEqual(self.tick(self.restart())[0]["result"], "already-finalized")
+
     def test_simultaneous_deadline_reuses_salts_and_waits_for_finality(self):
         miner = self.restart()
         self.assertEqual(self.tick(miner)[0]["result"], "committed")
@@ -166,7 +181,7 @@ class ReferenceMinerTests(unittest.TestCase):
         self.assertEqual(list(posted), shared)
         saved = miner.store.choice(["miner", self.key.ss58_address, self.r.id])
         self.assertIn(
-            self.r.id + "/ercot/customer-a", [p["scenario"] for p in saved["bundle"]["schedules"]]
+            self.r.id + "/caiso/customer-a", [p["scenario"] for p in saved["bundle"]["schedules"]]
         )
         self.assertEqual(
             bundle_hash(saved["bundle"], bytes.fromhex(saved["salt"])).hex(), posted[self.r.id]

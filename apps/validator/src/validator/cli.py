@@ -385,10 +385,15 @@ def main():
         help="JSON with scenarios, bundles, commit_at, checkpoint_at and sources",
     )
     p.add_argument("--directory", required=True)
+    from . import runner
+
+    runner.add_run_command(commands)
     args = parser.parse_args()
     try:
         if args.command == "replay":
             result = certify_fixture_round(directory=args.directory, **read_json(args.fixture))
+        elif args.command == "run":
+            result = asyncio.run(runner.run(args))
         elif args.command == "follow":
             from .follow import follow
 

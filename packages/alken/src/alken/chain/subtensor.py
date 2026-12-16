@@ -119,8 +119,11 @@ def decode_block(info, records, ctx):
 class Subtensor:
     def __init__(self, client):
         self.client = client
+        self._cutoffs = {}
 
     async def block_at_or_after(self, moment):
+        if moment in self._cutoffs:
+            return self._cutoffs[moment]
         end = await self.client.finalized_block()
         if (await self.client.timestamp(block=end)).timestamp() < moment:
             raise Pending("the requested cutoff has not reached finality")
@@ -141,6 +144,7 @@ class Subtensor:
                 lo = mid + 1
             else:
                 hi = mid
+        self._cutoffs[moment] = lo
         return lo
 
     async def context(self, netuid, round_ids, commit_at, reveal_at, seed_at):

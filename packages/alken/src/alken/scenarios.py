@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 
 from .protocol import opt_in_message
-from .rounds import MARKETS, Round, intervals
+from .rounds import ACTIVE_LOCATIONS, MARKETS, Round, intervals
 
 _STORAGE = {
     "power_mw",
@@ -114,7 +114,7 @@ def validate_public(round_: Round, s: dict) -> None:
     ):
         raise ValueError("incomplete public scenario")
     market, template, location = s["market"], s["template"], s["location"]
-    if market not in round_.markets or location not in MARKETS[market].locations:
+    if market not in round_.markets or location != ACTIVE_LOCATIONS[market]:
         raise ValueError("asset location is outside this round")
     if template == "producer" and market not in ("caiso", "ercot"):
         raise ValueError("no certified producer series for this market")
@@ -182,13 +182,12 @@ def derive(round_: Round, seed: bytes | str, public_assets=()) -> list[dict]:
 
     scenarios = []
     for market in round_.markets:
-        cfg = MARKETS[market]
-        fx = _FX[cfg.currency]
+        fx = _FX[MARKETS[market].currency]
         middle = (
             ("producer", "producer") if market in ("ercot", "caiso") else ("storage", "consumer")
         )
         for slot, template in enumerate(("storage", "storage", *middle, "consumer", "consumer")):
-            location = cfg.locations[draw(0, len(cfg.locations) - 1)]
+            location = ACTIVE_LOCATIONS[market]
             s = _base(round_, market, template, location)
             if template == "storage":
                 power = (1, 2, 5, 10, 20, 50, 100)[draw(0, 6)]
