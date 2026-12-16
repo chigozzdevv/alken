@@ -147,6 +147,7 @@ def preview_application(archive):
         "/": ("index.html", "text/html; charset=utf-8"),
         "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
         "/replay.css": ("replay.css", "text/css; charset=utf-8"),
+        "/alken.svg": ("alken.svg", "image/svg+xml"),
         "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     }
 

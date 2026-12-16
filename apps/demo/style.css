@@ -25,7 +25,7 @@ a,img{vertical-align:middle}
 header{border-bottom:1px solid var(--line);background:#101313}
 .bar,.brand,nav,.headline,.evidence,footer,footer a{display:flex;align-items:center}
 .bar{gap:64px;height:76px}
-.brand{font:600 24px/1 Sora,sans-serif;gap:8px;letter-spacing:-1px}
+.brand img{height:28px;width:auto}
 nav{height:100%;gap:30px}
 nav a{display:grid;align-items:center;height:100%;color:var(--muted);font-size:14px;font-weight:550;border-bottom:2px solid transparent;padding-top:2px}
 nav a[aria-current]{color:var(--ink);border-color:var(--green)}
@@ -103,7 +103,7 @@ section,h2{scroll-margin-top:24px}
 }
 @media(max-width:760px){
   .bar{flex-wrap:wrap;gap:0;height:auto;padding-top:14px}
-  .brand{font-size:21px}
+  .brand img{height:24px}
   #block{font-size:12px}
   nav{order:3;flex-basis:100%;height:50px;justify-content:space-between;gap:10px}
   .headline{margin:27px 0 21px}

@@ -12,14 +12,13 @@
 [hidden] { display: none !important }
 body, p, h1, h2, dl, dd, fieldset, legend { margin: 0; padding: 0 }
 .wrap { width: min(1200px, 90%); margin-inline: auto }
-.row, .brand, .key { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+.row, .key { display: flex; align-items: center; justify-content: space-between; gap: 16px }
 .skip { position: absolute; left: max(5%, (100% - 1200px) / 2); top: -80px; padding: 12px; background: white; color: var(--green) }
 .skip:focus { top: 8px }
 :focus-visible { outline: 3px solid var(--green); outline-offset: 3px }
 h1:focus-visible { outline-offset: 6px }
 header { border-bottom: 1px solid var(--line); background: white }
 header .wrap { min-height: 74px }
-.brand { font-size: 24px; font-weight: 650; letter-spacing: -.05em; gap: 10px }
 .private { font-size: 14px; font-weight: 550; color: var(--muted) }
 main section { min-height: 100svh; padding-block: calc(75px + clamp(36px, 6vh, 72px)) 36px }
 header { position: absolute; inset: 0 0 auto }

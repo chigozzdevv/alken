@@ -19,19 +19,19 @@ export function Header() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-40 mx-auto w-full max-w-6xl px-6 pt-3">
+    <header className="sticky top-0 z-40 mx-auto w-full max-w-6xl px-2 pt-3 min-[420px]:px-6">
       <div
         className={cn(
-          'flex h-14 items-center justify-between rounded-full border ps-5 pe-2 transition-[background-color,border-color,box-shadow] duration-300',
+          'flex h-14 items-center justify-between rounded-full border px-2 transition-[background-color,border-color,box-shadow] duration-300 min-[420px]:ps-5',
           scrolled
             ? 'border-fd-border bg-fd-background/75 shadow-sm shadow-black/5 backdrop-blur-lg'
             : 'border-transparent bg-transparent',
         )}
       >
         <Link href="/" aria-label="Alken home">
-          <Logo className="h-[22px]" />
+          <Logo className="h-5 min-[360px]:h-[22px]" />
         </Link>
-        <nav className="flex items-center gap-1">
+        <nav className="flex items-center gap-1 max-[360px]:gap-0 max-[360px]:[&>a]:px-1">
           <a
             href={links.leaderboard}
             className="rounded-full px-2 py-2 text-sm font-medium transition-colors hover:bg-fd-muted"

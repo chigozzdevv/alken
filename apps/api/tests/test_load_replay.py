@@ -124,6 +124,7 @@ class LoadTrial(unittest.TestCase):
     def test_local_app_has_no_live_routes_or_cross_origin_access(self):
         app = preview_application(self.archive)
         self.assertIn(b"Run replay", self.request(app, "/")[1])
+        self.assertIn(b"<title>Alken</title>", self.request(app, "/alken.svg")[1])
         self.assertEqual(json.loads(self.request(app)[1])["day"], DAY)
         self.assertEqual(self.request(app, body=LOAD)[0], 200)
         self.assertEqual(self.request(app, "/.env")[0], 404)
