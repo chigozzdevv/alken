@@ -1,0 +1,9 @@
+[Unit]
+Description=Check final Alken testnet coverage after the last settlement grace period
+
+[Timer]
+OnCalendar=2027-01-01 08:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

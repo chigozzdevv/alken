@@ -2,12 +2,12 @@
 
 import argparse
 import asyncio
+import json
+import sqlite3
 from collections import defaultdict
 from contextlib import AsyncExitStack, closing
 from datetime import timedelta
-import json
 from pathlib import Path
-import sqlite3
 from urllib.parse import urlsplit
 
 import bittensor as bt
@@ -25,10 +25,19 @@ def campaign(first_day):
     return [r for i in range(14) for r in on(first_day + timedelta(days=i))]
 
 
+def planned_slots(r):
+    for market in r.markets:
+        middle = (
+            ("producer", "producer") if market in ("caiso", "ercot") else ("storage", "consumer")
+        )
+        for i, template in enumerate(("storage", "storage", *middle, "consumer", "consumer")):
+            yield f"{r.id}/{market}/{i:02}", market, template
+
+
 def schedule(rounds):
     rows = []
     for r in rounds:
-        scenarios = derive(r, bytes(32))
+        slots = list(planned_slots(r))
         rows.append(
             {
                 "round": r.id,
@@ -37,9 +46,9 @@ def schedule(rounds):
                 "reveal_utc": r.reveal_at.isoformat(),
                 "checkpoints_utc": {
                     template: r.checkpoint(template).isoformat()
-                    for template in sorted({s["template"] for s in scenarios})
+                    for template in sorted({template for _, _, template in slots})
                 },
-                "synthetic_scenarios": len(scenarios),
+                "synthetic_scenarios": len(slots),
             }
         )
     return rows
@@ -68,9 +77,18 @@ def compare_round(r, scenarios, genesis, netuid, journals):
         "without_miner_scores": 0,
         "groups": {},
     }
+    entries = []
     for (market, template), expected in groups.items():
         key = [genesis, netuid, r.id, market, template, int(r.checkpoint(template).timestamp())]
         identity = f"{genesis}/{netuid}/{digest(key)}"
+        single = {sid: f"{genesis}/{netuid}/{digest([*key, sid])}" for sid in expected}
+        if any(identity in journal for journal in journals):
+            if any(ref in journal for ref in single.values() for journal in journals):
+                raise ValueError("overlapping scenario and group certificates")
+            entries.append((f"{market}/{template}", identity, expected))
+        else:
+            entries.extend((sid, ref, {sid: expected[sid]}) for sid, ref in single.items())
+    for name, identity, expected in entries:
         left, right = (j.get(identity) for j in journals)
         if left is None or right is None:
             status = "missing journal entry"
@@ -105,7 +123,7 @@ def compare_round(r, scenarios, genesis, netuid, journals):
                 result["matched_scores"] += scored
                 result["without_miner_scores"] += len(indexed[0]) - scored
                 status = "journals agree"
-        result["groups"][f"{market}/{template}"] = status
+        result["groups"][name] = status
     return result
 
 
@@ -189,10 +207,26 @@ if __name__ == "__main__":
     check.add_argument("--registries", type=Path, required=True)
     check.add_argument("--journal-a", type=Path, required=True)
     check.add_argument("--journal-b", type=Path, required=True)
+    check.add_argument(
+        "--summary", type=Path, help="publish aggregate coverage without customer identifiers"
+    )
     args = parser.parse_args()
     rounds = campaign(args.first_day)
     report = schedule(rounds) if args.command == "schedule" else asyncio.run(coverage(args, rounds))
-    print(json.dumps(report, indent=2))
+    if args.command == "coverage" and args.summary:
+        summary = {k: v for k, v in report.items() if k != "rounds"}
+        summary.update(
+            first_day=str(args.first_day),
+            last_day=str(rounds[-1].day),
+            rounds_checked=len(report["rounds"]),
+        )
+        partial = args.summary.with_suffix(".partial")
+        partial.write_text(json.dumps(summary))
+        partial.chmod(0o644)
+        partial.replace(args.summary)
+        print(json.dumps(summary))
+    else:
+        print(json.dumps(report, indent=2))
     if args.command == "coverage" and (
         not report["coverage_target_met"] or report["disagreeing_groups"]
     ):

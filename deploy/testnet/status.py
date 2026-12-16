@@ -31,6 +31,25 @@ async def inspect(public_key):
         return await _inspect(public_key, TESTNET_ALIAS)
 
 
+async def subnet_status(client, netuid, height):
+    subnets = client.subnets
+    graph = await subnets.metagraph(netuid, block=height, commitments=False)
+    return {
+        "netuid": netuid,
+        "registered_at": graph.network_registered_at,
+        "state": await subnets.subnet_state(netuid, block=height),
+        "first_emission_block": await client.query(
+            bt.storage.SubtensorModule.FirstEmissionBlockNumber, [netuid], block=height
+        ),
+        "mechanisms": await subnets.mechanism_count(netuid, block=height),
+        "emission_split_raw": await subnets.mechanism_emission_split(netuid, block=height),
+        "tempo": graph.tempo,
+        "registered_hotkeys": graph.num_uids,
+        "validator_permits": len(graph.validators),
+        "owner_has_permit": any(n.hotkey == graph.owner_hotkey for n in graph.validators),
+    }
+
+
 async def _inspect(public_key, endpoint):
     async with bt.Client(endpoint, fallback_endpoints=[], archive_endpoints=[]) as client:
         if await client._substrate.block_hash(0) != TESTNET_GENESIS:
@@ -71,6 +90,7 @@ async def _inspect(public_key, endpoint):
             "validator_stake_threshold_base_units": threshold,
             "max_mechanisms": mechanisms,
             "wallet_owned_subnets": owned,
+            "owned_subnet_status": [await subnet_status(client, n, height) for n in owned],
             "alken_named_subnets": named,
             "free_test_tao": str(Decimal(account["data"]["free"]) / 10**9),
             "registration_cost_test_tao": str(

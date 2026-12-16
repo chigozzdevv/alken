@@ -1,0 +1,24 @@
+[Unit]
+Description=Alken signed customer round registry
+After=network.target
+
+[Service]
+User=alken-v1
+WorkingDirectory=/var/lib/alken-v1
+Environment=HOME=/var/lib/alken-v1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/alken/current/.venv/bin/alken-api --db registry.sqlite serve --host 127.0.0.1 --port 8780 --owner-wallet alken --owner-hotkey validator1
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/alken-v1
+ReadOnlyPaths=/var/lib/alken-v1/.bittensor
+CPUQuota=30%
+MemoryMax=420M
+
+[Install]
+WantedBy=multi-user.target

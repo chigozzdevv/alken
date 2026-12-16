@@ -1,0 +1,23 @@
+[Unit]
+Description=Publish Alken subnet 713 observations
+After=network-online.target
+Wants=network-online.target
+Wants=alken-results@v1.service alken-results@v2.service
+After=alken-results@v1.service alken-results@v2.service
+
+[Service]
+Type=oneshot
+User=alken-web
+WorkingDirectory=/opt/alken/current
+Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.dashboard --first-day ${FIRST_DAY} --keys /etc/alken/participants.json --reports /var/lib/alken-reports --output /opt/alken/public/status.json
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/opt/alken/public
+MemoryMax=380M
+CPUQuota=50%

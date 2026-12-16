@@ -1,0 +1,22 @@
+[Unit]
+Description=Read certified Alken competition results from %i
+
+[Service]
+Type=oneshot
+User=alken-%i
+WorkingDirectory=/opt/alken/current
+Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.results --first-day ${FIRST_DAY} --journal /var/lib/alken-%i/journal.sqlite --output /var/lib/alken-reports/%i/results.json
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/var/lib/alken-%i/.bittensor
+ReadWritePaths=/var/lib/alken-reports/%i
+MemoryMax=380M
+CPUQuota=40%
+TimeoutStartSec=40

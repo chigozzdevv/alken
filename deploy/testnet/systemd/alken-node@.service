@@ -1,0 +1,34 @@
+[Unit]
+Description=Alken testnet 713 participant %i
+Wants=network-online.target alken-registry.service
+After=network-online.target alken-registry.service
+
+[Service]
+Type=simple
+User=alken-%i
+WorkingDirectory=/var/lib/alken-%i
+Environment=HOME=/var/lib/alken-%i
+Environment=PYTHONPATH=/opt/alken/current
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+ExecStart=/opt/alken/current/.venv/bin/python -u -m deploy.testnet.runtime %i --first-day ${FIRST_DAY} --keys /etc/alken/participants.json --reports /var/lib/alken-reports/%i
+Restart=on-failure
+RestartSec=12
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/alken-%i /var/lib/alken-reports/%i
+ReadOnlyPaths=/var/lib/alken-%i/.bittensor
+CPUQuota=110%
+Nice=5
+MemoryHigh=1100M
+MemoryMax=1500M
+TasksMax=90
+LogRateLimitIntervalSec=60
+LogRateLimitBurst=100
+
+[Install]
+WantedBy=multi-user.target

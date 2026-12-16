@@ -1,0 +1,10 @@
+alken.144-91-113-54.sslip.io {
+	encode zstd gzip
+	header {
+		Cache-Control "no-cache"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+	}
+	reverse_proxy alken-demo:8080
+}

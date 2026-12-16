@@ -1,0 +1,398 @@
+"""Publish public chain observations and paired scenario counts without a signing key."""
+
+import argparse
+import asyncio
+import json
+import logging
+import time
+from datetime import datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import bittensor as bt
+from alken.chain.evidence import digest, hash32
+from alken.chain.subtensor import Subtensor
+from alken.rounds import ACTIVE_LOCATIONS, as_day
+from alken.scenarios import derive
+from alken.scoring import ScenarioResult, rank
+
+from deploy.testnet.runtime import NETUID, NODES, ROLES, publish, verify_network
+from deploy.testnet.status import TESTNET, TESTNET_ALIAS
+from deploy.testnet.trial import campaign, planned_slots
+
+
+async def round_activity(chain, rounds, now, height, miners):
+    deadlines = sorted({r.commit_at for r in rounds})
+    close = next((t for t in deadlines if t > now), None)
+    group = [r for r in rounds if r.commit_at == close and r.seed_at <= now]
+    revealing = [r for r in rounds if r.commit_at <= now < r.reveal_at]
+    result = {
+        "nextSeed": min((r.seed_at.isoformat() for r in rounds if r.seed_at > now), default=None),
+        "revealing": [r.id for r in revealing],
+        "revealEnds": revealing[0].reveal_at.isoformat() if revealing else None,
+        "open": None,
+    }
+    if not group:
+        return result
+    # A hotkey retains its last vector until replaced, including across deadlines.
+    start = max([group[0].seed_at, *(t for t in deadlines if t < close)])
+    ids = tuple(sorted(r.id for r in group))
+    scope = SimpleNamespace(netuid=NETUID, miners=tuple(miners), rounds=ids)
+    blocks = None
+    try:
+        events = await asyncio.wait_for(chain.commitments(scope, height), timeout=12)
+        blocks = {}
+        for event in events:
+            hashes = event.data["hashes"]
+            if (
+                event.signer in miners
+                and start.timestamp() <= event.time < close.timestamp()
+                and len(hashes) == len(ids)
+                and all(hash32(value) for value in hashes)
+            ):
+                blocks[str(miners[event.signer])] = event.height
+    except Exception:
+        logging.getLogger(__name__).exception("Commitment observations unavailable")
+        blocks = None
+    result["open"] = {
+        "rounds": list(ids),
+        "markets": [m for r in group for m in r.markets],
+        "deadline": close.isoformat(),
+        "blocks": blocks,
+    }
+    return result
+
+
+def credit_evidence(previous, current):
+    if not previous or previous["firstDay"] != current["firstDay"]:
+        return {}
+    if previous["height"] >= current["height"]:
+        return previous.get("credits", {})
+    credits = previous.get("credits", {}).copy()
+    before = {p["hotkey"]: p for p in previous["participants"]}
+    scores = current["scores"]
+    if not scores or not scores["matched"] or not current["firstEmission"]:
+        return credits
+    voters = [p for p in current["participants"] if p["role"] == "validator" and p["permit"]]
+    if len(voters) != 2:
+        return credits
+    for miner in current["participants"]:
+        old = before.get(miner["hotkey"])
+        if not old or old["uid"] != miner["uid"] or miner["uid"] is None:
+            continue
+        if miner["role"] == "validator" or miner["permit"] or miner["hotkey"] in credits:
+            continue
+        if miner["incentive"] <= 0 or miner["emissionRao"] <= 0:
+            continue
+        if miner["alphaRao"] <= old["alphaRao"]:
+            continue
+        rows = {}
+        for mechanism, matrix in current["weights"].items():
+            votes = [matrix.get(str(p["uid"]), {}).get(str(miner["uid"]), 0) for p in voters]
+            if all(x > 0 for x in votes):
+                rows[mechanism] = votes
+        if rows:
+            credits[miner["hotkey"]] = {
+                "previousBlock": previous["height"],
+                "block": current["height"],
+                "beforeRao": old["alphaRao"],
+                "afterRao": miner["alphaRao"],
+                "emissionRao": miner["emissionRao"],
+                "incentive": miner["incentive"],
+                "weights": rows,
+            }
+    return credits
+
+
+def observed_scores(rounds, left, right, now, certified):
+    if left is None or right is None:
+        return None
+    markets = {market: 0 for market in ACTIVE_LOCATIONS}
+    mismatches = 0
+    expected = 0
+    due = 0
+    next_check = None
+    for r in rounds:
+        for sid, market, template in planned_slots(r):
+            expected += 1
+            cutoff = r.checkpoint(template)
+            if cutoff > now:
+                if next_check is None or cutoff < next_check:
+                    next_check = cutoff
+                continue
+            due += 1
+            a, b = left.get(sid), right.get(sid)
+            if hash32(a) and hash32(b):
+                if a != b:
+                    mismatches += 1
+                elif sid in certified:
+                    markets[market] += 1
+    return {
+        "markets": markets,
+        "matched": sum(markets.values()),
+        "expected": expected,
+        "due": due,
+        "nextCheckpoint": next_check.isoformat() if next_check else None,
+        "disagreements": mismatches,
+    }
+
+
+def worker_report(base, node):
+    try:
+        path = base / node / "status.json"
+        if path.is_symlink() or path.stat().st_size > 250_000:
+            return {}
+        info = json.loads(path.read_text())
+        if info["node"] == node and info["phase"] in (
+            "scheduled",
+            "running",
+            "retrying",
+            "finished",
+        ):
+            return info
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def result_report(path):
+    try:
+        if not path.is_symlink() and path.stat().st_size <= 24_000_000:
+            data = json.loads(path.read_text())
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+async def round_seeds(chain, rounds, now, height, previous):
+    seeds = {}
+    for r in rounds:
+        if r.seed_at > now:
+            break
+        key = r.seed_at.isoformat()
+        if key in seeds:
+            continue
+        cached = previous.get(key)
+        if cached and cached["height"] <= height and hash32(cached["hash"]):
+            seeds[key] = cached
+            continue
+        block = await chain.block_at_or_after(r.seed_at.timestamp())
+        if block > height:
+            continue
+        seed = (await chain.client._substrate.block_hash(block)).removeprefix("0x")
+        if not hash32(seed):
+            raise ValueError("Invalid finalized round seed")
+        seeds[key] = {"height": block, "hash": seed}
+    return seeds
+
+
+def evaluations(rounds, seeds, now, workers, reports, miners, records=None):
+    left, right = (result_report(reports / k / "results.json") for k in ("v1", "v2"))
+    cases = []
+    for r in rounds:
+        seed = seeds.get(r.seed_at.isoformat())
+        if not seed:
+            continue
+        for scenario in derive(r, seed["hash"]):
+            sid = scenario["id"]
+            deadline = r.checkpoint(scenario["template"])
+            case = {
+                "id": sid,
+                "seedBlock": seed["height"],
+                "template": scenario["template"],
+                "asset": scenario["asset"],
+                "currency": scenario["currency"],
+                "checkpoint": deadline.isoformat(),
+                "result": None,
+            }
+            cases.append(case)
+            a, b = left.get(sid), right.get(sid)
+            if now < deadline or not a or a != b or a.get("scenario") != digest(scenario):
+                continue
+            if not hash32(a.get("certificate")) or not hash32(a.get("digest")):
+                continue
+            if any((workers[k].get("scores") or {}).get(sid) != a["digest"] for k in ("v1", "v2")):
+                continue
+            if records is not None and "plans" in a:
+                records.append(
+                    ScenarioResult(
+                        scenario,
+                        r.commit_at,
+                        Decimal(a["baseline"]),
+                        Decimal(a["hindsight"]),
+                        {k: Decimal(v) for k, v in a["profits"].items()},
+                        a["plans"],
+                    )
+                )
+            case["result"] = {
+                "certificate": a["certificate"],
+                "baseline": a["baseline"],
+                "hindsight": a["hindsight"],
+                "profits": {str(miners[k]): v for k, v in a["profits"].items() if k in miners},
+            }
+    return cases
+
+
+async def registration_times(client, graph, miners, previous):
+    cached = (previous or {}).get("registrations", {})
+    entries = {}
+    for key in miners:
+        height = graph.by_hotkey(key).block_at_registration
+        if cached.get(key, {}).get("height") == height:
+            entries[key] = cached[key]
+        else:
+            when = await client.timestamp(block=height)
+            entries[key] = {"height": height, "at": when.isoformat()}
+    return entries
+
+
+def standings(records, miners, registrations, day):
+    since = day - timedelta(days=13)
+    registered = {k: datetime.fromisoformat(v["at"]) for k, v in registrations.items()}
+    boards = {}
+    for mechanism, product in (("day-ahead", "da"), ("real-time", "rt")):
+        window = [
+            r
+            for r in records
+            if r.scenario["product"] == product and since <= as_day(r.scenario["day"]) <= day
+        ]
+        ranking = rank(window, registered, as_of=day, mechanism=mechanism, owner="owner")
+        gaps = [r for r in window if r.hindsight > r.baseline]
+        rows = []
+        for key, uid in miners.items():
+            valid = [r for r in window if key in r.profits and r.commit_time > registered[key]]
+            score = ranking["scores"][key]
+            rows.append(
+                {
+                    "uid": uid,
+                    "valid": len(valid),
+                    "wins": sum(r.profits[key] > r.baseline for r in valid),
+                    "days": len({r.scenario["day"] for r in valid if r.hindsight > r.baseline}),
+                    "eligible": key in ranking["eligible"],
+                    "score": float(score) if score is not None else None,
+                    "weight": float(ranking["weights"][key]),
+                }
+            )
+        rows.sort(
+            key=lambda x: (not x["eligible"], x["score"] is None, -(x["score"] or 0), x["uid"])
+        )
+        groups = {}
+        for r in window:
+            group = r.scenario["market"] + "/" + r.scenario["template"]
+            groups[group] = groups.get(group, 0) + int(r.hindsight > r.baseline)
+        boards[mechanism] = {
+            "rows": rows,
+            "groups": groups,
+            "total": len(window),
+            "opportunities": len(gaps),
+        }
+    return boards
+
+
+async def snapshot(client, keys, first, reports, previous=None):
+    height, graph = await verify_network(client, keys)
+    subnets = client.subnets
+    block_time, count, split, activation, da, rt = await asyncio.gather(
+        client.timestamp(block=height),
+        subnets.mechanism_count(NETUID, block=height),
+        subnets.mechanism_emission_split(NETUID, block=height),
+        client.query(bt.storage.SubtensorModule.FirstEmissionBlockNumber, [NETUID], block=height),
+        client.weights.weights(NETUID, 0, block=height),
+        client.weights.weights(NETUID, 1, block=height),
+    )
+    rounds = campaign(first)
+    workers = {node: worker_report(reports, node) for node in NODES}
+    participants = []
+    for node in NODES:
+        n = graph.by_hotkey(keys[node])
+        stats = workers[node]
+        participants.append(
+            {
+                "node": node,
+                "role": "validator" if node.startswith("v") else ROLES[int(node[1]) - 1],
+                "uid": n.uid if n else None,
+                "hotkey": keys[node],
+                "permit": bool(n and n.validator_permit),
+                "phase": stats.get("phase", "unknown"),
+                "heartbeat": int(stats.get("updated", 0)),
+                "incentive": n.incentive if n else None,
+                "emissionRao": n.emission.rao if n else None,
+                "alphaRao": n.alpha_stake.rao if n else None,
+            }
+        )
+    miners = {
+        p["hotkey"]: p["uid"]
+        for p in participants
+        if p["role"] != "validator" and p["uid"] is not None
+    }
+    chain = Subtensor(client)
+    activity = await round_activity(chain, rounds, block_time, height, miners)
+    cached = (previous or {}).get("roundSeeds", {})
+    seeds = await round_seeds(chain, rounds, block_time, height, cached)
+    records = []
+    cases = evaluations(rounds, seeds, block_time, workers, reports, miners, records)
+    registrations, boards = {}, None
+    if len(records) == sum(bool(c["result"]) for c in cases) and len(miners) == len(ROLES):
+        try:
+            registrations = await registration_times(client, graph, miners, previous)
+            boards = standings(records, miners, registrations, block_time.date())
+        except Exception:
+            logging.getLogger(__name__).exception("Benchmark standings unavailable")
+    return {
+        "netuid": NETUID,
+        "height": height,
+        "blockTime": int(block_time.timestamp()),
+        "updated": int(time.time()),
+        "firstEmission": activation,
+        "mechanisms": count,
+        "split": [1 / count] * count if not split else [x / sum(split) for x in split],
+        "weights": {
+            name: {str(uid): {str(k): v for k, v in row.items()} for uid, row in matrix.items()}
+            for name, matrix in (("dayAhead", da), ("realTime", rt))
+        },
+        "participants": participants,
+        "registrations": registrations,
+        "leaderboard": boards,
+        "activity": activity,
+        "roundSeeds": seeds,
+        "evaluations": cases,
+        "firstSeed": rounds[0].seed_at.isoformat(),
+        "firstDay": str(first),
+        "lastDay": str(rounds[-1].day),
+        "rounds": len(rounds),
+        "scores": observed_scores(
+            rounds,
+            workers["v1"].get("scores"),
+            workers["v2"].get("scores"),
+            block_time,
+            {case["id"] for case in cases if case["result"] is not None},
+        ),
+    }
+
+
+async def update(args):
+    previous = json.loads(args.output.read_text()) if args.output.exists() else None
+    async with bt.Client(TESTNET, fallback_endpoints=[TESTNET_ALIAS], archive_endpoints=[]) as c:
+        data = await snapshot(
+            c, json.loads(args.keys.read_text()), args.first_day, args.reports, previous
+        )
+    if previous and previous["height"] > data["height"]:
+        raise ValueError("RPC returned an older finalized height")
+    data["credits"] = credit_evidence(previous, data)
+    publish(args.output, data)
+    print(json.dumps({k: data[k] for k in ("height", "firstEmission", "scores")}))
+    for p in data["participants"]:
+        if p["role"] != "validator":
+            print(p["node"], p["uid"], p["incentive"], p["emissionRao"], p["alphaRao"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keys", type=Path, required=True)
+    parser.add_argument("--first-day", type=as_day, required=True)
+    parser.add_argument("--reports", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    asyncio.run(asyncio.wait_for(update(parser.parse_args()), 65))

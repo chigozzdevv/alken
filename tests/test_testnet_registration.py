@@ -1,12 +1,37 @@
 import io
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from deploy.testnet import register, status
 
 
 class TestTestnetRegistration(unittest.IsolatedAsyncioTestCase):
+    async def test_permit_does_not_imply_emissions_started(self):
+        graph = SimpleNamespace(
+            network_registered_at=100,
+            tempo=360,
+            num_uids=1,
+            owner_hotkey="owner",
+            validators=[SimpleNamespace(hotkey="owner")],
+        )
+        subnets = SimpleNamespace(
+            metagraph=AsyncMock(return_value=graph),
+            subnet_state=AsyncMock(return_value="registered"),
+            mechanism_count=AsyncMock(return_value=1),
+            mechanism_emission_split=AsyncMock(return_value=[]),
+        )
+        client = SimpleNamespace(subnets=subnets, query=AsyncMock(return_value=None))
+        report = await status.subnet_status(client, 713, 111)
+        self.assertTrue(report["owner_has_permit"])
+        self.assertEqual(report["validator_permits"], 1)
+        self.assertEqual(report["state"], "registered")
+        self.assertIsNone(report["first_emission_block"])
+        self.assertEqual(report["mechanisms"], 1)
+        for read in (*vars(subnets).values(), client.query):
+            self.assertEqual(read.await_args.kwargs["block"], 111)
+
     async def test_fallback_only_for_connection_errors(self):
         with patch.object(status, "_inspect", AsyncMock(side_effect=[OSError(), {}])) as inspect:
             self.assertEqual(await status.inspect("owner"), {})
