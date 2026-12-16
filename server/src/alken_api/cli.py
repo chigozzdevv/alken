@@ -15,7 +15,7 @@ from alken.markets import Archive
 
 from . import operator
 from .archive import prepare_pending, retry_comparisons, settle_pending
-from .http import application, preview_application
+from .http import application
 from .recurrence import schedule_pending
 from .replay import LoadReplay
 from .service import APIError, CustomerService
@@ -40,9 +40,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="alken-customer.sqlite", help="customer database path")
     sub = parser.add_subparsers(dest="command", required=True)
-    preview = sub.add_parser("preview", help="open the private load replay on this computer")
-    preview.add_argument("--port", default=8796, type=int)
-    preview.add_argument("--archive", default=".alken/rehearsal/miso/reports.sqlite")
     serve = sub.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", default=8080, type=int)
@@ -78,15 +75,6 @@ def main(argv=None):
         p.add_argument("--inputs", required=True, type=Path)
     operator.add_commands(sub)
     args = parser.parse_args(argv)
-    if args.command == "preview":
-        app = preview_application(Archive(args.archive))
-        with make_server("127.0.0.1", args.port, app, server_class=ConcurrentServer) as server:
-            print(f"Load replay at http://127.0.0.1:{server.server_port}/", flush=True)
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
-        return
     signer = None
     if getattr(args, "owner_wallet", None):
         from alken.chain.signing import sign

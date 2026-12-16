@@ -37,7 +37,7 @@ The [dashboard exporter](dashboard.py) reads finalized chain state roughly every
 
 The public site reads only the finalized network snapshot and results from the current testnet journals. Each read-only [result exporter](results.py) runs without network or wallet access. The dashboard derives competition assets from finalized round seeds. A result becomes visible after the checkpoint once both journal extracts and the two workers’ digests agree on the same scenario, plans, profits and certificate. Pending cases have no profit value.
 
-Customers can run `make preview` locally to test a flexible load using yesterday’s MISO prices. The private test calculates a schedule from day-ahead prices and compares it with usual consumption at real-time prices. It requires complete reports for the chosen hub. The customer test never publishes commitments, changes weights or supplies competition results.
+Customers can use the [authenticated replay API](../../server/README.md#test-yesterdays-load) to test a flexible load using yesterday’s MISO prices. The private test calculates a schedule from day-ahead prices and compares it with usual consumption at real-time prices. It requires complete reports for the chosen hub. The customer test never publishes commitments, changes weights or supplies competition results.
 
 ## Preflight
 

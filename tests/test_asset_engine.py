@@ -64,6 +64,27 @@ def scenario(template="storage", count=3, **changes):
 
 
 class DispatchTests(unittest.TestCase):
+    def test_texas_storage_example(self):
+        prices = [28, 24, 21, 18, 19, 21, 23, 24, 23, 22, 19, 14]
+        prices += [8, 5, 9, 20, 40, 90, 140, 160, 85, 55, 40, 32]
+        case = scenario(count=len(prices))
+        case["asset"].update(start_energy_mwh=0, end_energy_mwh=0, wear_cost_per_mwh=5)
+        plan = best(case, prices)
+        actions = {hour: mw for hour, mw in enumerate(plan["net_mw"]) if D(mw)}
+        self.assertEqual(
+            actions,
+            {
+                3: "-0.018",
+                7: "0.015",
+                12: "-20.000",
+                13: "-20.000",
+                14: "-3.132",
+                18: "17.094",
+                19: "20.000",
+            },
+        )
+        self.assertEqual(settle(case, plan, prices)["profit"], D("5119.463"))
+
     def test_repeated_price_exchange_preserves_canonical_schedule_and_capacity(self):
         # Enumerate all feasible allocations of identical-price charge ticks.
         # The cut may transfer a tick earlier only when the intervening battery

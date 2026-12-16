@@ -31,19 +31,26 @@ uv sync --locked
 uv run alken replay --state .alken/rehearsal
 ```
 
-The replay uses synthetic prices, two independently signing validators, and three miners. One miner follows the forecast, one submits an idle plan, and one misses the deadline. The validators retain their receipts, certified inputs and results in separate SQLite databases. After two operating days and ten battery cases, the resulting weights are 80%, 20% and 0%. Running the command again verifies the same records after restart. The executable 24-hour Texas example can also be checked independently with `uv run examples/verify_storage_benchmark.py`.
+The replay uses synthetic prices, two independently signing validators, and three miners. One miner follows the forecast, one submits an idle plan, and one misses the deadline. The validators retain their receipts, certified inputs and results in separate SQLite databases. After two operating days and ten battery cases, the resulting weights are 80%, 20% and 0%. Running the command again verifies the same records after restart. The [dispatch tests](tests/test_asset_engine.py) also check the 24-hour Texas battery schedule and its exact profit.
 
 ### Test a customer load against yesterday’s MISO prices
 
-After `uv sync --locked`, put your [MISO Pricing API](https://data-exchange.misoenergy.org/product#product=pricing-api) key in the Git-ignored root `.env` as `MISO_API_PRICING_SUBSCRIPTION_KEY`. Use a connection that can reach MISO Data Exchange.
+The [customer API](server/README.md#test-yesterdays-load) compares your usual load with a schedule planned using day-ahead prices. Both schedules use the same daily energy and are priced at yesterday’s five-minute wholesale prices. The server reads archived reports and keeps your readings out of the customer database.
 
-Start the local customer preview with `make preview` and open [Test your load](http://127.0.0.1:8796/). Choose your MISO hub, enter a steady load or paste meter readings in kW, set your operating limits and select **Run replay**. The chart and CSV compare the same daily energy under your usual schedule and a plan made with day-ahead prices. Both use yesterday’s five-minute wholesale prices for the cost calculation.
+To populate the server’s archive, set `DAY` to yesterday’s MISO operating date (UTC−05:00) and select the customer’s hub. To use [MISO Data Exchange](https://data-exchange.misoenergy.org/product#product=pricing-api), put `MISO_API_PRICING_SUBSCRIPTION_KEY` in the Git-ignored root `.env`. Omit `--env-file .env` to use public reports.
 
-The preview runs on demand. It stores market reports locally and leaves your readings out of the customer database. See the [customer guide](server/README.md#test-yesterdays-load) for assumptions and authenticated API access.
+```sh
+for product in day-ahead real-time; do
+  uv run --env-file .env alken fetch --market miso --location ILLINOIS.HUB \
+    --mechanism "$product" --day "$DAY" --archive markets.sqlite
+done
+```
+
+Start the [customer service](server/README.md) with the same archive. Use an authenticated `GET /v1/replay` to check the date and hubs, then submit the load and limits to `POST /v1/replay`.
 
 ### Check one battery with two local validators
 
-For an engineering check using the same MISO key, run either command.
+For an engineering check with a MISO API key in the root `.env`, run either command.
 
 ```sh
 make replay-yesterday
@@ -78,7 +85,7 @@ The adapters cover ERCOT, CAISO, PJM, MISO, SPP, NYISO, ISO-NE, IESO, NEM, WEM a
 | `uv run alken-validator --help` | Recover receipts, sign snapshots, certify inputs, settle public scenarios and compute mechanism weights. |
 | `uv run alken-api --help` | Run the private customer service, manage customer and planner access, and publish verified rankings. |
 
-Run `uv run examples/time_realtime_benchmarks.py --seconds 90` to reproduce the synthetic 288-interval California test. In one local run, storage hindsight and baseline took 0.6 and 0.7 seconds, the solar hybrid took 1.0 and 1.4 seconds, and the factory took 0.9 and 2.8 seconds. Every result passed exact optimality and settlement replay checks. Settlement keeps a scenario pending if its proof exceeds the budget and preserves completed scenario replays on retry.
+Run `make test` to check dispatch, settlement, validator recovery and the customer API. If a scenario exceeds the proof budget, settlement keeps that scenario pending and preserves completed results on retry.
 
 Use `alken-validator run --help` for continuous operation with individual scenario certificates. The legacy `alken-validator follow` command handles a single settlement group. Point each validator at its own state and market archive, the frozen public asset list, and a shared or synchronized vote directory. After the checkpoint each node rebuilds the expected manifest, exchanges verifiable votes, anchors the proposal or certificate when due, and records the proven result. This command uses the configured validator wallet for on-chain anchors. Receipt and price snapshots must be collected by their earlier deadlines.
 

@@ -91,7 +91,7 @@ For this worked example the battery must start and finish empty. Round-trip effi
 | Wear | 37.109 MWh sold at $5/MWh | −$185.545 |
 | **Simulated profit** | | **$5,119.463 ($5,119.46 to the cent)** |
 
-The solver's feasible objective and upper bound agree. Replaying all 24 actions checks the power limit, energy limit and empty endpoint. With continuously variable power the upper bound is $5,119.556004. Run `uv run examples/verify_storage_benchmark.py` from the repository root to reproduce this worked example. [Worked-example check](examples/verify_storage_benchmark.py)
+The solver's feasible objective and upper bound agree. Replaying all 24 actions checks the power limit, energy limit and empty endpoint. With continuously variable power the upper bound is $5,119.556004. The [storage regression test](tests/test_asset_engine.py) checks the full schedule and its profit with the SDK solver.
 
 **The catch is timing.** The plan has to be decided before the 10am auction closes, but the prices only come out in the afternoon. So whoever writes the plan is betting on a price forecast. A good forecast makes money and a bad one loses it. That skill, forecasting and planning, is exactly what Alken makes miners compete on.
 
@@ -481,7 +481,7 @@ Floor the charge or discharge bound to the 0.001 MW grid before advancing stored
 
 **The baseline.** Solve this asset on the latest historical operating day for which all required prices and generation inputs were complete and available before commit. The certified manifest identifies those historical inputs. Day-ahead storage often uses D − 1 and real-time storage D − 2. Producers may need an earlier day. For equal optima take the lexicographically smallest numeric action vector in interval order, with producer share before battery power. Replay the plan against the current scenario in local clock time. Match repeated clock intervals in order, repeating a single source occurrence if needed. If the source skipped a target clock interval, use the next available one.
 
-**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. The historical 11–22 ms timings covered a 24-interval continuous linear model. The repository includes a reproducible five-minute benchmark in `examples/time_realtime_benchmarks.py`. In a local run with a 90-second budget, all six 288-interval California fixture solves proved and replayed successfully. Storage took 0.6 seconds in hindsight and 0.7 seconds for the historical baseline. The solar hybrid took 1.0 and 1.4 seconds, and the factory took 0.9 and 2.8 seconds. Long battery days can use a continuous relaxation to guide an exact integer inventory search. The worked 24-hour Texas battery passed a separate exhaustive integer-inventory check.
+**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. Long battery days can use a continuous relaxation to guide an exact integer inventory search. The worked 24-hour Texas battery passed a separate exhaustive integer-inventory check.
 
 **The scoring rule.** Rank each miner separately for a mechanism q, market m and asset template a. Use public scenarios with operating days in the 14-day window and a commit deadline after the miner's registration. A certified scenario has an opportunity g = h − b. Omit a zero gap for everyone. If g is negative, flag the benchmark and withhold the scenario until resolved. A positive gap always stays in the denominator, even when a miner did nothing.
 
@@ -695,7 +695,7 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories. The current layout keeps the public website and customer preview in their original client locations.
+The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories.
 
 ```text
 alken/
@@ -704,8 +704,7 @@ alken/
 │   └── docs/                 Website and documentation
 ├── server/
 │   ├── src/alken_api/
-│   │   ├── workflows/        Assets, proposals, delivery, settlement and rankings
-│   │   └── preview/          Local load replay
+│   │   └── workflows/        Assets, proposals, delivery, settlement and rankings
 │   └── tests/
 ├── subnet/
 │   ├── miner/src/miner/
@@ -718,7 +717,6 @@ alken/
 ├── deploy/
 │   ├── localnet/
 │   └── testnet/
-├── examples/
 └── tests/
 ```
 
@@ -812,10 +810,10 @@ print(report.miner, report.baseline, report.best, report.score)
 | Area | Decision | Why |
 |---|---|---|
 | Language | Python 3.13 | Bittensor's SDK is Python. Our docs and environment use 3.13 |
-| Workspace | A uv workspace (root `pyproject.toml` and `uv.lock`); each package in `src/<name>` with its own `pyproject.toml` | One lockfile and fast installs; the same setup as kinu |
-| Layout | `apps/` for programs, `packages/` for libraries | Three Python programs plus the docs site share one repo |
+| Workspace | A uv workspace with one lockfile and a project file for each Python package | Reproducible installs across the services |
+| Layout | `server/` for the API, `subnet/` for miners and validators, `sdk/` for shared code, and `apps/` for the dashboard and docs | Each service has its own entry point |
 | Shared code | One SDK package, `alken`, used by the miner, validator and API | Everyone runs identical scenario, simulator and scoring code, with one version number to match |
-| Data models | pydantic v2, frozen, unknown fields rejected (kinu's pattern) | A strict wire format; bad input fails at the edge |
+| Data models | Frozen dataclasses and explicit request validation | Reject invalid inputs before running the solver |
 | Wire numbers | Strings with exactly three decimals, held as `Decimal` in schedules | Canonical bytes round-trip exactly, so hashes always match |
 | Hashing | SHA-256 with a versioned prefix such as `alken/round/v1` | The same in every language; a format change gets a new prefix |
 | Bittensor | `bittensor==11.3.8`, pinned, used only in `alken.chain` | SDK changes touch one folder |
@@ -823,12 +821,12 @@ print(report.miner, report.baseline, report.best, report.score)
 | Request signing | Every request and response signed with the sender's hotkey (`btauth/1`) | Proves who sent a reveal or a relay |
 | Storage | SQLite for each validator and for the API | No database server to run; easy to back up and inspect |
 | Solver | HiGHS through `highspy`, one thread, fixed options | An optimality check and deterministic tie-breaking make the reference results reproducible |
-| Settings | Command-line flags and environment variables, read with pydantic-settings; `.env.example` lists them | One pattern for every program; secrets never in the repo |
-| Price cache | `~/.alken/`, outside the repo | The repo never holds market data, which the licences forbid republishing |
+| Settings | Command-line options and environment variables | Keep credentials out of version control |
+| Price cache | Local SQLite archives, typically under the Git-ignored `.alken/` directory | Keep operator reports out of the repository |
 | Time | UTC everywhere inside the code | Clock changes happen on different dates in different countries |
 | Clock | A real clock, or a replay clock that runs a past day's rounds at speed | A full round can be tested and demonstrated in minutes |
-| Lint and types | ruff (line length 100, kinu's rule set) and strict mypy | The same standard as kinu |
-| Tests | pytest, one `test.py` per folder, shared fixtures in `testkit`, end-to-end tests on a local chain | The same pattern as kinu |
+| Lint and formatting | Ruff with a 100-character line length | Run `make lint` and `make format` from the root |
+| Tests | Python unittest suites in `tests/` and `server/tests/` | Run both with `make test` |
 | Commands | A Makefile at the root | The same commands locally and in CI |
 | Docs website | Next.js and Fumadocs, exported as static files, on Firebase Hosting, with pnpm | Already built and live |
 | Licence | MIT | Miners and validators run our code; the usual choice for subnets |

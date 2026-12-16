@@ -14,7 +14,7 @@ from alken.chain.signing import ReplayKey
 from alken.markets import Archive, normalized
 from alken.rounds import intervals
 from alken_api import APIError, CustomerService
-from alken_api.http import application, preview_application
+from alken_api.http import application
 from alken_api.replay import LoadReplay
 
 DAY = "2026-12-11"
@@ -108,8 +108,6 @@ class LoadTrial(unittest.TestCase):
         env = {
             "PATH_INFO": path,
             "REQUEST_METHOD": "POST" if data else "GET",
-            "SERVER_PORT": "8796",
-            "HTTP_HOST": "127.0.0.1:8796",
             "CONTENT_TYPE": "application/json",
             "CONTENT_LENGTH": str(len(data)),
             "wsgi.input": io.BytesIO(data),
@@ -121,22 +119,16 @@ class LoadTrial(unittest.TestCase):
             self.assertEqual(response[1]["Cache-Control"], "no-store")
         return response[0], raw
 
-    def test_local_app_has_no_live_routes_or_cross_origin_access(self):
-        app = preview_application(self.archive)
-        self.assertIn(b"Run replay", self.request(app, "/")[1])
-        self.assertIn(b"<title>Alken</title>", self.request(app, "/alken.svg")[1])
-        self.assertEqual(json.loads(self.request(app)[1])["day"], DAY)
-        self.assertEqual(self.request(app, body=LOAD)[0], 200)
-        self.assertEqual(self.request(app, "/.env")[0], 404)
-        self.assertEqual(self.request(app, "/v1/assets", LOAD)[0], 404)
-        self.assertEqual(self.request(app, HTTP_HOST="untrusted.test")[0], 403)
-        self.assertEqual(self.request(app, body=LOAD, HTTP_ORIGIN="https://other.test")[0], 403)
-
     def test_live_api_requires_customer_key_and_creates_no_job(self):
         service = CustomerService(self.root / "service.sqlite")
         app = application(service, replay=self.trial)
         customer = service.issue_key("customer", "private")
         planner = service.issue_key("planner", ReplayKey().ss58_address)
+        self.assertEqual(self.request(app, "/")[0], 404)
+        self.assertEqual(self.request(app)[0], 401)
+        status, metadata = self.request(app, HTTP_X_API_KEY=customer)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(metadata)["day"], DAY)
         self.assertEqual(self.request(app, body=LOAD)[0], 401)
         self.assertEqual(self.request(app, body=LOAD, HTTP_X_API_KEY=planner)[0], 404)
         status, raw = self.request(app, body=LOAD, HTTP_X_API_KEY=customer)

@@ -1,10 +1,11 @@
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,6 +18,16 @@ from alken_api.recurrence import schedule_pending
 from alken_api.replay import LoadReplay
 
 from test_customer_service import DA, DAY, INPUT, SPEC
+
+
+FACTORY = {
+    "profile": "factory",
+    "min_mw": 1,
+    "max_mw": 10,
+    "min_energy_mwh": 100,
+    "ramp_mw_per_hour": 3,
+    "value_per_mwh": 0,
+}
 
 
 class Workspace(unittest.TestCase):
@@ -208,6 +219,63 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.call("GET", "jobs"), [])
         self.assertEqual(self.call("GET", "events"), [])
 
+    @unittest.skipUnless(os.getenv("ALKEN_REPLAY_ARCHIVE"), "requires operator reports")
+    def test_archived_customer_replays(self):
+        day = os.environ["ALKEN_REPLAY_DAY"]
+        uri = Path(os.environ["ALKEN_REPLAY_ARCHIVE"]).resolve(strict=True).as_uri() + "?mode=ro"
+        with (
+            closing(sqlite3.connect(uri, uri=True)) as source,
+            closing(sqlite3.connect(self.archive.path)) as copy,
+        ):
+            source.backup(copy)
+        self.now = datetime.now(UTC)
+        assets = {
+            "storage": SPEC["asset"],
+            "consumer": FACTORY,
+            "producer": {
+                "plant": "solar",
+                "capacity_mw": 100,
+                "connection_mw": 80,
+                "grid_charging": False,
+                "production_credit_per_mwh": 0,
+                "generation_region": "caiso",
+                "battery": SPEC["asset"],
+            },
+        }
+        markets = self.call("GET", "markets")
+        self.assertTrue(markets)
+        load = {"state_basis": "expected", "start_load_mw": 5}
+        for market in markets:
+            name, location = market["market"], market["location"]
+            for product in market["interval_minutes"]:
+                with self.subTest(market=name, mechanism=product):
+                    prices = self.call("GET", f"markets/{name}/prices/{day}/{product}")
+                    report = self.archive.latest(f"{name}/{product}/{location}/price/{day}")
+                    self.assertEqual(report["digest"], prices["source"]["digest"])
+                    self.assertTrue(report["sources"])
+                    for original in report["sources"]:
+                        self.assertTrue(self.archive.read(original["sha256"]))
+                    for kind in market["templates"]:
+                        spec = dict(
+                            market=name, location=location, template=kind, asset=assets[kind]
+                        )
+                        inputs = load if kind == "consumer" else INPUT
+                        data = dict(spec=spec, day=day, mechanism=product, inputs=inputs)
+                        with self.subTest(template=kind):
+                            self.check_replay(data, prices)
+        self.assertEqual(self.call("GET", "jobs"), [])
+        self.assertEqual(self.call("GET", "events"), [])
+
+    def check_replay(self, data, prices):
+        result = self.call("POST", "replay/assets", data)
+        self.assertEqual(result["source_manifest"]["price"], prices["source"])
+        for key in ("plan", "comparison_plan"):
+            for field, series in result[key].items():
+                if field != "scenario":
+                    self.assertEqual(len(series), len(prices["prices"]))
+        for key in ("result", "comparison"):
+            self.assertTrue(result[key]["simulated"])
+
     def test_calendar_tracks_market_products_and_price_history_has_gaps(self):
         rounds = self.call("GET", f"markets/caiso/calendar/{DAY}")
         self.assertEqual([r["intervals"] for r in rounds], [24, 288])
@@ -253,18 +321,7 @@ class Workspace(unittest.TestCase):
         self.now += timedelta(days=5)
         self.report(DAY)
         self.report("2026-12-21")
-        spec = {
-            **SPEC,
-            "template": "consumer",
-            "asset": {
-                "profile": "factory",
-                "min_mw": 1,
-                "max_mw": 10,
-                "min_energy_mwh": 100,
-                "ramp_mw_per_hour": 3,
-                "value_per_mwh": 0,
-            },
-        }
+        spec = {**SPEC, "template": "consumer", "asset": FACTORY}
         data = {
             "spec": spec,
             "day": DAY,

@@ -1,9 +1,6 @@
 """Private, on-demand load trials. Only market reports are cached."""
 
 import json
-import os
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timedelta
 from decimal import Decimal
 from threading import BoundedSemaphore
@@ -73,27 +70,18 @@ def _load(body, day):
 
 
 class LoadReplay:
-    def __init__(self, archive, *, fetch_missing=False):
+    def __init__(self, archive):
         self.archive = archive
-        self.fetch_missing = fetch_missing
         self.slot = BoundedSemaphore(1)
 
     def _prices(self, scenario, mechanism):
         day, location = scenario["day"], scenario["location"]
         key = f"miso/{mechanism}/{location}/price/{day}"
         try:
-            with closing(sqlite3.connect(self.archive.path)) as db:
-                row = db.execute(
-                    """SELECT digest FROM observations WHERE series=?
-                       ORDER BY observed DESC, id DESC LIMIT 1""",
-                    (key,),
-                ).fetchone()
-            if row:
-                revision = row[0]
-            elif self.fetch_missing and os.getenv("MISO_API_PRICING_SUBSCRIPTION_KEY"):
-                revision = self.archive.fetch("miso", mechanism, day, location=location)["digest"]
-            else:
+            report = self.archive.latest(key)
+            if report is None:
                 raise ValueError("missing report")
+            revision = report["digest"]
             rows = json.loads(self.archive.read(revision))
             if mechanism == "day-ahead":
                 scenario = dict(
@@ -120,7 +108,6 @@ class LoadReplay:
             hourly, da_digest = self._prices(s, "day-ahead")
             plan = shift_load(s, usual, [p for p in hourly for _ in range(12)])
             actual, rt_digest = self._prices(s, "real-time")
-            # Compare the two daily charges at the same cent precision as the UI.
             cent = Decimal("0.01")
             before = (-settle(s, usual, actual)["energy_cashflow"]).quantize(cent)
             after = (-settle(s, plan, actual)["energy_cashflow"]).quantize(cent)

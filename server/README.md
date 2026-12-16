@@ -13,13 +13,13 @@ The server listens on `127.0.0.1:8080`. Supply the customer credential in `Autho
 
 ## Test yesterday’s load
 
-The local preview runs separately from the live service. After the [MISO setup](../README.md#test-a-customer-load-against-yesterdays-miso-prices), start it with `make preview`. Open [Test your load](http://127.0.0.1:8796/). You can also run `uv run alken-api preview --archive FILE` from a complete local price archive without a MISO key.
+Configure `serve --archive FILE` with complete MISO day-ahead and real-time reports for the requested hub. See [collecting MISO prices](../README.md#test-a-customer-load-against-yesterdays-miso-prices). Customers only need their Alken credentials.
 
 Use one steady kW value, 24 hourly values or 288 five-minute values in order from midnight MISO time (fixed UTC−05:00). Enter whole kW, including any inflexible load in the minimum. The first and last readings stay fixed. The planner can shift all other work across the day within the power limits and maximum change per five minutes. Hourly readings represent flat steps, so their jumps must also fit that limit.
 
 The planner uses 24 historical day-ahead prices and holds total energy constant, even at negative prices. Only after planning does Alken apply the 288 real-time prices to both schedules. Savings are the difference between the two daily wholesale charges rounded to cents. They may be negative. The trial excludes contract terms, retail charges, taxes, equipment control and bids. Archived prices can include subsequent corrections.
 
-On the regular service, `serve --archive FILE` enables the same calculation for authenticated customers. `GET /v1/replay` returns yesterday’s market date and supported locations. Use that date in `POST /v1/replay` with a JSON body like the following.
+For authenticated customers, `GET /v1/replay` returns yesterday’s market date and supported locations. Use that date in `POST /v1/replay` with a JSON body like the following.
 
 ```json
 {
@@ -32,7 +32,7 @@ On the regular service, `serve --archive FILE` enables the same calculation for 
 }
 ```
 
-The response includes both 288-point schedules, daily energy, shifted energy, costs, model version and report digests. The service reads the latest archived edition for each series and returns HTTP 503 if either is incomplete or unavailable. Only the local preview can fetch missing reports with the server-side MISO key. It requests the hub and date without sending customer readings. The trial neither stores a job nor contacts miners or validators. To replay an already issued schedule, use the asset results endpoint below.
+The response includes both 288-point schedules, daily energy, shifted energy, costs, model version and report digests. The service reads the latest archived edition for each series and returns HTTP 503 if either is incomplete or unavailable. Replays leave the job database unchanged and do not contact miners or validators. To replay an already issued schedule, use the asset results endpoint below.
 
 ## Register equipment and request a schedule
 
@@ -161,12 +161,13 @@ Supply `inputs.authorized_planners` with approved hotkeys for miner assignment. 
 
 For asset replay, provide the full registration object under `spec`, plus `day`, `mechanism` and the dated `inputs`. Omit visibility, consent and planner selection. Optionally supply a feasible schedule under `usual` using the same three-decimal interval strings as a delivered plan. For a supplied load profile the comparison preserves total energy and boundary loads. Otherwise the comparison uses the latest eligible prior operating profile.
 
-Forecasts blend up to ten archived price days ending at least two operating dates before the target date. Historical corrections can be included. A replay cannot establish what a miner knew at the time. Target prices and generation are applied after planning. Reports identify source revisions, assumptions and modeled cashflows. No job, assignment, public score or customer event is created. The existing MISO-only `/replay` and local preview keep their original format.
+Forecasts blend up to ten archived price days ending at least two operating dates before the target date. Historical corrections can be included. A replay cannot establish what a miner knew at the time. Target prices and generation are applied after planning. Reports identify source revisions, assumptions and modeled cashflows. No job, assignment, public score or customer event is created.
 
-To check a populated archive locally, run the following from the repository root. The verifier copies the database through SQLite, uses example equipment limits and checks the interval count and price revision against the customer analytics endpoint logic for every supported combination. It exits unsuccessfully if any replay fails.
+To check every supported market, mechanism and asset type against a populated archive, run the integration test from the repository root. Choose a completed day with enough prior history. The test runs the authenticated endpoints on a temporary copy of the archive and checks the original price reports, revision digests and schedule lengths.
 
 ```sh
-uv run python examples/verify_customer_replays.py --archive markets.sqlite --day 2026-12-12
+ALKEN_REPLAY_ARCHIVE=markets.sqlite ALKEN_REPLAY_DAY=2026-12-12 \
+  uv run python -m unittest discover -s server/tests -k archived_customer_replays -v
 ```
 
 ## Automatic private settlement

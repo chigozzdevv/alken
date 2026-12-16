@@ -1,4 +1,4 @@
-.PHONY: sync test format lint verify replay-yesterday preview
+.PHONY: sync test format lint verify replay-yesterday
 PYTHON := .venv/bin/python
 
 sync:
@@ -6,9 +6,6 @@ sync:
 
 replay-yesterday:
 	uv run --no-sync --env-file .env alken replay --yesterday
-
-preview:
-	uv run --no-sync --env-file .env alken-api preview
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v

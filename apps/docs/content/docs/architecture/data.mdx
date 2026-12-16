@@ -59,10 +59,10 @@ Run `make replay-yesterday` with the key in the root `.env` to score a local tes
 Run the following from each validator, choosing a recent, completed operating day.
 
 ```bash
-uv run examples/verify_market_feeds.py --day 2026-12-11 --archive .alken/feed-check.sqlite --markets ercot miso spp nyiso pjm
+uv run alken fetch --market miso --mechanism real-time --day 2026-12-11 --archive .alken/feed-check.sqlite
 ```
 
-Each result includes the product and either the failure reason or the interval count, normalized digest and original operator report digests. The check reads back the stored originals, compares every archived timestamp with the market calendar, and exits unsuccessfully if any product is unavailable. It covers prices at one location per market and ERCOT's regional solar and wind for both mechanisms. Use `--markets` to select individual markets.
+Choose the market and mechanism to check. Add `--location` to select a hub or `--series solar` or `--series wind` for regional generation in CAISO and ERCOT. Each successful fetch reports the interval count, normalized digest and source report digests. Missing intervals cause the command to fail.
 
 ## Price rows
 
