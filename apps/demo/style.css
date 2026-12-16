@@ -42,7 +42,7 @@ p,dt,small,footer,details{color:var(--muted)}
 .kicker{font:500 12px/1.6 var(--mono);color:var(--green);letter-spacing:.065em;text-transform:uppercase}
 label{display:grid;gap:7px;font-size:13px;color:var(--muted);font-weight:500;min-width:0}
 select,.evidence{font:500 14px Inter,sans-serif;border:1px solid #3a4342;border-radius:8px;background:#1a1f1f;color:var(--ink);padding:0 15px;height:45px}
-select{appearance:none;min-width:0;width:100%;padding-right:36px;background:#1a1f1f url(assets/ChevronDown.svg) no-repeat center right 12px}
+select{appearance:none;min-width:0;width:100%;padding-right:36px;background:#1a1f1f url(assets/chevron-down.svg) no-repeat center right 12px}
 select:hover,.evidence:hover{background-color:#242b2b;border-color:#63736f}
 .evidence{gap:12px;justify-content:center}
 #totals{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
