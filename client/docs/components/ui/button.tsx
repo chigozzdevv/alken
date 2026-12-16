@@ -4,7 +4,7 @@ import { cn } from '@site/lib/cn';
 
 const variants = {
   primary:
-    'bg-alken-ink text-white hover:bg-alken-ink/85 dark:bg-alken-green dark:text-alken-ink dark:hover:bg-alken-green/85 shadow-[0_0_0_1px_rgb(15_15_15/0.08)]',
+    'bg-alken-ink text-white hover:bg-alken-ink/85 dark:bg-white dark:text-alken-ink dark:hover:bg-white/85 shadow-[0_0_0_1px_rgb(15_15_15/0.08)]',
   secondary:
     'border border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-accent',
 };

@@ -6,7 +6,6 @@ export function Logo({ className }: { className?: string }) {
     <Brand
       src="/alken.svg"
       className={cn('inline-block h-6 w-auto fill-alken-ink dark:fill-white', className)}
-      mark="dark:fill-alken-green"
     />
   );
 }

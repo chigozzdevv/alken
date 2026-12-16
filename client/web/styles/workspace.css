@@ -6,7 +6,7 @@
 }
 .photo {
   background:
-    linear-gradient(#09100f85, transparent),
+    linear-gradient(#09090985, transparent),
     url('/videos/energy.jpg') 72% center/cover;
   color: white;
   padding: 6%;
@@ -55,14 +55,14 @@
   color: var(--ink);
   font-size: 16px;
   line-height: 1.4;
-  border: 1px solid #b9c8bf;
+  border: 1px solid #bfbfbf;
   background: white;
   border-radius: 5px;
   width: 100%;
   font-weight: 400;
 }
 .stack :is(input, select, textarea):focus {
-  outline: 2px solid #22885b;
+  outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
 .stack .check {
@@ -74,7 +74,7 @@
   cursor: pointer;
 }
 input {
-  accent-color: #0c6c46;
+  accent-color: var(--ink);
 }
 input[type='checkbox'] {
   width: 19px;
@@ -98,7 +98,7 @@ summary {
   min-height: 100svh;
 }
 .workspace aside {
-  background: #101914;
+  background: var(--ink);
   color: white;
   padding: 30px 18px;
   display: flex;
@@ -113,7 +113,7 @@ summary {
   padding: 0 14px;
   white-space: nowrap;
   font-size: 14px;
-  color: #d6e0db;
+  color: #dedede;
   border-radius: 6px;
 }
 .workspace aside .logo {
@@ -124,11 +124,11 @@ summary {
   gap: 5px;
 }
 .workspace aside a[aria-current='page'] {
-  background: #244b37;
-  color: #92eabb;
+  background: #363636;
+  color: white;
 }
 .workspace aside a:not(.logo):hover {
-  background: #23372c;
+  background: #262626;
   color: white;
 }
 .workspace-body {
@@ -227,7 +227,7 @@ summary {
   font-size: 14px;
   font-weight: 560;
   min-height: 44px;
-  color: #12613f;
+  color: var(--ink);
   width: max-content;
   max-width: 100%;
 }
@@ -242,8 +242,8 @@ summary {
 .stack [role='status'],
 .notice,
 .warning {
-  background: #e5f6ec;
-  color: #125634;
+  background: #ededed;
+  color: var(--ink);
   border-radius: 6px;
   padding: 16px;
 }
@@ -259,8 +259,8 @@ summary {
   font-size: 15px;
 }
 a.row:hover {
-  color: #00643b;
-  background: #f5fbf7;
+  color: var(--ink);
+  background: #fafafa;
 }
 .details > div {
   display: grid;
@@ -278,7 +278,7 @@ a.row:hover {
   width: 100%;
   height: 210px;
   margin-block: 15px;
-  background: repeating-linear-gradient(#e1ece6 0 1px, transparent 1px 42px);
+  background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px 42px);
 }
 .chart input {
   width: 100%;

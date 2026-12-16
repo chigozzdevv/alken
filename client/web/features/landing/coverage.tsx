@@ -3,11 +3,10 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { regions, network } from '@/lib/catalog';
-import type { Snapshot } from './hero';
 
-export function Coverage({ data }: { data: Snapshot | null }) {
+export function Coverage({ counts }: { counts?: Record<string, number> }) {
   const [region, setRegion] = useState(regions[0]);
-  const count = data?.scores.markets[region.id];
+  const count = counts?.[region.id];
   return (
     <section className="coverage" id="markets">
       <div className="wrap">
@@ -15,7 +14,7 @@ export function Coverage({ data }: { data: Snapshot | null }) {
         <p>Choose a market to see where Alken evaluates schedules and which prices it uses.</p>
         <div className="atlas">
           <div className="map" aria-hidden="true">
-            <img src="/world.svg" width="3600" height="1450" alt="" />
+            <img src="/world.svg" width="3600" height="1450" loading="lazy" alt="" />
             {regions.map((r) => (
               <span
                 key={r.id}

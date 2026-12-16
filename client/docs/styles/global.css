@@ -10,7 +10,6 @@
 }
 
 @theme {
-  --color-alken-green: #3ddc84;
   --color-alken-ink: #0f0f0f;
 
   --color-fd-background: #ffffff;
@@ -41,13 +40,13 @@
   --color-fd-card: #141414;
   --color-fd-card-foreground: #ededed;
   --color-fd-border: rgb(255 255 255 / 0.08);
-  --color-fd-primary: #3ddc84;
+  --color-fd-primary: #fff;
   --color-fd-primary-foreground: #0f0f0f;
   --color-fd-secondary: #1a1a1a;
   --color-fd-secondary-foreground: #ededed;
   --color-fd-accent: rgb(255 255 255 / 0.06);
   --color-fd-accent-foreground: #ffffff;
-  --color-fd-ring: #3ddc84;
+  --color-fd-ring: #fff;
 }
 
 .dark #nd-sidebar {
@@ -66,7 +65,7 @@ html > body[data-scroll-locked] {
 }
 
 ::selection {
-  background: rgb(61 220 132 / 0.3);
+  background: color-mix(in srgb, var(--color-fd-foreground) 18%, transparent);
 }
 
 .katex {

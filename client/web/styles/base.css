@@ -5,13 +5,12 @@
   font-display: swap;
 }
 :root {
-  --ink: #101613;
-  --green: #3ddc84;
-  --dim: #44554c;
-  --line: #dce4df;
-  --paper: #f6f8f6;
-  --deep: #0e412b;
-  --muted: #b7c1bd;
+  --ink: #0f0f0f;
+  --dim: #505050;
+  --line: #e3e3e3;
+  --paper: #fafafa;
+  --deep: #303030;
+  --nav: 70px;
   --w: min(89.6%, 1560px);
   color-scheme: light;
 }
@@ -71,7 +70,7 @@ button:active,
   transform: scale(0.98);
 }
 :focus-visible {
-  outline: 3px solid #1e9965;
+  outline: 2px solid currentColor;
   outline-offset: 4px;
 }
 .skip {
@@ -123,7 +122,10 @@ button:active,
   background: white;
 }
 .btn.white:hover {
-  background: #ddf8e7;
+  background: #ededed;
+}
+.btn.white:focus-visible {
+  outline-color: white;
 }
 .btn.glass {
   background: #ffffff20;
@@ -137,10 +139,10 @@ button:active,
 .btn.secondary {
   background: transparent;
   color: var(--ink);
-  border: 1px solid #becbc4;
+  border: 1px solid #c7c7c7;
 }
 .btn.secondary:hover {
-  background: #eef3ef;
+  background: #f2f2f2;
 }
 .actions {
   gap: 12px;
@@ -151,48 +153,77 @@ button:active,
   flex-shrink: 0;
 }
 .wordmark {
-  width: 110px;
+  width: 94px;
   height: auto;
   fill: currentColor;
 }
-.topbar,
-.foot {
-  background: #0c110f;
-  color: #fff;
-}
 .topbar {
-  border-bottom: 1px solid #ffffff26;
-  position: relative;
-  z-index: 5;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: var(--nav);
+  background: #fff;
+  border-bottom: 1px solid #00000012;
+  transition: background-color 180ms, color 180ms, border-color 180ms;
+}
+.topbar[data-overlay='true'] {
+  color: white;
+  background: transparent;
+  border-color: transparent;
+}
+.topbar[data-overlay='true'] .signup {
+  color: var(--ink);
+  background-color: white;
+}
+.topbar[data-overlay='true'] .signup:hover {
+  background-color: #ededed;
+}
+.bar .signup:focus-visible {
+  outline-color: var(--ink);
+}
+.topbar[data-overlay='true'] .signup:focus-visible {
+  outline-color: white;
+}
+.topbar + main {
+  scroll-margin-top: var(--nav);
 }
 .bar {
-  height: 86px;
-  gap: clamp(48px, 7vw, 135px);
+  height: 100%;
+  gap: 26px;
 }
 .bar nav {
   flex: 1;
-  gap: clamp(22px, 2.35vw, 54px);
+  gap: clamp(22px, 2.2vw, 40px);
+}
+.bar nav a:first-child,
+.bar .login {
+  margin-left: auto;
 }
 .bar a,
 .foot a {
-  font-size: 15px;
   min-height: 44px;
   gap: 5px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }
-.bar .btn {
+.bar .signup {
   padding-inline: 20px;
-  gap: 12px;
+  border-block: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 7px;
 }
-.bar a:not(.btn):hover,
-.foot a:hover {
-  color: var(--green);
-}
-.login,
-.foot .logo {
-  margin-left: auto;
+.bar nav a:hover,
+.foot nav a:not(.logo):hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
 }
 .menu {
   display: none;
+}
+.foot {
+  background: var(--ink);
+  color: white;
 }
 .foot nav {
   padding-block: 35px;
@@ -232,18 +263,27 @@ small {
   font-size: 13px;
 }
 @media (max-width: 860px) {
+  :root {
+    --nav: 60px;
+  }
   .bar {
-    height: 72px;
-    justify-content: space-between;
+    gap: 15px;
   }
   .wordmark {
-    width: 94px;
+    width: 84px;
+  }
+  .bar .signup {
+    margin-left: auto;
+    padding-inline: 16px;
+    border-block-width: 4px;
   }
   .menu {
     display: grid;
     place-items: center;
-    height: 46px;
-    width: 46px;
+    order: 1;
+    margin-right: -10px;
+    height: 44px;
+    width: 44px;
   }
   .bar nav {
     display: none;
@@ -253,20 +293,25 @@ small {
     flex-direction: column;
     align-items: stretch;
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    min-height: calc(100svh - 70px);
-    padding: 30px 5.2%;
-    background: #0e1210;
-    gap: 12px;
+    inset: var(--nav) 0 auto;
+    max-height: calc(100dvh - var(--nav));
+    overflow-y: auto;
+    padding: 4px 5.2% 20px;
+    background: white;
+    box-shadow: 0 16px 32px #0002;
+    gap: 0;
   }
   .bar nav a {
-    font-size: 20px;
-    min-height: 54px;
+    font-size: 17px;
+    min-height: 52px;
+    border-bottom: 1px solid var(--line);
   }
-  .login {
-    margin: 0;
+  .bar nav a:first-child,
+  .bar .login {
+    margin-left: 0;
+  }
+  .bar .login {
+    border-bottom: 0;
   }
   .foot nav {
     gap: 12px 26px;

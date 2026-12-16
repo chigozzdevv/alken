@@ -48,7 +48,7 @@ export function Features() {
               key={title}
               className="rounded-2xl border border-fd-border p-6 transition-colors hover:border-fd-foreground/20"
             >
-              <Icon className="size-5 text-fd-foreground dark:text-alken-green" strokeWidth={1.75} />
+              <Icon className="size-5 text-fd-foreground" strokeWidth={1.75} />
               <h3 className="mt-4 font-medium">{title}</h3>
               <p className="mt-2 text-sm leading-6 text-fd-muted-foreground">{text}</p>
             </div>

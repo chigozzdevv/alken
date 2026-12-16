@@ -2,7 +2,7 @@
 
 import { Brand } from '@alken/ui/logo';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { docs, network } from '@/lib/catalog';
 
 export function Logo() {
@@ -14,17 +14,36 @@ export function Logo() {
 }
 
 export function Header({ overlay = false }: { overlay?: boolean }) {
+  const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    if (!overlay) return;
+    const update = () => setScrolled(window.scrollY > 8);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, [overlay]);
+
   return (
     <header
-      className={overlay ? 'nav topbar overlay' : 'nav topbar'}
+      className="nav topbar"
+      data-overlay={overlay && !scrolled && !open}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setOpen(false);
+        if (open && event.key === 'Escape') {
+          setOpen(false);
+          toggle.current?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
       <div className="wrap bar">
         <Logo />
         <button
+          ref={toggle}
           className="menu"
           aria-label={open ? 'Close menu' : 'Open menu'}
           aria-expanded={open}
@@ -33,7 +52,7 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
         >
           {open ? <X /> : <Menu />}
         </button>
-        <nav id="primary" data-open={open} onClick={() => setOpen(false)} aria-label="Primary">
+        <nav id="primary" data-open={open} aria-label="Primary" onClick={() => setOpen(false)}>
           <a href="/#markets">Markets</a>
           <a href="/solutions">Solutions</a>
           <a href={network}>Network</a>
@@ -44,10 +63,10 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
           <a className="login" href="/login">
             Log in
           </a>
-          <a className="btn white" href="/signup">
-            Sign up <ArrowUpRight size={17} />
-          </a>
         </nav>
+        <a className="btn signup" href="/signup">
+          Sign up
+        </a>
       </div>
     </header>
   );

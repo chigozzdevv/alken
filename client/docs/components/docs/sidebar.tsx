@@ -25,7 +25,7 @@ export function SidebarItem({ item }: { item: PageTree.Item }) {
       href={item.url}
       external={item.external}
       active={active}
-      className="relative ms-1 py-[5px] ps-4 pe-2 text-[13.5px] text-fd-muted-foreground transition-colors before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-transparent hover:text-fd-foreground data-[active=true]:font-medium data-[active=true]:text-fd-foreground data-[active=true]:before:bg-fd-foreground dark:data-[active=true]:before:bg-alken-green"
+      className="relative ms-1 py-[5px] ps-4 pe-2 text-[13.5px] text-fd-muted-foreground transition-colors before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-transparent hover:text-fd-foreground data-[active=true]:font-medium data-[active=true]:text-fd-foreground data-[active=true]:before:bg-fd-foreground"
     >
       {item.name}
     </BaseItem>

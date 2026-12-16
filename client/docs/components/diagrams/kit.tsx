@@ -6,7 +6,7 @@ type Tone = 'default' | 'accent' | 'muted';
 
 const boxTone: Record<Tone, string> = {
   default: 'fill-fd-card stroke-fd-foreground/15',
-  accent: 'fill-alken-green/10 stroke-alken-green',
+  accent: 'fill-fd-primary/10 stroke-fd-primary',
   muted: 'fill-fd-background stroke-fd-foreground/15 [stroke-dasharray:4_3]',
 };
 
@@ -155,7 +155,7 @@ export function Edge({
   const d = points.map(([px, py], i) => `${i ? 'L' : 'M'}${px} ${py}`).join(' ');
   const [lx, ly] = at ?? midpoint(points);
   return (
-    <g className={cn(accent && 'text-alken-green')}>
+    <g className={cn(accent && 'text-fd-primary')}>
       <path
         d={d}
         fill="none"

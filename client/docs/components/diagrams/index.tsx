@@ -46,7 +46,7 @@ export function RoundTimeline() {
         strokeWidth={1.25}
         markerEnd="url(#alken-arrow)"
       />
-      <path d="M235 65 L375 65" strokeWidth={3} className="stroke-alken-green" />
+      <path d="M235 65 L375 65" strokeWidth={3} className="stroke-fd-primary" />
       {steps.map((step) => (
         <g key={step.name}>
           <circle
@@ -56,7 +56,7 @@ export function RoundTimeline() {
             strokeWidth={1.5}
             className={
               step.accent
-                ? 'fill-alken-green stroke-alken-green'
+                ? 'fill-fd-primary stroke-fd-primary'
                 : 'fill-fd-background stroke-fd-foreground/40'
             }
           />
@@ -76,7 +76,7 @@ export function ScoreScale() {
     <Figure label="A score measures the share of the gap between the baseline and the best schedule" width={760} height={130} maxWidth={680}>
       <path d={`M40 62 L${x0} 62`} strokeWidth={1.25} strokeDasharray="4 4" stroke="currentColor" />
       <rect x={x0} y={56} width={x1 - x0} height={12} rx={6} className="fill-fd-foreground/10" />
-      <rect x={x0} y={56} width={miner - x0} height={12} rx={6} className="fill-alken-green" />
+      <rect x={x0} y={56} width={miner - x0} height={12} rx={6} className="fill-fd-primary" />
       {[
         { x: x0, top: '0', bottom: 'Baseline' },
         { x: miner, top: 'S', bottom: 'Miner' },
@@ -193,7 +193,7 @@ export function CommitReveal() {
         </g>
       ))}
       <Edge points={[[110, 86], [380, 86]]} label="hash" />
-      <path d="M30 122 L730 122" strokeWidth={1.25} strokeDasharray="6 4" className="stroke-alken-green" />
+      <path d="M30 122 L730 122" strokeWidth={1.25} strokeDasharray="6 4" className="stroke-fd-primary" />
       <Label x={34} y={110} text="deadline" anchor="start" />
       <Edge points={[[110, 158], [650, 158]]} label="bundle + salt" at={[245, 147]} />
       <Edge points={[[380, 194], [650, 194]]} label="hash" />

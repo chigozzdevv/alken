@@ -1,5 +1,7 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import '@/styles/base.css';
+
+export const viewport: Viewport = { themeColor: '#ffffff' };
 
 export const metadata: Metadata = {
   title: { default: 'Alken · Energy Intelligence', template: '%s · Alken' },
@@ -26,7 +28,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           Skip to content
         </a>
         {children}
-        <script type="module" src="/motion/motion.js" />
       </body>
     </html>
   );

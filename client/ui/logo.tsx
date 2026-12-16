@@ -1,9 +1,9 @@
-type Props = { src: string; className?: string; mark?: string };
+type Props = { src: string; className?: string };
 
-export function Brand({ src, className, mark }: Props) {
+export function Brand({ src, className }: Props) {
   return (
     <svg viewBox="0 0 356 100" role="img" aria-label="Alken" className={className}>
-      <use href={src + '#pylon'} className={mark} />
+      <use href={src + '#pylon'} />
       <use href={src + '#letters'} />
     </svg>
   );

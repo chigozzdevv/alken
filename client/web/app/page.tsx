@@ -3,16 +3,21 @@
 import { useEffect, useState } from 'react';
 import Script from 'next/script';
 import { ArrowRight } from 'lucide-react';
-import { Hero, type Snapshot } from '@/features/landing/hero';
+import { Hero } from '@/features/landing/hero';
 import { Header, Footer } from '@/features/landing/header';
 import { Coverage } from '@/features/landing/coverage';
 import { network } from '@/lib/catalog';
-import { Evidence } from '@/features/landing/evaluation';
+import { Evidence, type Evaluation } from '@/features/landing/evaluation';
 import { Figures } from '@/features/landing/figures';
 import '@/styles/landing.css';
 
+type Snapshot = {
+  evaluations: Evaluation[];
+  scores: { markets: Record<string, number> };
+};
+
 export default function Home() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     async function retrieve() {
@@ -23,20 +28,10 @@ export default function Home() {
         });
         if (!response.ok) throw new Error('Snapshot unavailable');
         const data = await response.json();
-        if (
-          data.netuid === 713 &&
-          Number.isFinite(data.height) &&
-          Number.isFinite(data.updated) &&
-          Number.isFinite(data.blockTime) &&
-          Array.isArray(data.evaluations) &&
-          data.scores?.markets &&
-          Number.isFinite(data.scores.matched) &&
-          Number.isFinite(data.scores.due)
-        ) {
-          setSnapshot(data);
-        } else {
+        if (data.netuid !== 713 || !Array.isArray(data.evaluations) || !data.scores?.markets) {
           throw new Error('Invalid snapshot');
         }
+        setSnapshot(data);
       } catch {
         if (!controller.signal.aborted) setSnapshot(null);
       }
@@ -52,8 +47,8 @@ export default function Home() {
     <>
       <Header overlay />
       <main id="main">
-        <Hero data={snapshot} />
-        <Coverage data={snapshot ?? null} />
+        <Hero />
+        <Coverage counts={snapshot?.scores.markets} />
       </main>
       <Footer>
         <div id="competition" className="how">
@@ -79,6 +74,7 @@ export default function Home() {
           <Figures />
         </div>
       </Footer>
+      <Script type="module" src="/motion/motion.js" />
       <Script type="module" src="/moments/moments.js" />
     </>
   );

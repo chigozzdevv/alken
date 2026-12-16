@@ -30,16 +30,16 @@ export function Chart({ values, label, unit }: { values: number[]; label: string
         }}
       >
         {low < 0 && high > 0 && (
-          <line x1="0" x2="1000" y1={y(0)} y2={y(0)} stroke="#93a39a" strokeDasharray="5 5" />
+          <line x1="0" x2="1000" y1={y(0)} y2={y(0)} stroke="#999" strokeDasharray="5 5" />
         )}
         <polyline
           fill="none"
-          stroke="#007346"
+          stroke="#212121"
           strokeWidth="2.5"
           vectorEffect="non-scaling-stroke"
           points={values.map((v, i) => x(i) + ',' + y(v)).join(' ')}
         />
-        <line x1={x(i)} x2={x(i)} y1="0" y2="200" stroke="#176c4b" />
+        <line x1={x(i)} x2={x(i)} y1="0" y2="200" stroke="#636363" />
       </svg>
       <input
         type="range"

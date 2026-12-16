@@ -9,7 +9,7 @@ export type Milestone = {
 
 const dot = {
   done: 'bg-fd-foreground/60 border-transparent',
-  now: 'bg-alken-green border-alken-green ring-4 ring-alken-green/20',
+  now: 'bg-fd-primary border-fd-primary ring-4 ring-fd-primary/20',
   next: 'bg-fd-background border-fd-foreground/30',
 };
 

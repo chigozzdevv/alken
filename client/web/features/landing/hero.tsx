@@ -2,22 +2,44 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Pause, Play } from 'lucide-react';
-import { audiences, network, shortDate } from '@/lib/catalog';
-import type { Evaluation } from './evaluation';
+import { audiences, network } from '@/lib/catalog';
 
-export type Snapshot = {
-  netuid: number;
-  evaluations: Evaluation[];
-  updated: number;
-  blockTime: number;
-  height: number;
-  scores: { matched: number; due: number; markets: Record<string, number> };
-};
+function Audience({ playing }: { playing: boolean }) {
+  const [index, setIndex] = useState(0);
+  const [letters, setLetters] = useState(0);
+  const [erasing, setErasing] = useState(false);
+  const name = audiences[index].name;
 
-export function Hero({ data }: { data: Snapshot | null | undefined }) {
+  useEffect(() => {
+    if (!playing) return;
+    const complete = letters === name.length;
+    const delay = erasing ? 30 : complete ? 2800 : 65;
+    const timer = window.setTimeout(() => {
+      if (erasing && letters === 1) {
+        setIndex((current) => (current + 1) % audiences.length);
+        setLetters(0);
+        setErasing(false);
+      } else if (complete && !erasing) {
+        setErasing(true);
+      } else {
+        setLetters(letters + (erasing ? -1 : 1));
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [playing, letters, erasing, name]);
+
+  return (
+    <span className={name.length > 17 ? 'long' : undefined} data-writing={playing}>
+      {playing ? name.slice(0, letters) : name}
+    </span>
+  );
+}
+
+const headline = 'Energy Intelligence for ' + audiences.map((audience) => audience.name).join(', ');
+
+export function Hero() {
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
-  const [which, setWhich] = useState(0);
   useEffect(() => {
     const film = video.current!;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -29,11 +51,6 @@ export function Hero({ data }: { data: Snapshot | null | undefined }) {
     reduced.addEventListener('change', update);
     return () => reduced.removeEventListener('change', update);
   }, []);
-  useEffect(() => {
-    if (!playing) return;
-    const tick = setInterval(() => setWhich((i) => (i + 1) % audiences.length), 4200);
-    return () => clearInterval(tick);
-  }, [playing]);
   function toggle() {
     const film = video.current!;
     if (playing) film.pause();
@@ -54,72 +71,35 @@ export function Hero({ data }: { data: Snapshot | null | undefined }) {
         onPause={() => setPlaying(false)}
       />
       <div className="wrap hero-wrap">
-        <div className="hero-inner">
-          <div className="hero-text">
-            <h1>
-              Energy Intelligence
-              <br />
-              <span className={audiences[which].name.length > 17 ? 'audience long' : 'audience'}>
-                for <span key={which}>{audiences[which].name}</span>
-              </span>
-            </h1>
-            <p>
-              Alken turns electricity price forecasts into daily schedules that help you decide when to
-              use, store and sell energy.
-            </p>
-            <div className="actions">
-              <a className="btn white" href="/signup">
-                Get started <ArrowRight size={19} />
-              </a>
-              <a className="btn glass" href={network}>
-                Explore the network <ArrowUpRight size={18} />
-              </a>
-            </div>
-          </div>
-          <button
-            onClick={toggle}
-            type="button"
-            className="pause"
-            aria-label={(playing ? 'Pause' : 'Play') + ' video and audience rotation'}
-          >
-            {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-          </button>
-        </div>
-        <div className="strip">
-          <a href={network} className="chain">
-            <i
-              data-current={
-                !!data &&
-                Math.abs(Date.now() / 1000 - data.updated) < 180 &&
-                Math.abs(Date.now() / 1000 - data.blockTime) < 210
-              }
-            />
-            Bittensor testnet · SN {data?.netuid ?? 713}
-          </a>
-          {data ? (
-            <>
-              <span className="block">
-                Finalized block <b>{data.height.toLocaleString('en-US')}</b>
-              </span>
-              <span className="matched">
-                Matched scenarios{' '}
-                <b>
-                  {data.scores.matched} / {data.scores.due} due
-                </b>
-              </span>
-              <time dateTime={new Date(data.updated * 1000).toISOString()}>
-                {shortDate(new Date(data.updated * 1000).toISOString())}
-              </time>
-            </>
-          ) : (
-            <span className="block">
-              {data === undefined ? 'Checking the latest block…' : 'Snapshot unavailable'}
+        <div className="hero-text">
+          <h1 aria-label={headline}>
+            Energy Intelligence
+            <br />
+            <span className="audience">
+              for <Audience playing={playing} />
             </span>
-          )}
-          <a href={network + '#leaderboard'}>
-            Leaderboard <ArrowUpRight size={17} />
-          </a>
+          </h1>
+          <p>
+            Alken turns electricity price forecasts into daily schedules that help you decide when to
+            use, store and sell energy.
+          </p>
+          <div className="actions">
+            <a className="btn white" href="/signup">
+              Get started <ArrowRight size={17} />
+            </a>
+            <a className="network-link" href={network}>
+              Explore the network <ArrowUpRight size={16} />
+            </a>
+          </div>
         </div>
+        <button
+          onClick={toggle}
+          type="button"
+          className="pause"
+          aria-label={(playing ? 'Pause' : 'Play') + ' video and audience rotation'}
+        >
+          {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+        </button>
       </div>
     </section>
   );
