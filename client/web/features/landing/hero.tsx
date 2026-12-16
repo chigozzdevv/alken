@@ -59,9 +59,8 @@ export function Hero({ data }: { data: Snapshot | null | undefined }) {
             <h1>
               Energy Intelligence
               <br />
-              for{' '}
-              <span key={which} className={which === 4 ? 'long' : ''}>
-                {audiences[which].name}
+              <span className={audiences[which].name.length > 17 ? 'audience long' : 'audience'}>
+                for <span key={which}>{audiences[which].name}</span>
               </span>
             </h1>
             <p>

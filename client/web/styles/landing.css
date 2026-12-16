@@ -1,3 +1,15 @@
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/manrope.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+.hero h1,
+.coverage h2,
+.how h2,
+.intro :is(h1, h2) {
+  font-family: Manrope, Inter, sans-serif;
+}
 .hero,
 .coverage,
 .how {
@@ -55,19 +67,16 @@
   animation: enter 0.8s cubic-bezier(0.2, 0.8, 0.25, 1) both;
 }
 .hero h1 {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(52px, 6.25vw, 115px);
-  font-weight: 400;
-  letter-spacing: -0.062em;
-  line-height: 1.03;
+  font-size: min(5.6vw, 108px);
+  letter-spacing: -0.05em;
+  line-height: 1.07;
 }
-.hero h1 span {
-  display: inline-block;
-  animation: enter 0.55s ease-out;
+.hero h1 .audience {
   white-space: nowrap;
 }
-.hero h1 .long {
-  font-size: 0.86em;
+.audience span {
+  display: inline-block;
+  animation: enter 0.55s ease-out;
 }
 @keyframes enter {
   from {
@@ -303,7 +312,7 @@
     font-size: 13px;
   }
   .hero h1 {
-    font-size: 6.8vw;
+    font-size: 6.1vw;
   }
 }
 @media (max-width: 920px) {
@@ -330,7 +339,7 @@
     grid-template-columns: repeat(2, 1fr);
   }
   .hero h1 {
-    font-size: 8.3vw;
+    font-size: 7.6vw;
   }
   .hero:before {
     background:
@@ -356,11 +365,11 @@
     width: 100%;
   }
   .hero h1 {
-    font-size: 9.95vw;
-    line-height: 1.08;
+    font-size: 9.6vw;
+    line-height: 1.1;
   }
   .hero h1 .long {
-    font-size: 0.8em;
+    font-size: 0.875em;
   }
   .hero p {
     font-size: 16px;
