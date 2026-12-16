@@ -15,7 +15,8 @@ from alken.markets import Archive
 
 from . import operator
 from .archive import prepare_pending
-from .http import application
+from .http import application, preview_application
+from .replay import LoadReplay
 from .service import APIError, CustomerService
 from .store import encode
 from .webhooks import send_next
@@ -49,6 +50,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="alken-customer.sqlite", help="customer database path")
     sub = parser.add_subparsers(dest="command", required=True)
+    preview = sub.add_parser("preview", help="open the private load replay on this computer")
+    preview.add_argument("--port", default=8796, type=int)
+    preview.add_argument("--archive", default=".alken/rehearsal/miso/reports.sqlite")
     serve = sub.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", default=8080, type=int)
@@ -84,6 +88,15 @@ def main(argv=None):
         p.add_argument("--inputs", required=True, type=Path)
     operator.add_commands(sub)
     args = parser.parse_args(argv)
+    if args.command == "preview":
+        app = preview_application(Archive(args.archive))
+        with make_server("127.0.0.1", args.port, app, server_class=ConcurrentServer) as server:
+            print(f"Load replay at http://127.0.0.1:{server.server_port}/", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
     signer = None
     if getattr(args, "owner_wallet", None):
         from alken.chain.signing import sign
@@ -116,14 +129,14 @@ def main(argv=None):
     except (APIError, Pending, OSError, ValueError, TypeError, KeyError) as error:
         parser.exit(1, str(error) + "\n")
     stop = threading.Event()
-    with make_server(
-        args.host, args.port, application(service), server_class=ConcurrentServer
-    ) as server:
+    archive = Archive(args.archive) if args.archive else None
+    app = application(service, replay=LoadReplay(archive) if archive else None)
+    with make_server(args.host, args.port, app, server_class=ConcurrentServer) as server:
         background = threading.Thread(target=worker, args=(service, stop), daemon=True)
         background.start()
-        if args.archive:
+        if archive:
             threading.Thread(
-                target=fallback_worker, args=(service, Archive(args.archive), stop), daemon=True
+                target=fallback_worker, args=(service, archive, stop), daemon=True
             ).start()
         try:
             server.serve_forever()

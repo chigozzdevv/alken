@@ -3,8 +3,11 @@
 import json
 import logging
 from http import HTTPStatus
+from importlib.resources import files
 from urllib.parse import parse_qs
 
+from . import replay as replay_api
+from .replay import MISO, LoadReplay
 from .service import APIError
 from .store import encode
 
@@ -42,7 +45,15 @@ def _body(env):
     return data
 
 
-def application(service):
+def _replay_route(replay, env):
+    if env["REQUEST_METHOD"] == "GET":
+        return 200, {"day": replay_api.yesterday(), "locations": MISO.locations}
+    if env["REQUEST_METHOD"] == "POST":
+        return 200, replay.run(_body(env))
+    raise APIError(405, "expected GET or POST")
+
+
+def application(service, *, replay=None):
     def route(env):
         method = env["REQUEST_METHOD"]
         path = env["PATH_INFO"].split("/")
@@ -76,6 +87,8 @@ def application(service):
                     subject, rest[2], body.get("input_revision"), body.get("proposal")
                 )
             raise APIError(404, "route not found")
+        if rest == ["replay"] and replay is not None:
+            return _replay_route(replay, env)
         if method == "POST" and rest == ["assets"]:
             return 201, service.register_asset(subject, _body(env))
         if len(rest) == 2 and rest[0] == "assets":
@@ -97,6 +110,10 @@ def application(service):
             return 200, service.events(subject, after)
         raise APIError(404, "route not found")
 
+    return _json_app(route)
+
+
+def _json_app(route):
     def dispatch(environ, start_response):
         try:
             status, out = route(environ)
@@ -115,6 +132,57 @@ def application(service):
                 ("Content-Length", str(len(raw))),
                 ("Cache-Control", "no-store"),
                 ("X-Content-Type-Options", "nosniff"),
+            ],
+        )
+        return [raw]
+
+    return dispatch
+
+
+def preview_application(archive):
+    """Loopback-only customer trial. No account, live service or worker is opened."""
+    replay = LoadReplay(archive, fetch_missing=True)
+    resources = files("alken_api").joinpath("preview")
+    pages = {
+        "/": ("index.html", "text/html; charset=utf-8"),
+        "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
+        "/replay.css": ("replay.css", "text/css; charset=utf-8"),
+        "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    }
+
+    def route(env):
+        if env["PATH_INFO"] == "/v1/replay":
+            return _replay_route(replay, env)
+        raise APIError(404, "route not found")
+
+    api = _json_app(route)
+
+    def dispatch(env, start_response):
+        host = env.get("HTTP_HOST", "")
+        port = env["SERVER_PORT"]
+        if (
+            host not in (f"127.0.0.1:{port}", f"localhost:{port}")
+            or env.get("HTTP_ORIGIN", f"http://{host}") != f"http://{host}"
+        ):
+            start_response("403 Forbidden", [("Content-Length", "0")])
+            return [b""]
+        path = env["PATH_INFO"]
+        if env["REQUEST_METHOD"] != "GET" or path not in pages:
+            return api(env, start_response)
+        name, content_type = pages[path]
+        raw = resources.joinpath(name).read_bytes()
+        start_response(
+            "200 OK",
+            [
+                ("Content-Type", content_type),
+                ("Content-Length", str(len(raw))),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                (
+                    "Content-Security-Policy",
+                    "default-src 'self'; frame-ancestors 'none'; "
+                    "object-src 'none'; base-uri 'none'; form-action 'none'",
+                ),
             ],
         )
         return [raw]

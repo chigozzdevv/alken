@@ -3,7 +3,7 @@
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
-from alken.rounds import MARKETS, for_market, intervals
+from alken.rounds import ACTIVE_LOCATIONS, MARKETS, for_market, intervals
 from alken.scenarios import validate_asset, validate_customer_constraints, validate_public
 
 PUBLIC_CONSENT = "publish-equipment-starting-state-submissions-and-scores"
@@ -35,7 +35,7 @@ def num(value, *, low=None, high=None):
 def asset_spec(spec):
     fields(spec, {"template", "market", "location", "asset"})
     market, loc, kind = spec["market"], spec["location"], spec["template"]
-    if market not in MARKETS or loc not in MARKETS[market].locations:
+    if market not in ACTIVE_LOCATIONS or loc != ACTIVE_LOCATIONS[market]:
         raise ValueError("unsupported market or location")
     equipment = deepcopy(spec["asset"])
     if not isinstance(equipment, dict):

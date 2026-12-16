@@ -33,9 +33,9 @@ DAY = "2026-12-23"
 DA = "day-ahead"
 RT = "real-time"
 SPEC = {
-    "market": "ercot",
+    "market": "caiso",
     "template": "storage",
-    "location": "HB_NORTH",
+    "location": "TH_NP15_GEN-APND",
     "asset": {
         "power_mw": 20,
         "energy_mwh": 40,
@@ -50,7 +50,7 @@ class CustomerServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.r = for_market(DAY, "ercot", DA)
+        self.r = for_market(DAY, "caiso", DA)
         self.now = self.r.seed_at - timedelta(hours=2)
         self.owner = ReplayKey()
         self.planner = ReplayKey().ss58_address
@@ -91,7 +91,7 @@ class CustomerServiceTests(unittest.TestCase):
         self.s.put_inputs("ada", self.ast, DAY, RT, INPUT)
         self.s.publish_ranking(
             DA,
-            "ercot",
+            "caiso",
             "storage",
             [{"eligible": True, "score": 0.5, "hotkey": self.planner}],
             reference="verified-public-score-window",
@@ -170,7 +170,7 @@ class CustomerServiceTests(unittest.TestCase):
         d = self.s.schedule("ada", self.ast, DAY, DA)
         self.assertEqual(d["source"], "baseline")
         self.assertEqual(d["net_mw"], ["0.000"] * 24)
-        self.now = for_market(DAY, "ercot", RT).commit_at
+        self.now = for_market(DAY, "caiso", RT).commit_at
         self.assertEqual(self.s.schedule("ada", self.ast, DAY, RT)["status"], "unavailable")
         self.assertEqual(self.s.schedule("ada", self.ast, DAY, DA)["plan_id"], d["plan_id"])
 
@@ -181,18 +181,23 @@ class CustomerServiceTests(unittest.TestCase):
 
         def retain(value, when, day):
             rows = normalized(
-                "ercot",
+                "caiso",
                 DA,
                 day,
-                "HB_NORTH",
+                "TH_NP15_GEN-APND",
                 "price",
-                [(t, value) for t in intervals(day, "ercot", DA)],
+                [(t, value) for t in intervals(day, "caiso", DA)],
             )
             revision = archive.put(canonical(rows))
             with closing(sqlite3.connect(archive.path)) as db, db:
                 db.execute(
                     "INSERT INTO observations(series,observed,digest,sources) VALUES(?,?,?,?)",
-                    (f"ercot/day-ahead/HB_NORTH/price/{day}", when.isoformat(), revision, "[]"),
+                    (
+                        f"caiso/day-ahead/TH_NP15_GEN-APND/price/{day}",
+                        when.isoformat(),
+                        revision,
+                        "[]",
+                    ),
                 )
 
         retain(8, self.now - timedelta(minutes=2), source_day)
@@ -214,7 +219,7 @@ class CustomerServiceTests(unittest.TestCase):
     def test_certified_window_clears_previous_pair_when_no_longer_eligible(self):
         self.s.publish_ranking(
             DA,
-            "ercot",
+            "caiso",
             "storage",
             [{"hotkey": self.planner, "score": "0.5", "eligible": True}],
             reference="prior",
@@ -236,7 +241,7 @@ class CustomerServiceTests(unittest.TestCase):
         self.assertEqual(first["eligible_pairs"], 0)
         self.assertEqual(publish(), first)
         current = next(
-            r for r in self.s.leaderboard() if r["market"] == "ercot" and r["template"] == "storage"
+            r for r in self.s.leaderboard() if r["market"] == "caiso" and r["template"] == "storage"
         )
         self.assertEqual(current["scores"], [])
         self.assertEqual(current["reference"], first["reference"])
@@ -286,6 +291,12 @@ class CustomerServiceTests(unittest.TestCase):
         )
 
     def test_public_round_proof_and_certificate_required(self):
+        self.check_public_delivery(False)
+
+    def test_individual_public_certificate_delivers_same_schedule(self):
+        self.check_public_delivery(True)
+
+    def check_public_delivery(self, individual):
         with self.assertRaises(ValueError):
             self.s.put_inputs("ada", self.ast, DAY, DA, {**INPUT, "visibility": "public"})
         self.s.put_inputs(
@@ -303,25 +314,26 @@ class CustomerServiceTests(unittest.TestCase):
             {
                 "price": "20",
                 "minutes": 60,
-                "market": "ercot",
-                "location": "HB_NORTH",
+                "market": "caiso",
+                "location": "TH_NP15_GEN-APND",
                 "currency": "USD",
                 "product": "da",
                 "interval_start": t.isoformat(),
             }
-            for t in intervals(DAY, "ercot", DA)
+            for t in intervals(DAY, "caiso", DA)
         ]
         directory = Path(self.tmp.name) / "evidence"
         fixture = certify_fixture_round(
             scenarios,
             {"alice": [props]},
+            individual=individual,
             commit_at=self.r.commit_at,
             checkpoint_at=self.r.checkpoint("storage"),
             sources={
                 "prices": prices,
                 "baseline_prices": [
                     dict(row, interval_start=t.isoformat())
-                    for row, t in zip(prices, intervals("2026-12-20", "ercot", DA), strict=True)
+                    for row, t in zip(prices, intervals("2026-12-20", "caiso", DA), strict=True)
                 ],
             },
             directory=directory,
@@ -333,7 +345,7 @@ class CustomerServiceTests(unittest.TestCase):
         miner = fixture["miner_keys"]["alice"]
         self.s.publish_ranking(
             DA,
-            "ercot",
+            "caiso",
             "storage",
             [{"hotkey": miner, "score": "0.75", "eligible": True}],
             reference="previous-window",
@@ -371,6 +383,19 @@ class CustomerServiceTests(unittest.TestCase):
             fixture["manifest"],
             tx["checkpoint_height"],
         )
+        if individual:
+            with self.assertRaises(ValueError):
+                self.s.settle_public(
+                    *settlement[:6],
+                    dict(fixture["manifest"], key=[*fixture["manifest"]["key"][:-1], "other"]),
+                    settlement[-1],
+                )
+            with self.assertRaises(Pending):
+                self.s.settle_public(
+                    *settlement[:6],
+                    dict(fixture["manifest"], result_digest="00" * 32),
+                    settlement[-1],
+                )
 
         def delayed(*args, **kwargs):
             # The normal API may read the immutable issued-plan cashflow while
@@ -466,7 +491,7 @@ class CustomerServiceTests(unittest.TestCase):
         miner = fixture["miner_keys"]["planner"]
         restarted.publish_ranking(
             DA,
-            "ercot",
+            "caiso",
             "storage",
             [{"eligible": True, "hotkey": miner, "score": 1}],
             reference="prior-ranking",

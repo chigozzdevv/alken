@@ -8,7 +8,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from alken.protocol import bundle_hash, opt_in_message
-from alken.rounds import MARKETS, for_market, get, on
+from alken.rounds import ACTIVE_LOCATIONS, MARKETS, for_market, get, on
 from alken.scoring import BenchmarkUnavailable, baseline, best
 from alken.simulator import MODEL_VERSION, project, settle
 
@@ -215,7 +215,7 @@ class CustomerService:
     def _write_rank(db, mechanism, market, template, rows, reference, at):
         if (
             mechanism not in {"day-ahead", "real-time"}
-            or market not in MARKETS
+            or market not in ACTIVE_LOCATIONS
             or template not in {"storage", "producer", "consumer"}
             or not reference
         ):

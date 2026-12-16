@@ -11,6 +11,29 @@ uv run alken-api --db customers.sqlite serve --archive markets.sqlite
 
 The server listens on `127.0.0.1:8080`. Supply the customer credential in `Authorization: Bearer <key>` or `X-API-Key`. Use a TLS reverse proxy for remote access. Protect the database and its WAL files as customer data.
 
+## Test yesterday’s load
+
+The local preview runs separately from the live service. After the [MISO setup](../../README.md#test-a-customer-load-against-yesterdays-miso-prices), start it with `make preview`. Open [Test your load](http://127.0.0.1:8796/). You can also run `uv run alken-api preview --archive FILE` from a complete local price archive without a MISO key.
+
+Use one steady kW value, 24 hourly values or 288 five-minute values in order from midnight MISO time (fixed UTC−05:00). Enter whole kW, including any inflexible load in the minimum. The first and last readings stay fixed. The planner can shift all other work across the day within the power limits and maximum change per five minutes. Hourly readings represent flat steps, so their jumps must also fit that limit.
+
+The planner uses 24 historical day-ahead prices and holds total energy constant, even at negative prices. Only after planning does Alken apply the 288 real-time prices to both schedules. Savings are the difference between the two daily wholesale charges rounded to cents. They may be negative. The trial excludes contract terms, retail charges, taxes, equipment control and bids. Archived prices can include subsequent corrections.
+
+On the regular service, `serve --archive FILE` enables the same calculation for authenticated customers. `GET /v1/replay` returns yesterday’s market date and supported locations. Use that date in `POST /v1/replay` with a JSON body like the following.
+
+```json
+{
+  "day": "2026-12-11",
+  "location": "ILLINOIS.HUB",
+  "usual_kw": [1000],
+  "min_kw": 500,
+  "max_kw": 1500,
+  "step_kw": 100
+}
+```
+
+The response includes both 288-point schedules, daily energy, shifted energy, costs, model version and report digests. The service reads the latest archived edition for each series and returns HTTP 503 if either is incomplete or unavailable. Only the local preview can fetch missing reports with the server-side MISO key. It requests the hub and date without sending customer readings. The trial neither stores a job nor contacts miners or validators. To replay an already issued schedule, use the asset results endpoint below.
+
 ## Register equipment and request a schedule
 
 Send the following JSON to `POST /v1/assets` using `Content-Type: application/json`. Save the returned asset ID.
@@ -65,6 +88,10 @@ uv run alken-api --db customers.sqlite settle-private --asset "$ASSET" --day "$D
 ```
 
 The results endpoint exposes the delivered plan’s cashflow once its inputs are verified. `comparison_status` reports `ready`, `pending` or `unavailable` separately for the historical baseline and hindsight. A private job with no eligible historical baseline has an unavailable baseline. A comparison that exhausts its optimization time stays pending. Rerun the same settlement command and source revision with a longer per-comparison allowance, for example `--solver-seconds 300`. Completed comparisons and the issued plan’s cashflow stay fixed. For a GB position with contracted volumes but missing contract prices, the result reports the imbalance component and leaves total profit null.
+
+### Public settlement verification
+
+The public operator checks the signed opt-in list, the frozen asset and the finalized proof for that scenario. It replays the submission and verifies the result digest before applying prices to the delivered plan. Older group certificates remain readable. Conflicting formats or missing quorum keep the job pending. The private path stays separate.
 
 ## Delivery notifications
 

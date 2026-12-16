@@ -5,11 +5,12 @@ import json
 from datetime import UTC, datetime
 
 from alken.catalog import from_snapshots
-from alken.chain.evidence import Pending, Store
+from alken.chain.evidence import Pending, Store, digest
+from alken.chain.settlement import certified_digest, settlement_key
 from alken.chain.node import add_node_options, context, history, receipt_history
 from alken.chain.signing import verify
 from alken.chain.subtensor import Subtensor
-from alken.evaluation import Journal
+from alken.evaluation import Journal, prove_scenario
 from alken.markets import Archive
 from alken.rounds import as_day, get
 from alken.scenarios import derive, verify_public_assets
@@ -114,9 +115,33 @@ async def run_connected(service, args, chain):
     )
     scenarios = derive(r, ctx.seed, public)
     events, _ = await history(chain, ctx, state, r.seed_at.timestamp())
-    expected = from_snapshots(
-        ctx, events, state, Archive(args.archive), r.id, s["market"], s["template"], scenarios
+    if [item for item in scenarios if item["id"] == s["id"]] != [s]:
+        raise ValueError("customer job differs from the signed public registry")
+    key = settlement_key(
+        ctx, r.id, s["market"], s["template"], int(r.checkpoint(s["template"]).timestamp())
     )
+    single = certified_digest(ctx, events, [*key, s["id"]], checkpoint_height)
+    grouped = certified_digest(ctx, events, key, checkpoint_height)
+    if single and grouped:
+        raise Pending("overlapping scenario and group certificates")
+    if not (single or grouped):
+        raise Pending("waiting for a certified public result")
+    expected = from_snapshots(
+        ctx,
+        events,
+        state,
+        Archive(args.archive),
+        r.id,
+        s["market"],
+        s["template"],
+        [s] if single else scenarios,
+    )
+    if single:
+        expected = prove_scenario(
+            ctx, events, state, expected, s, solver_seconds=args.solver_seconds
+        )
+        if digest(expected) != single:
+            raise Pending("local scenario proof differs from the finalized certificate")
     return service.settle_public(
         args.asset,
         s["day"],
