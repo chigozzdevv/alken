@@ -13,7 +13,7 @@ The server listens on `127.0.0.1:8080`. Supply the customer credential in `Autho
 
 ## Test yesterday’s load
 
-The local preview runs separately from the live service. After the [MISO setup](../../README.md#test-a-customer-load-against-yesterdays-miso-prices), start it with `make preview`. Open [Test your load](http://127.0.0.1:8796/). You can also run `uv run alken-api preview --archive FILE` from a complete local price archive without a MISO key.
+The local preview runs separately from the live service. After the [MISO setup](../README.md#test-a-customer-load-against-yesterdays-miso-prices), start it with `make preview`. Open [Test your load](http://127.0.0.1:8796/). You can also run `uv run alken-api preview --archive FILE` from a complete local price archive without a MISO key.
 
 Use one steady kW value, 24 hourly values or 288 five-minute values in order from midnight MISO time (fixed UTC−05:00). Enter whole kW, including any inflexible load in the minimum. The first and last readings stay fixed. The planner can shift all other work across the day within the power limits and maximum change per five minutes. Hourly readings represent flat steps, so their jumps must also fit that limit.
 

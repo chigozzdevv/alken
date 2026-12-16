@@ -695,132 +695,46 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories. The tree below describes the design, including planned deployment tooling and proposed module names.
+The Python SDK and three services run in a uv workspace. The documentation site runs in the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories. The current layout keeps the public website and customer preview in their original client locations.
 
 ```text
 alken/
-├── apps/                               Programs people run
-│   ├── docs/                           Docs website (Next.js, Fumadocs), exported as static files
-│   ├── miner/                          Reference miner, run as `alken-miner`
-│   │   ├── pyproject.toml
-│   │   ├── src/miner/
-│   │   │   ├── main.py                 Command line: wallet, hotkey, network, planner, clock
-│   │   │   ├── loop.py                 Each round: scenarios → plan → commit → reveal
-│   │   │   ├── server.py               HTTPS endpoint validators pull reveals from
-│   │   │   ├── push.py                 Pushes reveals to validators
-│   │   │   └── planners/
-│   │   │       ├── reference.py        Copies yesterday's best plan (the baseline)
-│   │   │       ├── forecast.py         A simple forecast-then-optimise planner
-│   │   │       ├── copier.py           Test miner: reuses other miners' revealed plans
-│   │   │       └── late.py             Test miner: reveals after the window
-│   │   └── tests/test.py
-│   ├── validator/                      Validator, run as `alken-validator`
-│   │   ├── pyproject.toml
-│   │   ├── src/validator/
-│   │   │   ├── main.py                 Command line: wallet, hotkey, network, clock
-│   │   │   ├── loop.py                 Public receipts → certified inputs → scores → weights
-│   │   │   ├── server.py               Receives pushed and relayed reveals
-│   │   │   ├── collect.py              Pulls reveals from miners and checks them against hashes
-│   │   │   ├── relay.py                Shares valid reveals with other validators
-│   │   │   └── store.py                SQLite: commitments, receipt proofs, manifests, reveals and scores
-│   │   └── tests/test.py
-│   └── api/                            Owner service, run as `alken-api`
-│       ├── pyproject.toml
-│       ├── src/api/
-│       │   ├── main.py
-│       │   ├── routes/
-│       │   │   ├── assets.py           Register, read and remove assets
-│       │   │   ├── schedules.py        Delivered schedules
-│       │   │   ├── results.py          Modeled result linked to its delivered plan
-│       │   │   ├── webhooks.py         Tell customers when a schedule is ready
-│       │   │   ├── customers.py        Public opt-in list for the round
-│       │   │   └── leaderboard.py      Public scores
-│       │   ├── delivery.py             Selects, projects and stores the delivered plan by asset, day and mechanism
-│       │   └── store.py                SQLite: authorizations, frozen inputs, private jobs, plans and results
-│       └── tests/test.py
-├── packages/                           Libraries
-│   ├── alken/                          The SDK, shared by the miner, validator and API
-│   │   ├── pyproject.toml
-│   │   ├── src/alken/
-│   │   │   ├── protocol/               Data shapes and the wire format
-│   │   │   │   ├── scenario.py         Scenario, and the Storage, Producer and Consumer assets
-│   │   │   │   ├── schedule.py         Schedule, Bundle, Reveal
-│   │   │   │   ├── price.py            PriceRow
-│   │   │   │   ├── canonical.py        Canonical JSON
-│   │   │   │   ├── commit.py           The commitment hash
-│   │   │   │   └── planner.py          The Planner interface miners implement
-│   │   │   ├── rounds/
-│   │   │   │   ├── table.py            The four rounds: markets, commit, reveal and scoring times
-│   │   │   │   ├── calendar.py         Each market's time zone and its 23-, 24- or 25-hour days
-│   │   │   │   └── clock.py            The real clock, and a replay clock for past days
-│   │   │   ├── scenarios/
-│   │   │   │   ├── seed.py             The seed block and the u_j random numbers
-│   │   │   │   ├── ranges.py           Asset ranges and locations
-│   │   │   │   ├── derive.py           Public scenarios from the seed and the opt-in list
-│   │   │   │   └── customers.py        Verifies the signed public opt-in list
-│   │   │   ├── markets/
-│   │   │   │   ├── base.py             The Adapter interface every market implements
-│   │   │   │   ├── ercot.py  caiso.py  pjm.py  miso.py  spp.py  nyiso.py
-│   │   │   │   ├── isone.py  ieso.py  nem.py  wem.py  gb.py
-│   │   │   │   ├── generation.py       Solar and wind output for producer scenarios
-│   │   │   │   └── cache.py            Local price cache in ~/.alken
-│   │   │   ├── simulator/
-│   │   │   │   ├── storage.py  producer.py  consumer.py
-│   │   │   │   └── run.py              Project the plan, then settle it against certified inputs
-│   │   │   ├── scoring/
-│   │   │   │   ├── benchmark.py        Best plan in hindsight, with HiGHS
-│   │   │   │   ├── baseline.py         Replays the most recent complete day's best plan
-│   │   │   │   ├── score.py            Market/template scores within each mechanism
-│   │   │   │   ├── window.py           The 14-day window and eligibility
-│   │   │   │   ├── duplicates.py       Near-duplicate links and groups
-│   │   │   │   └── weights.py          Squared weights, group sharing, burn
-│   │   │   ├── chain/                  The only code that imports bittensor
-│   │   │   │   ├── client.py           Connect, metagraph, block hashes and timestamps
-│   │   │   │   ├── commitments.py      Post and read commitments
-│   │   │   │   ├── weights.py          Set weights per mechanism, with commit-reveal
-│   │   │   │   ├── serve.py            Publish an endpoint on chain
-│   │   │   │   └── auth.py             Sign and verify HTTP requests with hotkeys
-│   │   │   └── config.py               Settings from flags and environment variables
-│   │   └── tests/                      One folder per module, each with a test.py
-│   └── testkit/                        Fake chain, sample prices and scenarios for tests
-│       ├── pyproject.toml
-│       ├── src/testkit/
-│       └── tests/test.py
-├── tests/                              End-to-end: a full round on a local chain
+├── apps/
+│   ├── demo/                 Public testnet dashboard
+│   └── docs/                 Website and documentation
+├── server/
+│   ├── src/alken_api/
+│   │   ├── workflows/        Assets, proposals, delivery, settlement and rankings
+│   │   └── preview/          Local load replay
+│   └── tests/
+├── subnet/
+│   ├── miner/src/miner/
+│   └── validator/src/validator/
+├── sdk/src/alken/
+│   ├── chain/
+│   ├── markets/
+│   ├── scoring/
+│   └── simulator/
 ├── deploy/
-│   ├── localnet/                       Starts a local subtensor chain with Docker
-│   ├── subnet/                         Owner scripts: create the subnet, set its settings, register hotkeys
-│   └── docker/                         Images and compose files for the validator and the API
-├── .github/workflows/verify.yaml       CI: lint, type check, tests, docs build
-├── pyproject.toml                      uv workspace, plus ruff, mypy and pytest settings
-├── uv.lock
-├── .python-version                     3.13
-├── Makefile                            sync, format, lint, type, test, verify, localnet
-├── package.json                        Root scripts for the docs website
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-├── firebase.json                       Hosting for the docs website
-├── .firebaserc
-├── .env.example                        Wallet names, network and endpoints; no secrets
-├── .gitignore
-├── alken.md                            This file
-├── README.md
-└── LICENSE                             MIT
+│   ├── localnet/
+│   └── testnet/
+├── examples/
+└── tests/
 ```
 
 **Where each component lives:**
 
 | Component | Folder |
 |---|---|
-| Miner | `apps/miner` |
-| Validator | `apps/validator` |
-| Customer API and leaderboard | `apps/api` |
-| Scenario generator | `packages/alken/src/alken/scenarios` and `rounds` |
-| Simulator | `packages/alken/src/alken/simulator` |
-| Scoring, baseline and benchmark | `packages/alken/src/alken/scoring` |
-| Price adapters | `packages/alken/src/alken/markets` |
-| Wire format and hashes | `packages/alken/src/alken/protocol` |
-| Bittensor calls | `packages/alken/src/alken/chain` |
+| Miner | `subnet/miner` |
+| Validator | `subnet/validator` |
+| Customer API and leaderboard | `server` |
+| Scenario generator | `sdk/src/alken/scenarios` and `rounds` |
+| Simulator | `sdk/src/alken/simulator` |
+| Scoring, baseline and benchmark | `sdk/src/alken/scoring` |
+| Price adapters | `sdk/src/alken/markets` |
+| Wire format and hashes | `sdk/src/alken/protocol` |
+| Bittensor calls | `sdk/src/alken/chain` |
 | Docs website | `apps/docs` |
 
 **Dependency direction.** Apps depend on the SDK, never the other way round. Inside the SDK, `protocol` depends on nothing, and `chain` is the only module that imports bittensor:
@@ -828,7 +742,7 @@ alken/
 ```text
 protocol  ←  rounds  ←  scenarios  ←  markets  ←  simulator  ←  scoring
                                                                 ↑
-apps/miner, apps/validator, apps/api  →  the SDK modules above, plus chain
+subnet/miner, subnet/validator, server  →  the SDK modules above, plus chain
 ```
 
 ### 21. SDK shape
@@ -1037,7 +951,7 @@ Install uv and run `uv sync --locked` from the repository root. Install the docu
 | `make verify` | Run Python checks and tests, check documentation types and export the static site. |
 | `pnpm dev` | Run the documentation site locally. |
 
-The [local-chain exercise](deploy/localnet/) uses a disposable development subnet. The [customer service guide](apps/api/README.md) covers registration, private delivery, optional public enrollment and verified results. Checks cover signed receipts, independent replay, feasible operating plans, separate products, missed and idle schedules, daylight-saving changes, market revisions, delayed producer inputs, private authorization, restart recovery and GB contracted settlement.
+The [local-chain exercise](deploy/localnet/) uses a disposable development subnet. The [customer service guide](server/README.md) covers registration, private delivery, optional public enrollment and verified results. Checks cover signed receipts, independent replay, feasible operating plans, separate products, missed and idle schedules, daylight-saving changes, market revisions, delayed producer inputs, private authorization, restart recovery and GB contracted settlement.
 
 **Planned CI.** Every push and pull request will run `make verify`.
 
@@ -1118,8 +1032,8 @@ Dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 3. `alken.simulator`: storage, producer and consumer.
 4. `alken.scoring`: benchmark, baseline, scores, window, duplicates and weights.
 5. `alken.scenarios` and `alken.chain`.
-6. `apps/miner` and `apps/validator`, then a full round on a local chain.
-7. `apps/api`: the opt-in public list, private assignments, feasible plan delivery and public rankings.
+6. `subnet/miner` and `subnet/validator`, then a full round on a local chain.
+7. `server`: the opt-in public list, private assignments, feasible plan delivery and public rankings.
 
 **Test miners.** Our own hotkeys, each proving one part of the design:
 

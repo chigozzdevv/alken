@@ -18,7 +18,7 @@ uv run python -m alken.competition --archive .alken/prices.sqlite --day "$DAY" -
 
 Use a completed ISO date for `DAY`. The collector saves full operator reports, their normalized rows and prior observations. Re-run it for missing days. Some providers only retain recent preliminary reports. Add `--miso-week YYYY-MM-DD` to import MISO’s weekly final report by publication date. The December 7 report covers November 23–29, 2026. A historical replay can use later revisions, so it cannot establish that data arrived on time.
 
-The replay compares a reference miner, a price-based planner, a copied commitment, a duplicate planner and a late reveal. Two local signing identities independently reconstruct results. Use `--days 4` on both commands for a rolling comparison. Add `--rank-only` with the same `--day` and `--days` to verify both journals and recalculate scores and weights from the original enrollment date. Use a fresh state directory if the archive or test window changes. Incomplete runs exit with status 1 and identify missing scenarios. Keep these records separate from chain data. See [validator operation](apps/validator/README.md) for the network worker.
+The replay compares a reference miner, a price-based planner, a copied commitment, a duplicate planner and a late reveal. Two local signing identities independently reconstruct results. Use `--days 4` on both commands for a rolling comparison. Add `--rank-only` with the same `--day` and `--days` to verify both journals and recalculate scores and weights from the original enrollment date. Use a fresh state directory if the archive or test window changes. Incomplete runs exit with status 1 and identify missing scenarios. Keep these records separate from chain data. See [validator operation](subnet/validator/README.md) for the network worker.
 
 The December 9–12 rehearsal matched 201 of 216 scheduled scenarios across the two journals. On December 10, WEM returned 283 of 288 intervals, the MISO real-time report was unavailable and three NEM storage proofs exceeded the 25-second solve budget. The other three days each matched 54 of 54. The forecast and its duplicate split the day-ahead weight equally. The real-time mechanism assigned weight to the owner because no eligible strategy beat the baseline. This was an offline computation with no token transfers.
 
@@ -39,7 +39,7 @@ After `uv sync --locked`, put your [MISO Pricing API](https://data-exchange.miso
 
 Start the local customer preview with `make preview` and open [Test your load](http://127.0.0.1:8796/). Choose your MISO hub, enter a steady load or paste meter readings in kW, set your operating limits and select **Run replay**. The chart and CSV compare the same daily energy under your usual schedule and a plan made with day-ahead prices. Both use yesterday’s five-minute wholesale prices for the cost calculation.
 
-The preview runs on demand. It stores market reports locally and leaves your readings out of the customer database. See the [customer guide](apps/api/README.md#test-yesterdays-load) for assumptions and authenticated API access.
+The preview runs on demand. It stores market reports locally and leaves your readings out of the customer database. See the [customer guide](server/README.md#test-yesterdays-load) for assumptions and authenticated API access.
 
 ### Check one battery with two local validators
 
@@ -93,9 +93,9 @@ Alken registered on **Bittensor public testnet as subnet 713** at finalized bloc
 ## Project and checks
 
 - [Protocol and economics](alken.md)
-- [Shared simulator, scoring, market adapters and protocol](packages/alken/src/alken/)
-- [Miner setup and continuous operation](apps/miner/README.md) and [validator commands](apps/validator/src/validator/)
-- [Customer API](apps/api/), [local-chain exercise](deploy/localnet/) and [public testnet trial](deploy/testnet/README.md)
+- [Shared simulator, scoring, market adapters and protocol](sdk/src/alken/)
+- [Miner setup and continuous operation](subnet/miner/README.md) and [validator commands](subnet/validator/src/validator/)
+- [Customer API](server/), [local-chain exercise](deploy/localnet/) and [public testnet trial](deploy/testnet/README.md)
 - [Documentation site](apps/docs/) and [published design](https://aiken-hq.web.app/docs)
 
 Run `make test` for the Python suites. With pnpm installed, `pnpm install --frozen-lockfile` and `make verify` also check and build the documentation site. `pnpm dev` starts the local site. Credentials, private operating inputs and wallet files belong outside source control.

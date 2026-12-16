@@ -14,7 +14,7 @@ members = [
 [[package]]
 name = "alken"
 version = "0.1.0"
-source = { editable = "packages/alken" }
+source = { editable = "sdk" }
 dependencies = [
     { name = "bittensor" },
     { name = "cryptography" },
@@ -41,35 +41,35 @@ requires-dist = [
 [[package]]
 name = "alken-api"
 version = "0.1.0"
-source = { editable = "apps/api" }
+source = { editable = "server" }
 dependencies = [
     { name = "alken" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "alken", editable = "packages/alken" }]
+requires-dist = [{ name = "alken", editable = "sdk" }]
 
 [[package]]
 name = "alken-miner"
 version = "0.1.0"
-source = { editable = "apps/miner" }
+source = { editable = "subnet/miner" }
 dependencies = [
     { name = "alken" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "alken", editable = "packages/alken" }]
+requires-dist = [{ name = "alken", editable = "sdk" }]
 
 [[package]]
 name = "alken-validator"
 version = "0.1.0"
-source = { editable = "apps/validator" }
+source = { editable = "subnet/validator" }
 dependencies = [
     { name = "alken" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "alken", editable = "packages/alken" }]
+requires-dist = [{ name = "alken", editable = "sdk" }]
 
 [[package]]
 name = "alken-workspace"
@@ -89,10 +89,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "alken", editable = "packages/alken" },
-    { name = "alken-api", editable = "apps/api" },
-    { name = "alken-miner", editable = "apps/miner" },
-    { name = "alken-validator", editable = "apps/validator" },
+    { name = "alken", editable = "sdk" },
+    { name = "alken-api", editable = "server" },
+    { name = "alken-miner", editable = "subnet/miner" },
+    { name = "alken-validator", editable = "subnet/validator" },
 ]
 
 [package.metadata.requires-dev]

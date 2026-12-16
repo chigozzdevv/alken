@@ -406,21 +406,21 @@ class CustomerServiceTests(unittest.TestCase):
             raise BenchmarkUnavailable("time limit")
 
         with (
-            patch("alken_api.service.baseline", side_effect=delayed),
-            patch("alken_api.service.best", side_effect=delayed),
+            patch("alken_api.workflows.settlement.baseline", side_effect=delayed),
+            patch("alken_api.workflows.settlement.best", side_effect=delayed),
         ):
             pending = self.s.settle_public(*settlement)
         self.assertEqual(
             pending["comparison_status"], {"baseline": "pending", "hindsight": "pending"}
         )
         self.s = CustomerService(self.path, **self.options)
-        with patch("alken_api.service.baseline", side_effect=delayed):
+        with patch("alken_api.workflows.settlement.baseline", side_effect=delayed):
             partial = self.s.settle_public(*settlement)
         self.assertEqual(
             partial["comparison_status"], {"baseline": "pending", "hindsight": "ready"}
         )
         with patch(
-            "alken_api.service.best", side_effect=AssertionError("unexpected re-optimization")
+            "alken_api.workflows.settlement.best", side_effect=AssertionError("unexpected re-optimization")
         ):
             result = self.s.settle_public(*settlement, solver_seconds=120)
         self.assertEqual(result["comparison_status"], {"baseline": "ready", "hindsight": "ready"})
@@ -446,7 +446,7 @@ class CustomerServiceTests(unittest.TestCase):
             ast, DAY, RT, prices, source_day="2026-12-20", published_at=self.now, reference="past"
         )
         self.now = r.checkpoint("storage")
-        with patch("alken_api.service.best", side_effect=BenchmarkUnavailable("time limit")):
+        with patch("alken_api.workflows.settlement.best", side_effect=BenchmarkUnavailable("time limit")):
             partial = self.s.settle_plan(ast, DAY, RT, prices, reference="edition")
         self.assertEqual(
             partial["comparison_status"], {"baseline": "ready", "hindsight": "pending"}

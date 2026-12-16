@@ -5,7 +5,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = ["alken", "alken-api", "alken-miner", "alken-validator"]
 
 [tool.uv.workspace]
-members = ["packages/alken", "apps/api", "apps/miner", "apps/validator"]
+members = ["sdk", "server", "subnet/miner", "subnet/validator"]
 
 [tool.uv.sources]
 alken = { workspace = true }

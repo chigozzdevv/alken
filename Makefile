@@ -12,13 +12,13 @@ preview:
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
-	$(PYTHON) -m unittest discover -s apps/api/tests -v
+	$(PYTHON) -m unittest discover -s server/tests -v
 
 format:
-	.venv/bin/ruff format packages apps/miner apps/validator apps/api tests deploy
+	.venv/bin/ruff format sdk subnet/miner subnet/validator server tests deploy
 
 lint:
-	.venv/bin/ruff check --select E4,E7,E9,F packages apps/miner apps/validator apps/api tests deploy
+	.venv/bin/ruff check --select E4,E7,E9,F sdk subnet/miner subnet/validator server tests deploy
 
 verify: lint test
 	pnpm typecheck
