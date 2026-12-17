@@ -178,10 +178,9 @@ test('How Alken works follows one testnet battery from limits through settlement
   await expect(tab).toHaveAccessibleName('Connect your assets');
   await expect(panel).toContainText('20 of 40 MWh');
   await expect(panel).toContainText('91.8%');
-  await expect(panel.getByRole('link', { name: 'Testnet example' })).toHaveAttribute(
-    'href',
-    '/network/index.html?scenario=' + schedules.storage.scenario,
-  );
+  await expect(panel).toContainText('CAISO · NP15 trading hub');
+  await expect(panel.locator('time')).toHaveText('16 Dec 2026');
+  await expect(panel.getByRole('link', { name: 'Testnet example' })).toHaveCount(0);
   await tab.press('ArrowDown');
   await expect(tab).toHaveAccessibleName('Get your schedule');
   await expect(tab).toBeFocused();

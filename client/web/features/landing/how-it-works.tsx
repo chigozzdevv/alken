@@ -1,11 +1,10 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight } from 'lucide-react';
 import { AssetDetails } from '@/features/assets/asset-details';
 import { Chart } from '@/features/schedules/chart';
 import { ProfitComparison } from '@/features/schedules/profit-comparison';
-import { money, network, regions } from '@/lib/catalog';
+import { money, regions } from '@/lib/catalog';
 import { storage } from './schedules.json';
 import '@/styles/how-it-works.css';
 
@@ -143,12 +142,7 @@ export function HowItWorks() {
           aria-labelledby={`workflow-step-${index}`}
         >
           <div className="workflow-source">
-            <span>
-              {region?.code} · {region?.priceArea}
-            </span>
-            <a href={`${network}?scenario=${scenario}`}>
-              Testnet example <ArrowUpRight size={15} aria-hidden />
-            </a>
+            {region?.code} · {region?.priceArea}
           </div>
           <div className="workflow-view" key={index}>
             <time dateTime={day}>{operatingDay}</time>

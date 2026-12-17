@@ -82,8 +82,6 @@
   overflow: clip;
 }
 
-.workflow-source,
-.workflow-source a,
 .initial-energy,
 .workflow-example .details > div,
 .workflow-example .split,
@@ -95,20 +93,9 @@
 }
 
 .workflow-source {
-  padding: 12px var(--pad);
+  padding: 23px var(--pad);
   border-bottom: 1px solid var(--line);
   font-size: 14px;
-}
-
-.workflow-source a {
-  min-height: 44px;
-  font-weight: 500;
-  gap: 4px;
-}
-
-.workflow-source a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 
 .workflow-view {
@@ -252,7 +239,7 @@
     --pad: 5vw;
   }
   .workflow-source {
-    padding-block: 4px;
+    padding-block: 17px;
     font-size: 12px;
   }
   .workflow-view {
