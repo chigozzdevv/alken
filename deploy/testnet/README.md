@@ -45,9 +45,12 @@ Run these commands from the repository root using the locked Python environment.
 
 ```sh
 uv sync --all-packages --frozen
+uv run python -m deploy.testnet.preflight --day 2026-12-16
 uv run python -m deploy.testnet.status
 uv run python -m deploy.testnet.trial --first-day 2026-12-16 schedule
 ```
+
+Run `preflight` on each candidate host with a date that has ended in all six markets. It checks the testnet genesis, subnet registration and recent finalized block, the latest MISO interval, all nine daily price series and CAISO wind and solar generation. It uses a temporary archive and public feeds without a wallet or MISO subscription key. Each failed check appears separately in the JSON output and any failure returns a nonzero exit code. Compare the reported digests across hosts. A successful historical check still requires a live rehearsal to establish timely publication.
 
 The status command reads only the public wallet file and finalized state at the public testnet endpoint. Check `wallet_owned_subnets` for 713. The public display name was unset at registration, so a name search alone can miss it. The `owned_subnet_status` entries show the lifecycle state, first emission block, mechanism count and split, tempo, hotkey count and validator permits.
 
