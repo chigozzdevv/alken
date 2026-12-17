@@ -229,6 +229,8 @@ class DispatchTests(unittest.TestCase):
                     if state == model.start * model.scale:
                         best_cash = max(best_cash, cash)
             self.assertEqual(bound, best_cash)
+            plan = best(case, prices)
+            self.assertEqual(settle(case, plan, prices)["profit"], D(best_cash) / 1000)
 
     def test_producer_is_conditional_on_observed_output(self):
         s = scenario("producer")

@@ -132,10 +132,11 @@ def _battery_problem(model, scenario, battery, prices, generation, minutes):
         low = low.to_integral_value(rounding=ROUND_CEILING)
         high = high.to_integral_value(rounding=ROUND_FLOOR)
     previous = 0
-    actions, shares, order = [], [], []
+    actions, shares, order, charges = [], [], [], []
     objective = model.expr()
     for i, price in enumerate(prices):
         c = _integer(model, 0, power)
+        charges.append(c)
         d = _integer(model, 0, power)
         mode = _integer(model, 0, 1)
         model.addConstr(c <= power * mode)
@@ -174,6 +175,10 @@ def _battery_problem(model, scenario, battery, prices, generation, minutes):
         order.append(q)
     if battery.end is not None:
         model.addConstr(previous == float((battery.end - battery.start) * scale))
+        if battery.start == battery.end and b > 1:
+            # Equal endpoints imply a * charge = b * discharge with coprime a and b.
+            blocks = _integer(model, 0, power * len(prices) // b)
+            model.addConstr(sum(charges) == b * blocks)
     else:
         sqrt_eta = battery.efficiency.sqrt()
         a_value = max(prices) / sqrt_eta
