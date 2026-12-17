@@ -257,7 +257,9 @@ def standings(records, miners, registrations, day):
         window = [
             r
             for r in records
-            if r.scenario["product"] == product and since <= as_day(r.scenario["day"]) <= day
+            if r.scenario["source"] == "synthetic"
+            and r.scenario["product"] == product
+            and since <= as_day(r.scenario["day"]) <= day
         ]
         ranking = rank(window, registered, as_of=day, mechanism=mechanism, owner="owner")
         gaps = [r for r in window if r.hindsight > r.baseline]
@@ -265,10 +267,14 @@ def standings(records, miners, registrations, day):
         for key, uid in miners.items():
             valid = [r for r in window if key in r.profits and r.commit_time > registered[key]]
             score = ranking["scores"][key]
+            coverage = ranking["reliability"][key]
+            factor = coverage["factor"]
             rows.append(
                 {
                     "uid": uid,
-                    "valid": len(valid),
+                    "valid": coverage["valid"],
+                    "due": coverage["due"],
+                    "reliability": float(factor) if factor is not None else None,
                     "wins": sum(r.profits[key] > r.baseline for r in valid),
                     "days": len({r.scenario["day"] for r in valid if r.hindsight > r.baseline}),
                     "eligible": key in ranking["eligible"],
@@ -284,6 +290,8 @@ def standings(records, miners, registrations, day):
             group = r.scenario["market"] + "/" + r.scenario["template"]
             groups[group] = groups.get(group, 0) + int(r.hindsight > r.baseline)
         boards[mechanism] = {
+            "rule": ranking["rule"],
+            "scope": "matched-benchmarks",
             "rows": rows,
             "groups": groups,
             "total": len(window),

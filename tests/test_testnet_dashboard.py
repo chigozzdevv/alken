@@ -14,6 +14,7 @@ from alken.evaluation import Journal
 from alken.rounds import as_day
 from alken.scenarios import derive
 from alken.scoring import ScenarioResult
+from alken.scoring.performance import RANKING_RULE
 
 from deploy.testnet.dashboard import (
     credit_evidence,
@@ -114,13 +115,18 @@ class PublicReports(unittest.TestCase):
                     )
                 )
         early = standings(records[:3], miners, registrations, day)
+        self.assertEqual(early["day-ahead"]["rule"], RANKING_RULE)
+        self.assertEqual(early["day-ahead"]["scope"], "matched-benchmarks")
         self.assertIsNone(early["day-ahead"]["rows"][0]["score"])
         self.assertEqual(early["day-ahead"]["groups"], {"ieso/storage": 3})
         latest = standings(records, miners, registrations, day + timedelta(days=3))
         self.assertEqual(latest["real-time"]["total"], 0)
+        self.assertIsNone(latest["real-time"]["rows"][0]["reliability"])
         rows = latest["day-ahead"]["rows"]
         self.assertEqual([r["weight"] for r in rows], [0.5, 0.5, 0])
         self.assertEqual([r["eligible"] for r in rows], [True, True, False])
+        self.assertEqual([r["due"] for r in rows], [12, 12, 12])
+        self.assertEqual([r["reliability"] for r in rows], [1, 1, 0])
         self.assertEqual(rows[0]["wins"], 12)
         self.assertEqual(rows[2]["valid"], 0)
         self.assertEqual(

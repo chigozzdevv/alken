@@ -339,7 +339,7 @@ class RewardTests(unittest.TestCase):
     def test_absence_vs_idle_and_zero_gap(self):
         self.assertEqual(contribution(0, -100, 50), 100)
         self.assertEqual(contribution(None, -100, 50), -150)
-        self.assertEqual(contribution(-999, -100, 50), -150)
+        self.assertEqual(contribution(-999, -100, 50), -899)
         self.assertEqual(contribution(None, 0, 0), 0)
         with self.assertRaises(ValueError):
             contribution(20, 0, 10)

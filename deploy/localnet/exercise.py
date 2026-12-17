@@ -159,6 +159,7 @@ def reward_fixture(graph, miner, day, mechanism):
         commit_at = registered + timedelta(days=1 + index // 5)
         scenario = {
             "id": f"reward-fixture/{mechanism}/{index}",
+            "asset": {"power_mw": 1},
             "round": str(commit_at.date()),
             "day": str(commit_at.date()),
             "source": "synthetic",

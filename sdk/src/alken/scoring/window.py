@@ -9,6 +9,7 @@ from itertools import combinations
 from alken.simulator.model import ONE, ZERO, D, fixed_context, number
 
 from .optimizer import BenchmarkUnavailable
+from .performance import MIN_RELIABILITY_PERCENT, RANKING_RULE, Performance, rated_mw, rounded_score
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ def contribution(profit, baseline, hindsight):
     profit = number(profit)
     if profit > hindsight:
         raise BenchmarkUnavailable("submitted plan beats the certified benchmark")
-    return max(-gap, profit - baseline)
+    return profit - baseline
 
 
 def ranking_plan(scenario, issued_plan, settled_result):
@@ -123,8 +124,7 @@ def rank(records, registrations, *, as_of, mechanism, owner):
     ):
         raise ValueError("registration times must include an offset")
     start = end - timedelta(days=13)
-    # Store window totals keyed by miner, market and asset template.
-    totals = defaultdict(lambda: [0, ZERO, ZERO, ZERO])
+    totals = defaultdict(Performance)
     active = defaultdict(set)
     rounds = defaultdict(list)
     seen = set()
@@ -145,53 +145,56 @@ def rank(records, registrations, *, as_of, mechanism, owner):
         if gap < 0:
             raise BenchmarkUnavailable("hindsight below baseline; withhold the invalid scenario")
         rounds[s["round"]].append(r)
-        if not gap:
-            continue
+        mw = rated_mw(s)
         for miner, registered in registrations.items():
             if registered >= r.commit_time:
                 continue
             profit = r.profits.get(miner)
-            gain = contribution(profit, low, high)
-            bucket = totals[miner, s["market"], s["template"]]
-            bucket[0] += 1
-            bucket[1] += gain
-            bucket[2] += gap
-            bucket[3] += abs(high)
-            if profit is not None:
+            change = None if profit is None else contribution(profit, low, high)
+            totals[miner, s["market"], s["template"]].record(s["day"], gap, high, mw, change)
+            if profit is not None and gap:
                 active[miner].add(day)
     pairs = {key: {} for key in registrations}
-    for (miner, market, template), (n, gain, gap, scale) in totals.items():
-        if n >= 10 and gap > 0 and gap >= D("0.01") * scale:
-            pairs[miner][market, template] = gain / gap
+    metrics = {key: {} for key in registrations}
+    for (miner, market, template), history in totals.items():
+        metrics[miner][market, template] = history.summary()
+        score = history.score()
+        if score is not None:
+            pairs[miner][market, template] = score
     scores = {}
+    reliability = {}
     eligible = set()
     raw = {}
-    precision = D(".000001")
     for miner, groups in pairs.items():
+        # All certified cases count, including markets with too little opportunity to score.
+        histories = metrics[miner].values()
+        due = sum(m["due"] for m in histories)
+        valid = sum(m["valid"] for m in histories)
+        factor = D(valid) / due if due else None
+        reliability[miner] = {"due": due, "valid": valid, "factor": factor}
         markets = defaultdict(list)
         for (market, _), score in groups.items():
             markets[market].append(score)
         score = None
         if markets:
-            score = (sum(sum(x) / len(x) for x in markets.values()) / len(markets)).quantize(
-                precision
-            )
-            if len(active[miner]) >= 2:
+            score = rounded_score(sum(sum(x) / len(x) for x in markets.values()) / len(markets))
+            if len(active[miner]) >= 2 and valid * 100 >= MIN_RELIABILITY_PERCENT * due:
                 eligible.add(miner)
         scores[miner] = score
         if miner in eligible and score > 0:
-            raw[miner] = score**2
+            raw[miner] = score**2 * factor
     _share_duplicate_groups(raw, rounds)
     weights = {key: ZERO for key in registrations}
-    mass = sum(raw.values())
+    mass = sum(raw[key] for key in sorted(raw))
     if mass:
         weights.update({key: v / mass for key, v in raw.items()})
     else:
         weights[owner] = ONE
     return {
-        "pairs": {
-            k: {g: s.quantize(precision) for g, s in vals.items()} for k, vals in pairs.items()
-        },
+        "rule": RANKING_RULE,
+        "reliability": reliability,
+        "metrics": metrics,
+        "pairs": {k: {g: rounded_score(s) for g, s in vals.items()} for k, vals in pairs.items()},
         "scores": scores,
         "weights": weights,
         "eligible": eligible,
