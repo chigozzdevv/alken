@@ -10,10 +10,11 @@ from alken.chain.signing import ReplayKey
 from alken.markets import Archive, normalized
 from alken.protocol import canonical
 from alken.rounds import for_market, intervals
-from alken_api import CustomerService
+from alken_api import CustomerService, access
 from alken_api.archive import prepare_pending, settle_pending
 from alken_api.http import application
 from miner.private import PrivateMiner
+from ranking_helpers import qualified
 from test_customer_service import DA, DAY, INPUT, SPEC
 
 
@@ -36,7 +37,7 @@ class PrivatePipeline(unittest.TestCase):
             DA,
             "caiso",
             "storage",
-            [{"hotkey": self.planner, "score": 1, "eligible": True}],
+            [qualified(self.planner, self.service.now(), 1)],
             reference="window",
         )
         self.args = ("org", self.asset, DAY, DA)
@@ -68,6 +69,9 @@ class PrivatePipeline(unittest.TestCase):
         return revision
 
     def test_assigned_delivery_and_settlement_across_restart(self):
+        self.service.put_inputs(
+            "org", self.asset, DAY, DA, {**INPUT, "planner_selection": "automatic"}
+        )
         self.record("2026-12-21")
         prepare_pending(self.service, self.market)
         with make_server("127.0.0.1", 0, application(self.service)) as server:
@@ -77,6 +81,7 @@ class PrivatePipeline(unittest.TestCase):
             try:
                 worker = PrivateMiner(url, self.key, self.market, clock=self.service.now)
                 self.assertEqual(worker.once()["assigned"], 0)
+                access.configure(self.service, "org", self.asset, DA, {"planners": [self.planner]})
                 self.now = self.r.commit_at
                 self.assertEqual(worker.once(), {"assigned": 1, "submitted": 1})
                 self.assertEqual(worker.once()["assigned"], 0)
@@ -86,6 +91,8 @@ class PrivatePipeline(unittest.TestCase):
         self.now = self.r.reveal_at
         plan = self.service.schedule(*self.args)
         self.assertEqual(plan["source"], "miner")
+        self.assertEqual(plan["planner"], self.planner)
+        self.assertEqual(plan["selection"]["reference"], "window")
         self.assertEqual(settle_pending(self.service, self.market)["checked"], 0)
         self.now = self.r.checkpoint("storage")
         self.assertEqual(settle_pending(self.service, self.market)["pending"], 1)

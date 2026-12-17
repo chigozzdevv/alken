@@ -5,12 +5,13 @@ import logging
 from http import HTTPStatus
 from urllib.parse import parse_qs
 
-from . import accounts, portfolio, recurrence
+from . import access, accounts, portfolio, recurrence
 from . import replay as replay_api
 from .backtest import replay_asset
 from .markets import calendar, catalog, price_history, prices_for_day
 from .service import APIError
 from .store import encode
+from .validation import RISK_SETTINGS
 
 
 def _object(pairs):
@@ -128,6 +129,19 @@ def application(service, *, replay=None):
                 )
             raise APIError(404, "route not found")
         if (
+            method == "GET"
+            and len(rest) == 4
+            and rest[0] == "assets"
+            and rest[2] == "planner-performance"
+        ):
+            return 200, access.performance(service, subject, rest[1], rest[3])
+        if len(rest) == 4 and rest[0] == "assets" and rest[2] == "planner-access":
+            if method == "GET":
+                return 200, access.current(service, subject, rest[1], rest[3])
+            if method in ("PUT", "DELETE"):
+                body = _body(env) if method == "PUT" else {"planners": []}
+                return 200, access.configure(service, subject, rest[1], rest[3], body)
+        if (
             len(rest) == 4
             and rest[0] == "assets"
             and rest[2] == "recurrences"
@@ -149,8 +163,10 @@ def application(service, *, replay=None):
                 return 200, portfolio.history(service, subject, query, asset=rest[1])
             if rest == ["billing", "usage"]:
                 return 200, portfolio.usage(service, subject)
-        if method == "GET" and rest == ["planners"]:
-            return 200, service.available_planners()
+            if rest == ["planners"]:
+                return 200, service.available_planners(
+                    owner=subject, **portfolio._query(query, RISK_SETTINGS)
+                )
         if method == "GET" and rest and rest[0] == "markets":
             return 200, _market_route(rest, replay, service.clock(), query)
         if method == "POST" and rest == ["replay", "assets"]:

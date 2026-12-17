@@ -14,7 +14,7 @@ from alken.simulator import MODEL_VERSION, project, settle
 
 from .errors import APIError
 from .markets import resolve, snapshot
-from .validation import asset_spec, fields, operating_job
+from .validation import PLANNER_SETTINGS, asset_spec, fields, operating_job
 
 _capacity = BoundedSemaphore(1)
 
@@ -23,8 +23,8 @@ def replay_asset(archive, body, now):
     fields(body, {"spec", "day", "mechanism", "inputs"}, {"usual"})
     spec = asset_spec(body["spec"])
     day, product, inputs = body["day"], body["mechanism"], body["inputs"]
-    if not isinstance(inputs, dict) or any(
-        k in inputs for k in ("consent", "authorized_planners", "visibility")
+    if not isinstance(inputs, dict) or {"consent", "visibility", *PLANNER_SETTINGS}.intersection(
+        inputs
     ):
         raise ValueError("replay does not accept publication or assignment options")
     r, s = operating_job(spec, day, product, inputs, "replay")

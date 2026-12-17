@@ -6,45 +6,44 @@ from alken.scoring import baseline
 from alken.scoring.optimizer import private_candidate
 from alken.simulator import MODEL_VERSION, project
 
+from .. import private_history
+from ..access import approved_planners
 from ..errors import APIError
+from ..selection import candidates
 from ..store import digest, encode
 
 
 class Delivery:
-    def _freeze(self, db, row):
+    def _freeze(self, db, row, now):
         if row["ranking"] is not None:
             return
         s = json.loads(row["scenario"])
         cutoff = row["commit_at"]
-        ranking = db.execute(
-            """SELECT scores FROM rankings WHERE mechanism=? AND market=? AND
-                             template=? AND at<? ORDER BY at DESC LIMIT 1""",
-            (row["mechanism"], s["market"], s["template"], cutoff),
-        ).fetchone()
-        ranked = (
-            [r for r in json.loads(ranking["scores"]) if r.get("eligible", True)] if ranking else []
+        group = (row["mechanism"], s["market"], s["template"])
+        inputs = json.loads(row["inputs"])
+        private = row["visibility"] == "private"
+        ranked, decision = candidates(
+            db, group, cutoff, inputs, private=private, freeze=True, owner=row["owner"]
         )
         assigned = None
-        if row["visibility"] == "private":
-            allowed = set(json.loads(row["inputs"]).get("authorized_planners", []))
-            for item in ranked:
-                candidate = item["hotkey"]
-                if candidate in allowed:
-                    choice = db.execute(
-                        "SELECT available,expires FROM planners WHERE hotkey=? AND at<? ORDER BY at DESC LIMIT 1",
-                        (candidate, cutoff),
-                    ).fetchone()
-                    if choice and choice[0] and (choice[1] is None or choice[1] > cutoff):
-                        assigned = candidate
-                        break
+        if private:
+            if inputs.get("planner_selection") == "automatic":
+                allowed = approved_planners(db, row["asset"], row["mechanism"], cutoff)
+            else:
+                allowed = set(inputs.get("authorized_planners", []))
+            ranked = [item for item in ranked if item["hotkey"] in allowed]
+            if ranked and now < row["close_at"]:
+                assigned = ranked[0]["hotkey"]
+                private_history.reserve(db, row["owner"], group, row, assigned)
         db.execute(
-            "UPDATE jobs SET ranking=?, assigned=? WHERE id=?",
-            (encode(ranked), assigned, row["id"]),
+            "UPDATE jobs SET ranking=?, assigned=?, selection=? WHERE id=?",
+            (encode(ranked), assigned, encode(decision), row["id"]),
         )
 
     def _deliver(self, db, row, now):
         scenario = json.loads(row["scenario"])
         candidate = None
+        chosen = row["assigned"]
         if row["visibility"] == "private" and row["private_proposal"]:
             candidate = json.loads(row["private_proposal"])
         elif row["visibility"] == "public":
@@ -54,6 +53,7 @@ class Delivery:
                     (row["id"], entry["hotkey"], row["close_at"]),
                 ).fetchone()
                 if record:
+                    chosen = entry["hotkey"]
                     candidate = {
                         "reference": record["reference"],
                         "plan": json.loads(record["proposal"]),
@@ -104,6 +104,24 @@ class Delivery:
                 data["public_submission"] = json.loads(evidence[0])
             if scenario["template"] == "producer":
                 data["policy"] = "interval-observed-generation"
+        if row["selection"]:
+            selection = json.loads(row["selection"])
+            if row["assigned"] and row["visibility"] == "private":
+                if not row["private_proposal"]:
+                    private_history.record(db, row["id"], now, "missed")
+                elif not row["baseline"]:
+                    private_history.record(db, row["id"], now, "unrated")
+            if source == "miner" and candidate:
+                selected = next(
+                    item for item in json.loads(row["ranking"]) if item["hotkey"] == chosen
+                )
+                selection.update(
+                    adjusted_per_mw=selected["adjusted_per_mw"], metrics=selected["metrics"]
+                )
+                if "private_history" in selected:
+                    selection["private_history"] = selected["private_history"]
+            data["selection"] = selection
+        if candidate:
             data["plan_id"] = "plan_" + digest(data)
         db.execute(
             "UPDATE jobs SET delivery=? WHERE id=? AND delivery IS NULL", (encode(data), row["id"])
@@ -128,9 +146,11 @@ class Delivery:
         with self.store.connection(write=True) as db:
             now = self.now()
             for row in db.execute(
-                "SELECT * FROM jobs WHERE ranking IS NULL AND commit_at<=?", (now,)
+                """SELECT j.*, a.owner FROM jobs j JOIN assets a ON a.id=j.asset
+                   WHERE j.ranking IS NULL AND j.commit_at<=? ORDER BY j.commit_at,j.rowid""",
+                (now,),
             ).fetchall():
-                self._freeze(db, row)
+                self._freeze(db, row, now)
             for row in db.execute(
                 "SELECT * FROM jobs WHERE delivery IS NULL AND close_at<=?", (now,)
             ).fetchall():

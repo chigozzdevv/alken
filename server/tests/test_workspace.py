@@ -16,9 +16,8 @@ from alken_api import CustomerService
 from alken_api.http import application
 from alken_api.recurrence import schedule_pending
 from alken_api.replay import LoadReplay
-
+from ranking_helpers import qualified
 from test_customer_service import DA, DAY, INPUT, SPEC
-
 
 FACTORY = {
     "profile": "factory",
@@ -304,8 +303,8 @@ class Workspace(unittest.TestCase):
             "caiso",
             "storage",
             [
-                {"hotkey": planner, "score": 0.6, "eligible": True},
-                {"hotkey": second, "score": 0.7, "eligible": False},
+                qualified(planner, self.service.now(), 0.6),
+                {**qualified(second, self.service.now(), 0.7), "eligible": False},
             ],
             reference="rank",
         )

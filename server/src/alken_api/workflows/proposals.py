@@ -13,6 +13,8 @@ class Proposals:
     def set_available(self, hotkey, available, lease_seconds=None):
         if type(available) is not bool:
             raise ValueError("available must be true or false")
+        if available and lease_seconds is None:
+            lease_seconds = 300
         if lease_seconds is not None and (
             type(lease_seconds) is not int or not 1 <= lease_seconds <= 600
         ):

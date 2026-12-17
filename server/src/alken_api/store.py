@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, spec TEXT NOT NULL, stopped REAL
 );
 CREATE INDEX IF NOT EXISTS owner_assets ON assets(owner);
+CREATE TABLE IF NOT EXISTS planner_access (
+    id INTEGER PRIMARY KEY, asset TEXT NOT NULL REFERENCES assets(id),
+    mechanism TEXT NOT NULL, at REAL NOT NULL, planners TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS planner_access_history ON planner_access(asset, mechanism, at, id);
 CREATE TABLE IF NOT EXISTS planners (
     hotkey TEXT NOT NULL, at REAL NOT NULL, available INTEGER NOT NULL,
     PRIMARY KEY (hotkey, at)
@@ -49,15 +54,29 @@ CREATE TABLE IF NOT EXISTS rankings (
     at REAL NOT NULL, scores TEXT NOT NULL, reference TEXT NOT NULL,
     PRIMARY KEY (mechanism, market, template, at)
 );
+CREATE TABLE IF NOT EXISTS ranking_checks (
+    mechanism TEXT NOT NULL, market TEXT NOT NULL, template TEXT NOT NULL,
+    reference TEXT NOT NULL, at REAL NOT NULL,
+    PRIMARY KEY (mechanism, market, template, reference, at)
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, asset TEXT NOT NULL REFERENCES assets(id), day TEXT NOT NULL,
     mechanism TEXT NOT NULL, round TEXT NOT NULL, visibility TEXT NOT NULL,
     seed_at REAL NOT NULL, commit_at REAL NOT NULL, close_at REAL NOT NULL, checkpoint REAL NOT NULL,
     revision TEXT NOT NULL, inputs TEXT NOT NULL, scenario TEXT NOT NULL, assigned TEXT,
     ranking TEXT, private_proposal TEXT, baseline TEXT, delivery TEXT, result TEXT,
-    baseline_ref TEXT, baseline_day TEXT, baseline_published REAL, result_ref TEXT,
+    baseline_ref TEXT, baseline_day TEXT, baseline_published REAL, result_ref TEXT, selection TEXT,
     UNIQUE (asset, day, mechanism)
 );
+CREATE TABLE IF NOT EXISTS private_performance (
+    job TEXT PRIMARY KEY REFERENCES jobs(id),
+    owner TEXT NOT NULL, mechanism TEXT NOT NULL, market TEXT NOT NULL, template TEXT NOT NULL,
+    hotkey TEXT NOT NULL, day TEXT NOT NULL, committed REAL NOT NULL, expires REAL NOT NULL,
+    observed REAL, kind TEXT CHECK(kind IN ('compared','missed','unrated')),
+    change TEXT, per_mw TEXT, suspended_until REAL
+);
+CREATE INDEX IF NOT EXISTS private_history_by_group
+    ON private_performance(owner,mechanism,market,template,committed);
 CREATE TABLE IF NOT EXISTS recurrences(
     asset TEXT NOT NULL REFERENCES assets(id), mechanism TEXT NOT NULL, rule TEXT NOT NULL,
     PRIMARY KEY(asset,mechanism)
@@ -106,6 +125,8 @@ class Store:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA + ACCOUNT_SCHEMA)
         with self.connection(write=True) as conn:
+            if "selection" not in {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}:
+                conn.execute("ALTER TABLE jobs ADD COLUMN selection TEXT")
             if "expires" not in {row[1] for row in conn.execute("PRAGMA table_info(planners)")}:
                 conn.execute("ALTER TABLE planners ADD COLUMN expires REAL")
 

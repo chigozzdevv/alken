@@ -37,9 +37,16 @@ class Assets:
 
     def stop_asset(self, customer, asset_id):
         with self.store.connection(write=True) as db:
-            self._asset(db, customer, asset_id)
+            if self._asset(db, customer, asset_id)["stopped"] is not None:
+                return {"id": asset_id, "status": "stopped"}
             now = self.now()
-            db.execute("UPDATE assets SET stopped=COALESCE(stopped,?) WHERE id=?", (now, asset_id))
+            db.execute("UPDATE assets SET stopped=? WHERE id=?", (now, asset_id))
+            db.execute(
+                """INSERT INTO planner_access(asset,mechanism,at,planners)
+                   SELECT asset,mechanism,?,'[]' FROM planner_access
+                   WHERE asset=? GROUP BY asset,mechanism""",
+                (now, asset_id),
+            )
             db.execute("DELETE FROM recurrences WHERE asset=?", (asset_id,))
             affected = db.execute(
                 "SELECT round FROM jobs WHERE asset=? AND visibility='public' AND seed_at>?",

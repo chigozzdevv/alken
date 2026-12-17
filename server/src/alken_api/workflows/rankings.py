@@ -1,17 +1,13 @@
 import json
 from decimal import Decimal
 
+from alken.chain.signing import public_key
 from alken.rounds import ACTIVE_LOCATIONS, on
 
 from ..errors import APIError
+from ..selection import candidates
 from ..store import digest, encode
-from ..validation import num
-
-
-def _key_bytes(hotkey):
-    from alken.chain.signing import public_key
-
-    return public_key(hotkey)
+from ..validation import num, risk_options
 
 
 class Rankings:
@@ -32,20 +28,27 @@ class Rankings:
         scores = []
         for row in rows:
             hotkey = row["hotkey"]
-            _key_bytes(hotkey)
-            score = num(row["score"], low=-1, high=1)
+            public_key(hotkey)
+            score = num(row["score"], high=1)
             if type(row["eligible"]) is not bool:
                 raise ValueError("invalid eligibility flag")
-            scores.append({"hotkey": hotkey, "score": str(score), "eligible": row["eligible"]})
+            entry = {"hotkey": hotkey, "score": str(score), "eligible": row["eligible"]}
+            if "metrics" in row:
+                entry.update(metrics=row["metrics"], rule=row.get("rule"))
+            scores.append(entry)
         if len({r["hotkey"] for r in scores}) != len(scores):
             raise ValueError("duplicate eligible hotkey")
-        scores.sort(key=lambda r: (-Decimal(r["score"]), _key_bytes(r["hotkey"])))
+        scores.sort(key=lambda r: (Decimal(r["score"]).copy_negate(), public_key(r["hotkey"])))
         data = encode(scores)
         group = (mechanism, market, template)
         last = db.execute(
             "SELECT reference,scores FROM rankings WHERE mechanism=? AND market=? AND template=? ORDER BY at DESC LIMIT 1",
             group,
         ).fetchone()
+        db.execute(
+            "INSERT OR IGNORE INTO ranking_checks VALUES(?,?,?,?,?)",
+            (*group, reference, at),
+        )
         if last and last["reference"] == reference:
             if last["scores"] != data:
                 raise ValueError("conflicting ranking with same revision")
@@ -73,9 +76,17 @@ class Rankings:
         for hotkey, groups in ranked["pairs"].items():
             for group, score in groups.items():
                 buckets.setdefault(group, []).append(
-                    {"hotkey": hotkey, "score": score, "eligible": hotkey in ranked["eligible"]}
+                    {
+                        "hotkey": hotkey,
+                        "score": score,
+                        "eligible": hotkey in ranked["eligible"],
+                        "rule": ranked["rule"],
+                        "metrics": ranked["metrics"][hotkey][group],
+                    }
                 )
         evidence = {
+            "rule": ranked["rule"],
+            "reliability": ranked["reliability"],
             "genesis": genesis,
             "netuid": netuid,
             "mechanism": mechanism,
@@ -83,6 +94,12 @@ class Rankings:
             "owner_hotkey": owner,
             "registrations": {key: v.isoformat() for key, v in registrations.items()},
             "certificates": ranked["certificates"],
+            "unscored": [
+                {"market": market, "template": kind, "hotkey": key, "metrics": metrics}
+                for key, groups in sorted(ranked["metrics"].items())
+                for (market, kind), metrics in sorted(groups.items())
+                if (market, kind) not in ranked["pairs"][key]
+            ],
             "scores": [
                 [market, kind, sorted(rows, key=lambda row: row["hotkey"])]
                 for (market, kind), rows in sorted(buckets.items())
@@ -144,23 +161,26 @@ class Rankings:
             raise APIError(404, "unknown public ranking revision")
         return json.loads(row["evidence"])
 
-    def available_planners(self):
-        now = self.now()
+    def available_planners(self, risk_preference="balanced", max_loss_per_mw=None, *, owner=None):
+        options = {"risk_preference": risk_preference}
+        if max_loss_per_mw is not None:
+            options["max_loss_per_mw"] = max_loss_per_mw
+        risk_options(options)
         with self.store.connection() as db:
-            rows = db.execute(
-                """SELECT p.hotkey FROM planners p
-                WHERE p.at=(SELECT max(at) FROM planners WHERE hotkey=p.hotkey AND at<=?)
-                AND available=1 AND (expires IS NULL OR expires>?)""",
-                (now, now),
-            )
-            active = {row[0] for row in rows}
-        result = []
-        for group in self.leaderboard():
-            candidates = [
-                score
-                for score in group["scores"]
-                if score["eligible"] and score["hotkey"] in active
-            ]
-            if candidates:
-                result.append({**group, "scores": candidates})
-        return result
+            db.execute("BEGIN")
+            now = self.now()
+            result = []
+            for group in db.execute(
+                "SELECT DISTINCT mechanism,market,template FROM rankings ORDER BY 1,2,3"
+            ):
+                rows, decision = candidates(
+                    db, tuple(group), now, options, private=True, freeze=False, owner=owner
+                )
+                if rows:
+                    entry = {**dict(group), "scores": rows, "reference": decision["reference"]}
+                    if group["market"] == "gb":
+                        entry["attribution"] = (
+                            "Contains BMRS data © Elexon Limited copyright and database right 2026."
+                        )
+                    result.append(entry)
+            return result

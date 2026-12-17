@@ -5,6 +5,7 @@ from alken.execution import bounded
 from alken.scoring import BenchmarkUnavailable, baseline, best
 from alken.simulator import MODEL_VERSION, settle
 
+from .. import private_history
 from ..errors import APIError
 from ..store import digest, encode
 
@@ -226,6 +227,10 @@ class Settlement:
                     previous[label] = comparison
                     previous["comparison_status"][label] = "ready"
                     db.execute("UPDATE jobs SET result=? WHERE id=?", (encode(previous), row["id"]))
+                    if label == "baseline" and visibility == "private" and d["source"] == "miner":
+                        private_history.record(
+                            db, row["id"], self.now(), "compared", scenario=s, result=previous
+                        )
         with self.store.connection() as db:
             current = db.execute("SELECT result FROM jobs WHERE id=?", (row["id"],)).fetchone()
             return json.loads(current["result"])

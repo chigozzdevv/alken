@@ -1,5 +1,6 @@
 """Validate customer data before it can enter a private assignment or public round."""
 
+import re
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 
@@ -7,6 +8,8 @@ from alken.rounds import ACTIVE_LOCATIONS, MARKETS, for_market, intervals
 from alken.scenarios import validate_asset, validate_customer_constraints, validate_public
 
 PUBLIC_CONSENT = "publish-equipment-starting-state-submissions-and-scores"
+RISK_SETTINGS = {"risk_preference", "max_loss_per_mw"}
+PLANNER_SETTINGS = {"planner_selection", "authorized_planners", *RISK_SETTINGS}
 
 
 def fields(obj, required, optional=()):
@@ -30,6 +33,30 @@ def num(value, *, low=None, high=None):
     if low is not None and n < low or high is not None and n > high:
         raise ValueError("number outside supported range")
     return n
+
+
+def risk_options(inputs):
+    preference = inputs.get("risk_preference", "balanced")
+    if preference not in ("conservative", "balanced", "aggressive"):
+        raise ValueError("unknown risk preference")
+    if "max_loss_per_mw" not in inputs:
+        return preference, None
+    value = inputs["max_loss_per_mw"]
+    if isinstance(value, str) and not re.fullmatch(
+        r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
+    ):
+        raise ValueError("expected a nonnegative loss limit per MW")
+    return preference, num(value, low=0)
+
+
+def planner_list(planners):
+    if (
+        not isinstance(planners, list)
+        or len(planners) > 256
+        or any(not isinstance(p, str) or not 1 <= len(p) <= 128 for p in planners)
+        or len(set(planners)) != len(planners)
+    ):
+        raise ValueError("invalid authorized planner list")
 
 
 def asset_spec(spec):
@@ -80,7 +107,7 @@ def operating_job(spec, day, mechanism, inputs, job_id):
         {
             "visibility",
             "consent",
-            "authorized_planners",
+            *PLANNER_SETTINGS,
             "contracted_mwh",
             "contract_prices",
             "balancing_mwh",
@@ -91,20 +118,25 @@ def operating_job(spec, day, mechanism, inputs, job_id):
     visibility = inputs.get("visibility", "private")
     if visibility not in ("private", "public"):
         raise ValueError("unknown visibility")
-    if visibility == "public" and inputs.get("consent") != PUBLIC_CONSENT:
-        raise ValueError("explicit publication consent required")
+    if visibility == "public":
+        if inputs.get("consent") != PUBLIC_CONSENT:
+            raise ValueError("explicit publication consent required")
+        if PLANNER_SETTINGS.intersection(inputs):
+            raise ValueError("planner settings require a private job")
+    else:
+        if "consent" in inputs:
+            raise ValueError("publication consent requires a public job")
+        if "planner_selection" in inputs and (
+            inputs["planner_selection"] != "automatic" or "authorized_planners" in inputs
+        ):
+            raise ValueError("choose automatic selection or an explicit planner list")
+        planner_list(inputs.get("authorized_planners", []))
+        risk_options(inputs)
     if kind == "consumer":
         num(inputs[state], low=num(a["min_mw"]), high=num(a["max_mw"]))
     else:
         battery = a if kind == "storage" else a["battery"]
         num(inputs[state], low=0, high=num(battery["energy_mwh"]))
-    planners = inputs.get("authorized_planners", [])
-    if (
-        not isinstance(planners, list)
-        or len(planners) > 256
-        or any(not isinstance(p, str) or not 1 <= len(p) <= 128 for p in planners)
-    ):
-        raise ValueError("invalid authorized planner list")
     if (
         "contract_prices" in inputs or "balancing_mwh" in inputs
     ) and "contracted_mwh" not in inputs:

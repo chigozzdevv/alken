@@ -8,7 +8,7 @@ from alken.rounds import as_day, for_market
 
 from .errors import APIError
 from .store import encode
-from .validation import fields, operating_job
+from .validation import PLANNER_SETTINGS, fields, operating_job
 
 
 def _validate(spec, mechanism, body, now):
@@ -35,7 +35,7 @@ def _validate(spec, mechanism, body, now):
         "state_basis",
         "start_energy_mwh",
         "start_load_mw",
-        "authorized_planners",
+        *PLANNER_SETTINGS,
     }:
         raise ValueError("publication and dated contracts cannot recur")
     operating_job(spec, str(start), mechanism, inputs, "rule")

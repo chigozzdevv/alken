@@ -28,6 +28,7 @@ from alken_api.http import application
 from alken_api.operator import run_connected
 from alken_api.validation import PUBLIC_CONSENT
 from alken_api.webhooks import send_next
+from ranking_helpers import qualified
 
 DAY = "2026-12-23"
 DA = "day-ahead"
@@ -89,17 +90,18 @@ class CustomerServiceTests(unittest.TestCase):
         self.assertEqual(status, 200)
         # A separate job for the same day and market has a later deadline.
         self.s.put_inputs("ada", self.ast, DAY, RT, INPUT)
+        self.now = self.r.seed_at
+        self.assertEqual(self.s.public_assets(self.r.id)["scenarios"], [])
+        self.now = self.r.commit_at - timedelta(minutes=1)
         self.s.publish_ranking(
             DA,
             "caiso",
             "storage",
-            [{"eligible": True, "score": 0.5, "hotkey": self.planner}],
+            [qualified(self.planner, self.s.now())],
             reference="verified-public-score-window",
         )
         planner_token = self.s.issue_key("planner", self.planner)
         self.req("PUT", "/v1/planner/availability", {"available": True}, planner_token)
-        self.now = self.r.seed_at
-        self.assertEqual(self.s.public_assets(self.r.id)["scenarios"], [])
         hook = self.s.subscribe("ada", "https://customer.example/energy")
         self.now = self.r.commit_at + timedelta(seconds=5)
         status, jobs = self.req("GET", "/v1/planner/jobs", token=planner_token)
@@ -343,11 +345,12 @@ class CustomerServiceTests(unittest.TestCase):
         events = [Event(**event) for event in tx["events"]]
         store = Store(directory / "validator-0.sqlite")
         miner = fixture["miner_keys"]["alice"]
+        self.now = self.r.commit_at - timedelta(minutes=1)
         self.s.publish_ranking(
             DA,
             "caiso",
             "storage",
-            [{"hotkey": miner, "score": "0.75", "eligible": True}],
+            [qualified(miner, self.s.now(), "0.75")],
             reference="previous-window",
         )
         self.now = self.r.commit_at + timedelta(minutes=1)
@@ -420,7 +423,8 @@ class CustomerServiceTests(unittest.TestCase):
             partial["comparison_status"], {"baseline": "pending", "hindsight": "ready"}
         )
         with patch(
-            "alken_api.workflows.settlement.best", side_effect=AssertionError("unexpected re-optimization")
+            "alken_api.workflows.settlement.best",
+            side_effect=AssertionError("unexpected re-optimization"),
         ):
             result = self.s.settle_public(*settlement, solver_seconds=120)
         self.assertEqual(result["comparison_status"], {"baseline": "ready", "hindsight": "ready"})
@@ -446,7 +450,9 @@ class CustomerServiceTests(unittest.TestCase):
             ast, DAY, RT, prices, source_day="2026-12-20", published_at=self.now, reference="past"
         )
         self.now = r.checkpoint("storage")
-        with patch("alken_api.workflows.settlement.best", side_effect=BenchmarkUnavailable("time limit")):
+        with patch(
+            "alken_api.workflows.settlement.best", side_effect=BenchmarkUnavailable("time limit")
+        ):
             partial = self.s.settle_plan(ast, DAY, RT, prices, reference="edition")
         self.assertEqual(
             partial["comparison_status"], {"baseline": "ready", "hindsight": "pending"}
@@ -489,11 +495,12 @@ class CustomerServiceTests(unittest.TestCase):
         ctx = RoundContext(**tx["context"])
         events = [Event(**e) for e in tx["events"]]
         miner = fixture["miner_keys"]["planner"]
+        self.now = self.r.commit_at - timedelta(minutes=1)
         restarted.publish_ranking(
             DA,
             "caiso",
             "storage",
-            [{"eligible": True, "hotkey": miner, "score": 1}],
+            [qualified(miner, restarted.now(), 1)],
             reference="prior-ranking",
         )
         restarted.prepare_baseline(
