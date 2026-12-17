@@ -6,6 +6,8 @@ node_modules/
 .source/
 out/
 next-env.d.ts
+client/web/AGENTS.md
+client/docs/AGENTS.md
 *.tsbuildinfo
 
 # Python

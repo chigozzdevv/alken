@@ -5,13 +5,8 @@ import { products, templates, shortDate, money } from '@/lib/catalog';
 import { dayAt, useRead, request, useAction, type Asset, type Replay } from '@/lib/customer';
 import { useWorkspace, Waiting, Feedback } from '../workspace/shell';
 import { Plan } from './chart';
+import { PlannerSelection, privateAccess } from './planner-selection';
 
-type Planner = {
-  market: string;
-  template: string;
-  mechanism: string;
-  scores: { hotkey: string; score: string }[];
-};
 type Slot = {
   mechanism: string;
   private_cutoff: string;
@@ -78,10 +73,6 @@ function OperatingDay({ asset, test }: { asset: Asset; test: boolean }) {
   const calendar = useRead<Slot[]>(day ? 'markets/' + asset.market + '/calendar/' + day : null);
   const slot = calendar.data?.find((row) => row.mechanism === product);
   const cutoff = mode === 'public' ? slot?.public_cutoff : slot?.private_cutoff;
-  const planners = useRead<Planner[]>(test || mode === 'public' ? null : 'planners');
-  const group = planners.data?.find(
-    (p) => p.market === asset.market && p.template === asset.template && p.mechanism === product,
-  );
   const isLoad = asset.template === 'consumer';
   const state = isLoad ? 'start_load_mw' : 'start_energy_mwh';
   const recurring = mode === 'recurring';
@@ -107,7 +98,7 @@ function OperatingDay({ asset, test }: { asset: Asset; test: boolean }) {
     const access =
       mode === 'public'
         ? { visibility: 'public', consent: 'publish-equipment-starting-state-submissions-and-scores' }
-        : { authorized_planners: form.getAll('planner') };
+        : privateAccess(form);
     if (recurring) {
       await request(base + 'recurrences/' + product, 'PUT', {
         start: day,
@@ -123,6 +114,26 @@ function OperatingDay({ asset, test }: { asset: Asset; test: boolean }) {
       });
       location.assign('/dashboard/schedules/' + result.job);
     }
+  }
+  function submitButton(disabled = false) {
+    return (
+      <>
+        <Feedback state={action} />
+        <div className="actions">
+          <button className="btn" disabled={disabled || !slot || action.busy}>
+            {action.busy
+              ? 'Processing…'
+              : test
+                ? 'Run replay'
+                : recurring
+                  ? 'Save recurring schedule'
+                  : mode === 'public'
+                    ? 'Enter public competition'
+                    : 'Request private schedule'}
+          </button>
+        </div>
+      </>
+    );
   }
   return (
     <>
@@ -218,39 +229,14 @@ function OperatingDay({ asset, test }: { asset: Asset; test: boolean }) {
               <input type="checkbox" required />I consent to publishing this equipment, starting state,
               submissions and scores for this day.
             </label>
+          ) : null}
+          {mode === 'private' || recurring ? (
+            <PlannerSelection key={product} asset={asset} product={product} currency={market.currency}>
+              {submitButton}
+            </PlannerSelection>
           ) : (
-            !test && (
-              <div className="stack">
-                <h3>Authorized planners</h3>
-                {planners.error && <p role="alert">{planners.error}</p>}
-                {group?.scores.map((s) => (
-                  <label className="check" key={s.hotkey}>
-                    <input type="checkbox" name="planner" value={s.hotkey} />
-                    {s.hotkey} · Score {s.score}
-                  </label>
-                ))}
-                {!group && planners.data && <p>No eligible planners are available for this product.</p>}
-                <p>
-                  With no authorized planner, Alken can only issue a fallback if sufficient market
-                  history is available.
-                </p>
-              </div>
-            )
+            submitButton()
           )}
-          <Feedback state={action} />
-          <div className="actions">
-            <button className="btn" disabled={!slot || action.busy}>
-              {action.busy
-                ? 'Processing…'
-                : test
-                  ? 'Run replay'
-                  : recurring
-                    ? 'Save recurring schedule'
-                    : mode === 'public'
-                      ? 'Enter public competition'
-                      : 'Request private schedule'}
-            </button>
-          </div>
         </fieldset>
       </form>
       {report && (

@@ -20,15 +20,15 @@ async function signup(page: Page) {
   return { email, password };
 }
 
-async function battery(page: Page) {
+async function battery(page: Page, name = 'Battery A') {
   await page.getByRole('link', { name: 'Add asset' }).click();
-  await page.getByLabel('Asset name').fill('Battery A');
+  await page.getByLabel('Asset name').fill(name);
   await page.getByLabel('Battery power').fill('20');
   await page.getByLabel('Energy capacity').fill('40');
   await page.getByLabel('Round-trip efficiency').fill('86');
   await page.getByLabel('Wear cost').fill('4');
   await page.getByRole('button', { name: 'Register asset' }).click();
-  await expect(page.getByRole('heading', { name: 'Battery A' })).toBeVisible();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
 }
 
 test('create a private schedule, review its deadline and keep public participation opt-in', async ({
@@ -38,19 +38,41 @@ test('create a private schedule, review its deadline and keep public participati
   await battery(page);
   await page.getByRole('link', { name: 'Request schedule' }).click();
   await expect(page.getByLabel('Participation')).toHaveValue('private');
+  await expect(page.getByLabel('Planner selection')).toHaveValue('automatic');
+  await expect(page.getByLabel('Risk preference')).toHaveValue('balanced');
   await page.getByLabel('Starting battery energy').fill('20');
   await expect(page.getByText(/Input cutoff/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Request private schedule' })).toBeDisabled();
+  await page.getByLabel('Planner selection').selectOption('custom');
+  await expect(page.getByRole('button', { name: 'Request private schedule' })).toBeDisabled();
+  await page.getByLabel('Risk preference').selectOption('aggressive');
+  await page.getByText('Risk settings').click();
+  await page.getByLabel(/Maximum historical loss/).fill('4.50');
   await page.getByLabel('Participation').selectOption('public');
+  await expect(page.getByLabel('Planner selection')).toHaveCount(0);
+  await expect(page.getByLabel('Risk preference')).toHaveCount(0);
   await expect(page.getByRole('checkbox')).not.toBeChecked();
   await page.getByRole('button', { name: 'Enter public competition' }).click();
   await expect(page.getByRole('checkbox')).toBeFocused();
   await page.getByLabel('Participation').selectOption('private');
+  await expect(page.getByLabel('Risk preference')).toHaveValue('balanced');
+  await expect(page.getByLabel(/Maximum historical loss/)).toHaveValue('');
+  await page.getByLabel('Planner selection').selectOption('baseline');
+  await expect(page.getByText(/No planner will receive/)).toBeVisible();
   await page.getByRole('button', { name: 'Request private schedule' }).click();
   await expect(page.getByText('Input deadline')).toBeVisible();
   const original = await page.request.get('/customer/jobs');
-  expect(await original.json()).toMatchObject([{ visibility: 'private', delivery: 'pending' }]);
+  const jobs = await original.json();
+  expect(jobs).toMatchObject([{ visibility: 'private', delivery: 'pending' }]);
+  const job = await page.request.get('/customer/jobs/' + jobs[0].job);
+  expect((await job.json()).inputs).toEqual({
+    state_basis: 'expected',
+    start_energy_mwh: '20',
+    authorized_planners: [],
+  });
   await page.goto('/dashboard/schedules/new');
   await page.getByLabel('Participation').selectOption('recurring');
+  await page.getByLabel('Planner selection').selectOption('baseline');
   await page.getByLabel('Starting battery energy').fill('20');
   await page.getByRole('button', { name: 'Save recurring schedule' }).click();
   await expect(page.getByRole('button', { name: 'Remove rule' })).toBeVisible();
@@ -60,7 +82,127 @@ test('create a private schedule, review its deadline and keep public participati
   expect(await (await page.request.get('/customer/jobs')).json()).toHaveLength(1);
 });
 
-test('a sign-out revokes access and another account has no access to the asset', async ({ page }) => {
+test('private planner approval is scoped, reusable and revocable for automatic schedules', async ({
+  page,
+}) => {
+  await signup(page);
+  const discovery = await page.request.get('/customer/planners?risk_preference=balanced');
+  expect(discovery.ok()).toBeTruthy();
+  const rows =
+    (await discovery.json()).find(
+      (g: { market: string; template: string; mechanism: string }) =>
+        g.market === 'caiso' && g.template === 'storage' && g.mechanism === 'day-ahead',
+    )?.scores ?? [];
+  const keys = rows.map((row: { hotkey: string }) => row.hotkey).sort();
+  const zeroLoss = rows.filter(
+    (row: { metrics: { worst_loss_per_mw: string } }) =>
+      Number(row.metrics.worst_loss_per_mw) === 0,
+  );
+  test.skip(
+    process.env.ALKEN_TEST_CUSTOMER !== '1' &&
+      (!zeroLoss.length || zeroLoss.length === keys.length),
+    'Run test:customer for isolated CAISO planner eligibility tests',
+  );
+  expect(zeroLoss.length).toBeGreaterThan(0);
+  expect(zeroLoss.length).toBeLessThan(keys.length);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await battery(page, 'Battery B');
+  const other = new URL(page.url()).pathname.split('/').pop()!;
+  await page.goto('/dashboard');
+  await battery(page);
+  const asset = new URL(page.url()).pathname.split('/').pop()!;
+  const access = '/customer/assets/' + asset + '/planner-access/day-ahead';
+  const saved = async () => (await (await page.request.get(access)).json()).planners;
+  await page.getByRole('link', { name: 'Request schedule' }).click();
+  await page.getByLabel('Product').selectOption('day-ahead');
+  await page.getByLabel('Starting battery energy').fill('20');
+  const submit = page.getByRole('button', { name: 'Request private schedule' });
+  await page.getByText('Review ' + keys.length + ' planners for approval').click();
+  await expect(page.getByText(keys[0])).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(submit).toBeDisabled();
+  expect(await saved()).toEqual([]);
+  await page.getByRole('button', { name: /^Approve / }).click();
+  await expect(page.getByText('Planner access saved.')).toBeVisible();
+  expect(await saved()).toEqual(keys);
+  await submit.click();
+  await expect(page.getByText('Input deadline')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop();
+  const job = await page.request.get('/customer/jobs/' + id);
+  expect((await job.json()).inputs).toEqual({
+    state_basis: 'expected',
+    start_energy_mwh: '20',
+    planner_selection: 'automatic',
+    risk_preference: 'balanced',
+  });
+
+  await page.goto('/dashboard/schedules/new');
+  await page.getByLabel('Asset').selectOption(other);
+  await expect(page.getByRole('button', { name: /^Approve / })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Asset').selectOption(asset);
+  await expect(page.getByText(/approved ·/)).toBeVisible();
+  await page.getByLabel('Product').selectOption('real-time');
+  await expect(submit).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Revoke automatic access' })).toHaveCount(0);
+  if (process.env.ALKEN_TEST_CUSTOMER === '1') {
+    await page.getByRole('button', { name: 'Use baseline only' }).click();
+    await expect(page.getByLabel('Planner selection')).toHaveValue('baseline');
+  }
+  await page.getByLabel('Product').selectOption('day-ahead');
+  await expect(page.getByLabel('Planner selection')).toHaveValue('automatic');
+  await expect(page.getByText(/approved ·/)).toBeVisible();
+  await page.getByLabel('Participation').selectOption('recurring');
+  await page.getByLabel('Starting battery energy').fill('20');
+  await page.getByLabel('Risk preference').selectOption('conservative');
+  await page.getByText('Risk settings').click();
+  await page.getByLabel(/Maximum historical loss/).fill('0');
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: /^Replace list/ }).click();
+  await expect(page.getByText('Planner access saved.')).toBeVisible();
+  expect(await saved()).toEqual(zeroLoss.map((row: { hotkey: string }) => row.hotkey).sort());
+  await page.getByRole('button', { name: 'Save recurring schedule' }).click();
+  await expect(page.getByRole('button', { name: 'Remove rule' })).toBeVisible();
+  const rules = await page.request.get('/customer/recurrences');
+  expect((await rules.json())[0].inputs).toEqual({
+    state_basis: 'expected',
+    start_energy_mwh: '20',
+    planner_selection: 'automatic',
+    risk_preference: 'conservative',
+    max_loss_per_mw: '0',
+  });
+
+  await page.goto('/dashboard/schedules/new');
+  await page.getByLabel('Product').selectOption('day-ahead');
+  await page.getByRole('button', { name: 'Revoke automatic access' }).click();
+  await expect(page.getByText('Automatic access revoked.')).toBeVisible();
+  await expect(submit).toBeDisabled();
+  expect(await saved()).toEqual([]);
+  await page.getByLabel('Planner selection').selectOption('custom');
+  const choice = page.getByRole('checkbox').first();
+  await choice.check();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByLabel('Risk preference').selectOption('aggressive');
+  await expect(choice).not.toBeChecked();
+  await expect(submit).toBeDisabled();
+  await choice.check();
+  const key = await choice.inputValue();
+  await page.getByLabel('Starting battery energy').fill('15');
+  await submit.click();
+  await expect(page.getByText('Input deadline')).toBeVisible();
+  const revision = await page.request.get('/customer/jobs/' + id);
+  expect((await revision.json()).inputs).toEqual({
+    state_basis: 'expected',
+    start_energy_mwh: '15',
+    authorized_planners: [key],
+    risk_preference: 'aggressive',
+  });
+  expect(await saved()).toEqual([]);
+});
+
+test('a sign-out revokes access and another account has no access to the asset', async ({
+  page,
+}) => {
   const { email, password } = await signup(page);
   await battery(page);
   const asset = new URL(page.url()).pathname.split('/').pop();
@@ -85,13 +227,17 @@ test('a sign-out revokes access and another account has no access to the asset',
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
 });
 
-test('historical prices and replay use the same CAISO revision and create no job', async ({ page }) => {
+test('historical prices and replay use the same CAISO revision and create no job', async ({
+  page,
+}) => {
   const day = process.env.ALKEN_REPLAY_DAY;
   test.skip(!day, 'Requires an archived operating day with prior history');
   await signup(page);
   await battery(page);
   await page.getByRole('link', { name: 'Test a past day' }).click();
   await page.getByLabel(/Operating day/).fill(day!);
+  await expect(page.getByLabel('Planner selection')).toHaveCount(0);
+  await expect(page.getByLabel('Risk preference')).toHaveCount(0);
   await page.getByLabel('Starting battery energy').fill('20');
   await page.getByRole('button', { name: 'Run replay' }).click();
   await expect(page.getByText(/Modeled outcome/)).toBeVisible({ timeout: 35000 });

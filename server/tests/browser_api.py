@@ -1,0 +1,37 @@
+"""Run the customer browser tests against an isolated instance of the API."""
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from alken.chain.signing import ReplayKey
+from alken_api import CustomerService
+from alken_api.cli import main
+from ranking_helpers import qualified
+
+
+def serve(directory, port):
+    database = directory / "customer.sqlite"
+    service = CustomerService(database)
+    rows = [
+        qualified(ReplayKey().ss58_address, service.now(), worst_loss_per_mw=loss)
+        for loss in ("0", "5")
+    ]
+    service.publish_ranking("day-ahead", "caiso", "storage", rows, reference="browser-test")
+    for row in rows:
+        service.set_available(row["hotkey"], True, lease_seconds=600)
+    args = ["--db", str(database), "serve", "--port", port]
+    if os.environ.get("ALKEN_REPLAY_DAY"):
+        source = Path(os.environ["ALKEN_REPLAY_ARCHIVE"]).resolve().as_uri()
+        archive = directory / "markets.sqlite"
+        with sqlite3.connect(source + "?mode=ro", uri=True) as src, sqlite3.connect(archive) as dst:
+            src.backup(dst)
+        args.extend(["--archive", str(archive)])
+    main(args)
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as root:
+        serve(Path(root), sys.argv[1])

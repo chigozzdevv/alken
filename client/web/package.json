@@ -7,7 +7,8 @@
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "start": "next start",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:customer": "ALKEN_TEST_CUSTOMER=1 playwright test tests/customer.spec.ts"
   },
   "dependencies": {
     "@alken/ui": "workspace:*",

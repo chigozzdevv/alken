@@ -370,3 +370,23 @@ th {
     width: 100%;
   }
 }
+.planner-access {
+  border-top: 1px solid var(--line);
+  padding-top: 21px;
+  gap: 12px;
+}
+.planner-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+}
+.planner-list details {
+  width: 100%;
+}
+.planner-list details p,
+.planner-list .check span {
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
