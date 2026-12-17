@@ -120,21 +120,6 @@
   text-decoration: underline;
   text-underline-offset: 5px;
 }
-.pause {
-  position: absolute;
-  right: 0;
-  bottom: 32px;
-  border: 1px solid #ffffff8c;
-  border-radius: 50%;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  background: #0003;
-}
-.pause:hover {
-  background: #0007;
-}
 .how p,
 .intro p {
   font-size: clamp(16px, 1.24vw, 20px);
@@ -233,9 +218,6 @@
   }
   .hero .btn {
     padding-inline: 15px;
-  }
-  .pause {
-    bottom: 20px;
   }
   .solution {
     grid-template-columns: 1fr;

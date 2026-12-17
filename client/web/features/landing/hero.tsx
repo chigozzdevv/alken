@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Pause, Play } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { audiences, network } from '@/lib/catalog';
 
 function Audience({ playing }: { playing: boolean }) {
@@ -51,11 +51,7 @@ export function Hero() {
     reduced.addEventListener('change', update);
     return () => reduced.removeEventListener('change', update);
   }, []);
-  function toggle() {
-    const film = video.current!;
-    if (playing) film.pause();
-    else void film.play().catch(() => setPlaying(false));
-  }
+
   return (
     <section className="hero" data-enter>
       <video
@@ -92,14 +88,6 @@ export function Hero() {
             </a>
           </div>
         </div>
-        <button
-          onClick={toggle}
-          type="button"
-          className="pause"
-          aria-label={(playing ? 'Pause' : 'Play') + ' video and audience rotation'}
-        >
-          {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-        </button>
       </div>
     </section>
   );

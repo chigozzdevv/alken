@@ -17,7 +17,6 @@ test('market markers sit on land inside their named regions', async ({ request }
 test('place names support keyboard navigation and market details', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Data Centers');
-  await expect(page.getByRole('button', { name: /Play video/ })).toBeVisible();
   const hero = page.locator('.hero');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   const header = page.getByRole('banner');
@@ -126,20 +125,26 @@ test('the small-screen globe keeps the label, list and navigation in view', asyn
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
 });
 
-test('the audience types out while the video plays and stays readable when paused', async ({
-  page,
-}) => {
+test('the hero autoplays without controls and respects reduced motion', async ({ page }) => {
   await page.goto('/');
+  const video = page.locator('.hero video');
   const name = page.locator('.audience span');
+  const toggle = page.getByRole('button', { name: /play video|pause video/i });
+  await expect(toggle).toHaveCount(0);
+  await expect(video).toHaveJSProperty('controls', false);
+  await expect(video).toHaveJSProperty('paused', true);
   await expect(name).toHaveText('Data Centers');
-  await page.getByRole('button', { name: /Play video/ }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(video).toHaveJSProperty('paused', false);
+  await expect(toggle).toHaveCount(0);
   await page.waitForFunction(() => {
     const partial = document.querySelector('.audience span')?.textContent;
     return partial && partial.length < 'Data Centers'.length && 'Data Centers'.startsWith(partial);
   });
   await expect(name).toHaveText('Data Centers');
   await expect(name).toHaveText('Battery Operators', { timeout: 8000 });
-  await page.getByRole('button', { name: /Pause video/ }).click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(video).toHaveJSProperty('paused', true);
   await expect(name).toHaveText('Battery Operators');
   await expect(name).toHaveAttribute('data-writing', 'false');
 });
