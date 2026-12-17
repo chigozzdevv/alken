@@ -35,6 +35,12 @@ For market prices and **Test a past day**, point `--archive` at a local copy of 
 
 Set the web origin to the exact public HTTPS origin without a trailing slash when using a reverse proxy. The web server forwards requests under `/customer` to the Python service under `/v1`. Session tokens stay in an HTTP-only cookie scoped to `/customer`. The network page reads `/network/status.json` from the configured public feed.
 
+## Network performance
+
+The homepage uses certified results from both validators on testnet subnet 713. Each mark represents one schedule from the forecast miner. The percentage counts schedules whose modeled profit exceeded the historical baseline. Ties stay in the denominator. A certified scenario without a forecast counts toward validator coverage only. The chart compares each schedule in its market currency.
+
+The server includes a snapshot when the feed is reachable during rendering. The browser refreshes it every minute and shows the last observation time if a refresh fails or the data falls behind.
+
 ## Verification
 
 Run `pnpm typecheck` and `pnpm build` from the root. Use `pnpm start` to serve the built web client. The static docs build goes to `client/docs/out`.
@@ -45,6 +51,6 @@ Run browser tests against an isolated local service. They create accounts, asset
 ALKEN_TEST_PORT=3000 ALKEN_REPLAY_DAY=2026-12-12 pnpm --filter @alken/web test
 ```
 
-Omit `ALKEN_REPLAY_DAY` to skip the archive-dependent test.
+Omit `ALKEN_REPLAY_DAY` to skip the archive-dependent test. Set `ALKEN_VERIFY_NETWORK=1` to check the charts against the published testnet results. The mobile recovery check needs a build made while the public feed was reachable.
 
 The globe uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land and country outlines from [World Atlas](https://github.com/topojson/world-atlas) and [regional boundaries](https://github.com/nvkelso/natural-earth-vector/tree/master/geojson). Highlights locate the participating price hubs and zones within geographic regions. They do not describe the full service territory of each grid operator. Country flags come from [flag-icons](https://github.com/lipis/flag-icons) under the [MIT license](web/public/coverage/flags-license.txt).

@@ -6,7 +6,6 @@
 }
 .hero h1,
 .coverage h2,
-.how h2,
 .intro :is(h1, h2) {
   font-family: Manrope, Inter, sans-serif;
 }
@@ -102,8 +101,7 @@
 .hero .actions {
   gap: 28px;
 }
-.hero .btn,
-.how .btn {
+.hero .btn {
   min-height: 46px;
   padding-inline: 20px;
   gap: 12px;
@@ -120,36 +118,11 @@
   text-decoration: underline;
   text-underline-offset: 5px;
 }
-.how p,
 .intro p {
   font-size: clamp(16px, 1.24vw, 20px);
   line-height: 1.55;
   letter-spacing: -0.016em;
   margin: 24px 0 30px;
-}
-.how p {
-  color: #d3d3d3;
-}
-.figures {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin-top: 4svh;
-}
-.figures div {
-  padding: 3svh 0;
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 18px;
-}
-.figures dd {
-  font-size: clamp(52px, 5vw, 86px);
-  line-height: 1;
-  color: white;
-  letter-spacing: -0.055em;
-}
-.figures dt {
-  color: #e1e1e1;
-  max-width: 90%;
 }
 .intro {
   padding: 8vh 0 10vh;
@@ -162,9 +135,6 @@
   color: var(--dim);
 }
 @media (max-width: 920px) {
-  .figures {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .hero::before {
     background:
       var(--nav-shade), linear-gradient(90deg, #090909cc, #09090966 79%),
@@ -207,12 +177,6 @@
   .hero .btn {
     padding-inline: 15px;
   }
-  .figures {
-    margin: 30px 0;
-  }
-  .figures dt {
-    font-size: 14px;
-  }
 }
 @media (max-width: 370px) {
   .hero .actions {
@@ -223,90 +187,5 @@
   }
   .hero .btn svg {
     display: none;
-  }
-}
-.how {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: calc(100svh - 152px);
-  padding: calc(var(--nav) + 16px) 0 3svh;
-}
-.how + nav {
-  padding-bottom: 72px;
-}
-.how h2 {
-  font-size: clamp(36px, 3.6vw, 64px);
-}
-.proof {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.proof p {
-  max-width: 46ch;
-}
-.evidence {
-  padding: clamp(18px, 2.4vw, 40px);
-  background: #1a1a1a;
-  border: 1px solid #ffffff29;
-  border-radius: 10px;
-}
-.evidence label {
-  display: grid;
-  font-size: 15px;
-  gap: 12px;
-  color: #d1d1d1;
-}
-.evidence select {
-  width: 100%;
-  background: var(--ink);
-  color: white;
-  border: 1px solid #ffffff32;
-  font-size: 14px;
-  padding: 12px;
-  border-radius: 5px;
-}
-.evidence table {
-  margin-top: 18px;
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-  font-size: 15px;
-}
-.evidence td,
-.evidence th {
-  padding: 9px 0;
-  text-align: right;
-}
-.evidence th {
-  font-weight: 450;
-  color: #bcbcbc;
-  font-size: 14px;
-}
-.evidence td {
-  border-top: 1px solid #ffffff20;
-}
-.evidence tr > :first-child {
-  text-align: left;
-}
-.evidence tr:last-child td {
-  color: #fff;
-}
-@media (max-width: 920px) {
-  .proof {
-    grid-template-columns: 1fr;
-  }
-  .how {
-    padding: 76px 0;
-  }
-}
-@media (max-width: 630px) {
-  .how h2 {
-    font-size: 8.5vw;
-  }
-  .evidence table {
-    font-size: 14px;
   }
 }

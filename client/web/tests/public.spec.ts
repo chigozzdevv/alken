@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { geoContains } from 'd3-geo';
 import schedules from '../features/landing/schedules.json' with { type: 'json' };
 import { regions } from '../lib/catalog';
+import { readPerformance } from '../features/landing/performance';
 
 test('market markers sit on land inside their named regions', async ({ request }) => {
   const response = await request.get('/coverage/earth.json');
@@ -88,7 +89,8 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await expect(page.getByRole('heading', { name: 'Built for your energy needs' })).toBeInViewport();
   await expect(page.getByRole('tab', { name: 'Battery Storage', selected: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How Alken works' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Network performance' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How schedules compete' })).toHaveCount(0);
 });
 
 test('solutions compare hourly schedules with their published prices', async ({ page }) => {
@@ -159,7 +161,7 @@ test('the mobile solutions tour supports tapping the tabs and chart', async ({
   await expect(page.getByRole('tab', { name: 'Battery Storage', selected: true })).toBeInViewport();
   for (const name of ['Power Generation', 'Flexible Consumption', 'Battery Storage']) {
     await page.getByRole('tab', { name }).tap();
-    const plot = page.getByRole('slider');
+    const plot = page.locator('#solutions').getByRole('slider');
     await plot.tap({ position: { x: 2, y: 16 } });
     await expect(plot).toHaveAttribute('aria-valuenow', '0');
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
@@ -304,6 +306,105 @@ test('the walkthrough supports touch and fits a narrow screen', async ({ browser
     await expect(section.getByRole('tabpanel').getByRole('heading')).toHaveText(heading);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
   }
+  await page.close();
+});
+
+test('network performance counts certified forecasts and filters the same results', async ({
+  page,
+}) => {
+  test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
+  const response = page.waitForResponse((r) => r.url().endsWith('/network/status.json'));
+  await page.goto('/#performance');
+  const data = await (await response).json();
+  const { results } = readPerformance(data);
+  expect(results.length).toBe(data.scores.matched);
+  const section = page.getByRole('region', { name: 'Network performance' });
+  const chart = section.getByRole('slider');
+  const market = section.getByRole('combobox', { name: 'Market' });
+  const asset = section.getByRole('combobox', { name: 'Asset type' });
+  await expect(section.getByRole('link', { name: 'Explore the network' })).toHaveAttribute(
+    'href',
+    '/network/index.html',
+  );
+
+  async function check(rows: typeof results) {
+    const forecasts = rows.filter((r) => r.forecast !== null);
+    const wins = forecasts.filter((r) => r.forecast! > r.baseline).length;
+    const ties = forecasts.filter((r) => r.forecast === r.baseline).length;
+    const rate = (wins / forecasts.length).toLocaleString('en-GB', {
+      style: 'percent',
+      maximumFractionDigits: 1,
+    });
+    await expect(section).toContainText(`Both validators scored ${rows.length} testnet`);
+    await expect(section.locator('strong')).toHaveText(rate);
+    await expect(section.locator('.performance-key b')).toHaveText([
+      String(wins),
+      String(ties),
+      String(forecasts.length - wins - ties),
+    ]);
+    await expect(chart).toHaveAttribute('aria-valuemax', String(forecasts.length));
+    await expect(chart.locator('[data-outcome]')).toHaveCount(forecasts.length);
+  }
+
+  await check(results);
+  await market.selectOption('caiso');
+  const california = results.filter((r) => r.market === 'caiso');
+  await check(california);
+  await asset.selectOption('storage');
+  await check(california.filter((r) => r.template === 'storage'));
+  await chart.press('Home');
+  await expect(chart).toHaveAttribute('aria-valuenow', '1');
+  await expect(chart).toHaveAttribute(
+    'aria-valuetext',
+    /16 Dec · Day-ahead, CAISO · 5 MW battery, forecast USD\s149.95, baseline USD\s149.72, above/,
+  );
+  await chart.press('ArrowRight');
+  await expect(chart).toHaveAttribute('aria-valuenow', '2');
+  await chart.press('End');
+  await expect(chart).toHaveAttribute(
+    'aria-valuenow',
+    (await chart.getAttribute('aria-valuemax'))!,
+  );
+  await market.selectOption('ieso');
+  await expect(chart).toHaveAttribute('aria-valuetext', /IESO .*CAD/);
+  await check(results.filter((r) => r.market === 'ieso' && r.template === 'storage'));
+  const pending = regions.find(
+    (region) => !results.some((r) => r.market === region.id && r.template === 'producer'),
+  );
+  if (pending) {
+    await market.selectOption(pending.id);
+    await asset.selectOption('producer');
+    await expect(section).toContainText('No verified results yet');
+    await expect(chart).toHaveCount(0);
+    await expect(section.locator('strong')).toHaveCount(0);
+  }
+});
+
+test('network performance keeps its dated snapshot when a refresh fails on mobile', async ({
+  browser,
+  baseURL,
+}) => {
+  test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires a build with testnet data');
+  const page = await browser.newPage({
+    baseURL,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    viewport: { width: 320, height: 710 },
+  });
+  await page.route('**/network/status.json', (route) => route.abort());
+  await page.goto('/#performance');
+  const section = page.locator('#performance');
+  await expect(section).toContainText('Last update');
+  const chart = section.getByRole('slider');
+  await section.getByLabel('Market', { exact: true }).selectOption('caiso');
+  await section.getByLabel('Asset type').selectOption('storage');
+  await chart
+    .locator('.performance-marks')
+    .first()
+    .tap({ position: { x: 1, y: 10 } });
+  await expect(chart).toHaveAttribute('aria-valuenow', '1');
+  await expect(section.locator('.performance-detail')).toContainText('USD 149.95');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.close();
 });
 
