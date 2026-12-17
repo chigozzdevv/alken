@@ -140,8 +140,9 @@ All paths below are under `/v1`. Send JSON bodies and put the session token in t
 | Method and path | Purpose |
 | --- | --- |
 | POST /auth/signup | Send `email`, `password` (12–256 characters) and `organization` (display name) to create an owner and a 12-hour session |
-| POST /auth/login | Send email and password. Optionally select a membership using its ID in `organization` |
+| POST /auth/login | Send email and password. The default membership prioritizes organizations you own. API clients can optionally specify a membership ID in `organization` |
 | GET /auth/session | Inspect current user, role and memberships |
+| POST /auth/switch | Send `organization` using the selected membership’s `org` from the session response. Replace the current bearer token with the returned `token`. The original expiry and other sessions are unchanged |
 | POST /auth/logout | Revoke the current bearer session |
 | PUT /organization | Owner updates the organization with `name` |
 | GET /team | List the active organization’s members |

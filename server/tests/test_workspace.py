@@ -123,6 +123,56 @@ class Workspace(unittest.TestCase):
         self.call("GET", "assets", token=accepted, expected=401)
         self.assertEqual(self.call("GET", "assets", token=viewer), [])
 
+    def test_switch_rotates_one_session_and_applies_target_membership(self):
+        owner = self.signup("owner@example.com")
+        self.call("PUT", "organization", {"name": "alpha"}, owner)
+        equipment = self.call("POST", "assets", SPEC, owner, 201)["id"]
+        member = self.signup("member@example.com")
+        home = self.call("GET", "auth/session", token=member)
+        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        joined = self.call("POST", "team/accept", {"token": invite["token"]}, member)
+        login = self.call(
+            "POST", "auth/login", {"email": home["email"], "password": "a test password"}
+        )
+        self.assertEqual(login["organization"], home["org"])
+        session = self.call("GET", "auth/session", token=login["token"])
+        self.assertEqual([m["name"] for m in session["organizations"]], ["alpha", "Plant"])
+
+        self.now += timedelta(hours=11)
+        target = {"organization": joined["organization"]}
+        switched = self.call("POST", "auth/switch", target, login["token"])
+        self.assertEqual(switched["organization"], joined["organization"])
+        self.assertEqual(switched["expires_at"], login["expires_at"])
+        token = switched["token"]
+        self.assertNotEqual(token, login["token"])
+        self.call("GET", "auth/session", token=login["token"], expected=401)
+        self.call("POST", "auth/switch", target, login["token"], 401)
+        self.assertEqual(self.call("GET", "auth/session", token=token)["role"], "viewer")
+        self.assertEqual(self.call("GET", "assets", token=token)[0]["id"], equipment)
+        self.call("POST", "assets", SPEC, token, 403)
+        self.assertEqual(self.call("GET", "assets", token=member), [])
+
+        back = self.call("POST", "auth/switch", {"organization": home["org"]}, token)
+        self.call("GET", "assets", token=token, expected=401)
+        self.call("GET", "assets/" + equipment, token=back["token"], expected=404)
+        self.call("POST", "assets", SPEC, back["token"], 201)
+        self.call("DELETE", "team/" + home["user"], token=owner)
+        self.call("POST", "auth/switch", target, back["token"], 403)
+        self.call("GET", "assets", token=back["token"])
+        self.now += timedelta(hours=1)
+        self.call("POST", "auth/switch", target, back["token"], 401)
+
+    def test_invalid_switch_preserves_active_session(self):
+        owner = self.signup("owner@example.com")
+        other = self.signup("other@example.com")
+        org = self.call("GET", "auth/session", token=other)["org"]
+        self.call("POST", "auth/switch", {"organization": org}, self.key, 401)
+        for body in ({}, {"organization": None}, {"organization": org, "role": "owner"}):
+            self.call("POST", "auth/switch", body, owner, 422)
+        for target in (org, "unknown"):
+            self.call("POST", "auth/switch", {"organization": target}, owner, 403)
+        self.call("GET", "auth/session", token=owner)
+
     def test_history_is_private_and_usage_tracks_active_assets(self):
         created = self.call("PUT", f"assets/{self.asset}/inputs/{DAY}/{DA}", INPUT)
         self.assertEqual(self.call("GET", "billing/usage")["registered_mw"], "20")

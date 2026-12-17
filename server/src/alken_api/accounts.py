@@ -64,10 +64,11 @@ def _hash(password, salt):
         _hash_slots.release()
 
 
-def _new_session(db, user, org, now):
+def _new_session(db, user, org, now, *, expires=None):
     token = "session_" + secrets.token_urlsafe(32)
-    expires = now + 43200
-    db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
+    if expires is None:
+        expires = now + 43200
+        db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
     db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (fingerprint(token), org, user, expires))
     return {"token": token, "organization": org, "expires_at": datetime.fromtimestamp(expires, UTC)}
 
@@ -182,10 +183,23 @@ def manage(service, token, method, path, data):
         if method == "GET" and path == ["auth", "session"]:
             actor["organizations"] = _rows(
                 db,
-                "SELECT org,name,role FROM members JOIN organizations ON id=org WHERE user=?",
+                """SELECT org,name,role FROM members JOIN organizations ON id=org
+                WHERE user=? ORDER BY name COLLATE NOCASE,org""",
                 user,
             )
             return 200, actor
+        if method == "POST" and path == ["auth", "switch"]:
+            fields(data, {"organization"})
+            target = label(data["organization"])
+            membership = db.execute(
+                "SELECT 1 FROM members WHERE user=? AND org=?", (user, target)
+            ).fetchone()
+            if not membership:
+                raise APIError(403, "organization unavailable")
+            previous = db.execute(
+                "DELETE FROM sessions WHERE digest=? RETURNING expires", (fingerprint(token),)
+            ).fetchone()
+            return 200, _new_session(db, user, target, now, expires=previous["expires"])
         if method == "POST" and path == ["auth", "logout"]:
             db.execute("DELETE FROM sessions WHERE digest=?", (fingerprint(token),))
             return 200, {"signed_out": True}
