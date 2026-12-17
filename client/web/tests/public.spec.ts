@@ -203,7 +203,7 @@ test('How Alken works follows one testnet battery from limits through settlement
   await expect(panel.getByRole('heading')).toHaveText('Battery storage');
 });
 
-test('the walkthrough loops every eight seconds while in view and respects reduced motion', async ({
+test('the walkthrough loops every five seconds while in view and respects reduced motion', async ({
   page,
 }) => {
   await page.clock.install();
@@ -218,13 +218,13 @@ test('the walkthrough loops every eight seconds while in view and respects reduc
 
   await walkthrough.scrollIntoViewIfNeeded();
   await expect(panel).toHaveAttribute('aria-live', 'off');
-  await page.clock.fastForward(6000);
+  await page.clock.fastForward(4000);
   await expect(selected).toHaveAccessibleName('Connect your assets');
-  await page.clock.fastForward(2100);
+  await page.clock.fastForward(1100);
   await expect(selected).toHaveAccessibleName('Get your schedule');
-  await page.clock.fastForward(8000);
+  await page.clock.fastForward(5000);
   await expect(selected).toHaveAccessibleName('Measure performance');
-  await page.clock.fastForward(8000);
+  await page.clock.fastForward(5000);
   await expect(selected).toHaveAccessibleName('Connect your assets');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -248,7 +248,7 @@ test('hover and manual chart exploration pause the walkthrough', async ({ page }
   await expect(selected).toHaveAccessibleName('Connect your assets');
   await page.mouse.move(1, 1);
   await expect(panel).toHaveAttribute('aria-live', 'off');
-  await page.clock.fastForward(8100);
+  await page.clock.fastForward(5100);
   await expect(selected).toHaveAccessibleName('Get your schedule');
 
   const slider = walkthrough.getByRole('slider');
@@ -487,4 +487,90 @@ test('mobile navigation and protected dashboard', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   await page.goto('/dashboard');
   await page.waitForURL('**/login');
+});
+
+test('FAQ supports keyboard navigation and links back to the measured results', async ({
+  page,
+}) => {
+  await page.goto('/#faq');
+  const faq = page.getByRole('region', { name: 'Frequently asked questions' });
+  const questions = faq.locator('summary');
+  await expect(questions).toHaveCount(7);
+  await expect(faq.locator('details[open] summary')).toHaveText('What is Alken?');
+  const accuracy = questions.filter({ hasText: 'How accurate' });
+  await accuracy.press('Enter');
+  await expect(faq.locator('details[open] summary')).toHaveText(
+    'How accurate are Alken’s forecasts?',
+  );
+  await expect(accuracy).toBeFocused();
+  await accuracy.press('Space');
+  await expect(faq.locator('details[open]')).toHaveCount(0);
+  await accuracy.press('Enter');
+  await faq.getByRole('link', { name: 'Network performance' }).click();
+  await expect(page.getByRole('heading', { name: 'Network performance' })).toBeInViewport();
+});
+
+test('the closing action opens signup and the footer connects the public pages', async ({
+  page,
+}) => {
+  await page.goto('/#faq');
+  const footer = page.getByRole('contentinfo');
+  await expect(
+    footer.getByRole('heading', { name: 'Plan your next operating day.' }),
+  ).toBeVisible();
+  await expect(footer.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute(
+    'href',
+    '/network/index.html#leaderboard',
+  );
+  await footer.getByRole('link', { name: 'Back to top' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+  for (const path of ['/about', '/solutions']) {
+    await page.goto(path);
+    await footer.getByRole('link', { name: 'FAQs' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Frequently asked questions' }),
+    ).toBeInViewport();
+  }
+  await footer.getByRole('link', { name: 'Get started' }).click();
+  await expect(page.getByRole('heading', { name: 'Create an account' })).toBeVisible();
+});
+
+test('the FAQ and footer fit a narrow touchscreen', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({
+    baseURL,
+    hasTouch: true,
+    viewport: { width: 320, height: 710 },
+  });
+  await page.goto('/#faq');
+  const questions = page.locator('#faq details');
+  for (const item of await questions.all()) {
+    const summary = item.locator('summary');
+    if (!(await item.evaluate((element) => element.hasAttribute('open')))) await summary.tap();
+    await expect(item.locator('p')).toBeVisible();
+    await expect(summary.locator('.lucide-minus')).toBeVisible();
+    await expect(summary.locator('.lucide-plus')).toBeHidden();
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  }
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Log in' }).tap();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await page.close();
+});
+
+test('the footer opens the leaderboard after the network results arrive', async ({ page }) => {
+  test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/#faq');
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Leaderboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Miner leaderboard' })).toBeInViewport({
+    timeout: 15000,
+  });
+  const top = page.getByRole('heading', { name: 'Competition status' });
+  await top.scrollIntoViewIfNeeded();
+  const refresh = page.waitForResponse((response) =>
+    response.url().endsWith('/network/status.json'),
+  );
+  await page.clock.fastForward(60000);
+  await (await refresh).finished();
+  await expect(top).toBeInViewport();
 });

@@ -1,4 +1,5 @@
-import { Header, Footer } from '@/features/landing/header';
+import { Header } from '@/features/landing/header';
+import { Footer } from '@/features/landing/footer';
 import { docs, network } from '@/lib/catalog';
 import '@/styles/landing.css';
 

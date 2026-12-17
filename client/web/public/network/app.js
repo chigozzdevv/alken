@@ -210,6 +210,7 @@ function renderNetwork() {
   label('block', stale ? 'Last block ' + fmt(height,0) : 'Testnet · #' + fmt(height,0));
   const when = new Date(blockTime * 1000).toUTCString();
   label('fresh', stale ? 'Delayed data. Last finalized block observed on ' + when : '');
+  const firstRender = $('network').hidden;
   $('network').hidden = false;
   label('period', live.rounds + ' rounds for operating days ' + dayLabel(live.firstDay) + ' to ' + dayLabel(live.lastDay) + '.');
   showActivity(live);
@@ -263,6 +264,7 @@ function renderNetwork() {
   }
   label('agreement', scores ? 'Target of ' + Math.ceil(scores.expected * .95) + ' matching scores across the trial. ' +
     scores.disagreements + ' conflicting results so far.' : 'Waiting for both journals.');
+  if (firstRender && location.hash === '#leaderboard') $('leaderboard').scrollIntoView();
 }
 
 async function refresh() {

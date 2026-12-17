@@ -122,7 +122,7 @@ export function HowItWorks() {
 
   useEffect(() => {
     if (!playing) return;
-    const timer = window.setInterval(() => setIndex((i) => (i + 1) % steps.length), 8000);
+    const timer = window.setInterval(() => setIndex((i) => (i + 1) % steps.length), 5000);
     return () => window.clearInterval(timer);
   }, [playing]);
 

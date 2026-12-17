@@ -1,6 +1,8 @@
 import Script from 'next/script';
 import { Hero } from '@/features/landing/hero';
-import { Header, Footer } from '@/features/landing/header';
+import { Header } from '@/features/landing/header';
+import { Footer, GetStarted } from '@/features/landing/footer';
+import { Faq } from '@/features/landing/faq';
 import { Coverage } from '@/features/landing/coverage';
 import { Solutions } from '@/features/landing/solutions';
 import { HowItWorks } from '@/features/landing/how-it-works';
@@ -33,8 +35,11 @@ export default async function Home() {
         <Solutions />
         <HowItWorks />
         <NetworkPerformance initial={performance} />
+        <Faq />
       </main>
-      <Footer />
+      <Footer>
+        <GetStarted />
+      </Footer>
       <Script type="module" src="/motion/motion.js" />
     </>
   );

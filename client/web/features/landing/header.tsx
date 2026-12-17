@@ -71,22 +71,3 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
     </header>
   );
 }
-
-export function Footer({ children }: { children?: React.ReactNode }) {
-  return (
-    <footer className="foot closing">
-      <div className="wrap">
-        {children}
-        <nav aria-label="Footer">
-          <Logo />
-          <a href="/#markets">Markets</a>
-          <a href="/solutions">Solutions</a>
-          <a href={network}>Network</a>
-          <a href={docs}>Documentation</a>
-          <a href="/about">About</a>
-          <a href="/login">Log in</a>
-        </nav>
-      </div>
-    </footer>
-  );
-}

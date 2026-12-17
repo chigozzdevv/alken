@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 -22 900 450">
+  <defs>
+    <radialGradient id="sky">
+      <stop stop-color="#cad1da"/>
+      <stop offset=".16" stop-color="#858e99"/>
+      <stop offset=".41" stop-color="#404852"/>
+      <stop offset=".72" stop-color="#171b20"/>
+      <stop offset="1" stop-color="#050505"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#d0d8e5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="steel">
+      <stop stop-color="#f1f6fc"/>
+      <stop offset=".55" stop-color="#a6b0ba"/>
+      <stop offset="1" stop-color="#818994"/>
+    </linearGradient>
+    <linearGradient id="edges">
+      <stop stop-color="#050505"/>
+      <stop offset=".27" stop-color="#050505" stop-opacity="0"/>
+      <stop offset=".76" stop-color="#050505" stop-opacity="0"/>
+      <stop offset="1" stop-color="#050505"/>
+    </linearGradient>
+    <linearGradient id="ground" x2="0" y2="1">
+      <stop stop-color="#050505" stop-opacity="0"/>
+      <stop offset="1" stop-color="#050505"/>
+    </linearGradient>
+    <pattern id="hatching" width="3" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 1H3" stroke="#050505" stroke-width="1"/>
+    </pattern>
+
+    <g id="insulator" stroke-width="1.4">
+      <path d="M0 0V18M-2 2H2M-2 5H2M-2 8H2M-2 11H2M-2 14H2M-1 18H1"/>
+    </g>
+    <g id="side">
+      <path stroke-width="2.4" d="M5 0L12 48L14 104L16 160L50 336M0 48H64L9 27M0 104H82L13 82M0 160H71L15 139M0 243H32"/>
+      <path d="M-5 0H5L-8 19L10 34L-12 48L13 65L-13 83L14 104L-14 121L15 140L-16 160L23 196L-32 243L44 305M0 19H8M0 34H10M0 65H13M0 83H13M0 121H14M0 140H15M0 196H23"/>
+      <path d="M12 48L25 33L35 48L44 40L50 48M14 104L30 87L44 104L55 95L63 104M16 160L31 145L42 160L51 153L58 160"/>
+      <path d="M16 160L6 196L32 243L17 283L50 336M23 196L6 196L14 214L27 216M32 243L8 276L41 285L25 305H44M50 336H33L17 283L24 262L36 264M33 336L44 305L17 283M0 220H18M0 262H24"/>
+      <use xlink:href="#insulator" x="64" y="48"/>
+      <use xlink:href="#insulator" x="82" y="104"/>
+      <use xlink:href="#insulator" x="71" y="160"/>
+    </g>
+    <g id="tower" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <use xlink:href="#side"/>
+      <use xlink:href="#side" transform="scale(-1 1)"/>
+    </g>
+    <g id="line" fill="none">
+      <path d="M300 172Q465 179 600 35M269 204Q416 222 536 101M331 204Q501 219 664 101M261 231Q423 256 518 157M339 231Q511 262 682 157M266 257Q420 293 529 213M334 257Q508 304 671 213"/>
+      <use xlink:href="#tower" transform="translate(300 172) scale(.48)" stroke-width="1.8"/>
+    </g>
+  </defs>
+
+  <rect y="-22" width="900" height="450" fill="#050505"/>
+  <ellipse fill="url(#sky)" cx="446" cy="316" rx="480" ry="290"/>
+  <circle fill="url(#sun)" cx="446" cy="312" r="68"/>
+  <path fill="#676e78" d="M0 308Q108 305 161 290T267 292Q301 309 365 298C416 289 439 331 513 301S584 312 652 283S724 283 774 266L900 228V450H0Z"/>
+  <path fill="#414853" d="M0 291Q90 315 144 297C230 267 283 331 349 312S440 335 537 312S652 258 756 286L900 292V450H0Z"/>
+  <path fill="#272d36" d="M0 312L78 305C160 274 254 329 328 319C422 306 432 366 553 309S641 314 759 273L900 248V450H0Z"/>
+  <path fill="#171c22" d="M0 333Q84 277 195 301T355 327C454 323 424 361 569 332S671 274 750 280L900 271V450H0Z"/>
+  <path fill="url(#hatching)" opacity=".24" d="M0 243H900V450H0Z"/>
+  <path fill="#101317" d="M0 298C65 277 91 312 150 309S237 329 323 327S414 363 521 347S658 332 739 303L900 263V450H0Z"/>
+
+  <use xlink:href="#line" transform="translate(17.76 229.696) scale(.2304)" stroke="#88939f" stroke-width="2.5"/>
+  <use xlink:href="#line" transform="translate(12 155.2) scale(.48)" stroke="#96a1ac" stroke-width="1.35"/>
+  <use xlink:href="#line" stroke="#c8d1db"/>
+  <path stroke="#c8d1db" fill="none" stroke-width="1.25" d="M600 35Q769 110 940 -20M536 101Q745 191 939 -5M664 101Q807 157 953 19M518 157Q710 239 932 64M682 157Q809 207 956 71M529 213Q721 291 945 135M671 213Q813 268 943 156"/>
+  <use xlink:href="#tower" transform="translate(600 35)" stroke="url(#steel)" stroke-width="1.15"/>
+  <path fill="#050505" d="M0 298Q170 309 257 328C350 332 414 383 553 360S694 363 766 324L900 302V450H0Z"/>
+  <path fill="url(#ground)" d="M0 300H900V402H0Z"/>
+  <path fill="url(#edges)" d="M0 0H900V450H0Z"/>
+</svg>

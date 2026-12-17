@@ -229,9 +229,6 @@
 .operators {
   padding-block: calc(var(--nav) + 18px) 32px;
 }
-.operators + nav {
-  padding-bottom: 72px;
-}
 .operators-intro {
   position: sticky;
   top: calc(var(--nav) + 48px);
