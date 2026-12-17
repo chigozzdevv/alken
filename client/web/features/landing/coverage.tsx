@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { regions } from '@/lib/catalog';
 import { MarketGlobe } from './market-globe';
 import '@/styles/coverage.css';
@@ -19,6 +18,13 @@ function measure(section: HTMLElement) {
 export function Coverage() {
   const section = useRef<HTMLElement>(null);
   const [index, setIndex] = useState(0);
+  const focusNext = useRef(false);
+  const current = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (focusNext.current) current.current?.focus({ preventScroll: true });
+    focusNext.current = false;
+  }, [index]);
 
   useEffect(() => {
     const element = section.current!;
@@ -42,6 +48,21 @@ export function Coverage() {
     window.scrollBy({ top: top + i * distance, behavior: 'instant' });
   }
 
+  function navigate(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const targets: Record<string, number> = {
+      ArrowUp: index - 1,
+      ArrowDown: index + 1,
+      Home: 0,
+      End: regions.length - 1,
+    };
+    const target = targets[event.key];
+    if (target === undefined || target < 0 || target >= regions.length || target === index) return;
+    event.preventDefault();
+    focusNext.current = true;
+    jump(target);
+  }
+
   return (
     <section
       id="markets"
@@ -56,45 +77,17 @@ export function Coverage() {
           <a className="skip" href="#competition">
             Skip market tour
           </a>
-          <div className="market-title">
-            <h2 id="markets-heading">Market coverage</h2>
-            <div className="market-controls">
-              <label className="market-position" title="Choose a market">
-                <span aria-hidden="true">
-                  {index + 1} / {regions.length}
-                </span>
-                <select
-                  aria-label="Choose a market"
-                  value={index}
-                  onChange={(event) => jump(Number(event.target.value))}
-                >
-                  {regions.map((r, i) => (
-                    <option key={r.id} value={i}>
-                      {r.code} · {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                disabled={index === 0}
-                onClick={() => jump(index - 1)}
-                aria-label="Previous market"
-              >
-                <ArrowUp size={18} />
-              </button>
-              <button
-                disabled={index === regions.length - 1}
-                onClick={() => jump(index + 1)}
-                aria-label="Next market"
-              >
-                <ArrowDown size={18} />
-              </button>
-            </div>
-          </div>
+          <h2 className="market-title" id="markets-heading">
+            Market coverage
+          </h2>
           <div className="market-stack" aria-live="polite" aria-relevant="additions text">
             {regions.slice(0, index + 1).map((r, i) => (
               <button
                 key={r.id}
+                ref={i === index ? current : undefined}
+                tabIndex={i === index ? 0 : -1}
+                onKeyDown={navigate}
+                aria-keyshortcuts="ArrowUp ArrowDown Home End"
                 onClick={() => jump(i)}
                 aria-current={i === index ? 'step' : undefined}
               >
