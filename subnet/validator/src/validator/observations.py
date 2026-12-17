@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 from alken.chain.evidence import digest, encode
@@ -42,11 +43,19 @@ def refresh(archive, now):
 
 
 async def collect_days(archive):
+    next_backfill = 0
     while True:
         try:
             await asyncio.to_thread(refresh, archive, datetime.now(UTC))
         except Exception:
             log.exception("Market collection failed")
+        # Keep large Rolling downloads out of the daily report batch.
+        if time.monotonic() >= next_backfill:
+            next_backfill = time.monotonic() + 3600
+            try:
+                await asyncio.to_thread(miso.backfill, archive, datetime.now(UTC))
+            except Exception:
+                log.exception("MISO gap recovery unavailable")
         await asyncio.sleep(900)
 
 

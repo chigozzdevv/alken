@@ -5,7 +5,7 @@ import json
 import sqlite3
 import zlib
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -140,11 +140,8 @@ class Archive:
                     raise
                 from . import miso
 
-                now = datetime.now(UTC)
-                if day != now.astimezone(miso.ZONE).date() - timedelta(days=1):
-                    raise
                 try:
-                    return miso.recover(self, day, location, now)
+                    return miso.recover(self, day, location, datetime.now(UTC))
                 except IncompleteSeries as missing:
                     raise Unavailable(f"{error}. Recovery failed: {missing}") from error
         return self._record(market, mechanism, day, location, series, observations, sources)

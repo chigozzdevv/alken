@@ -1,11 +1,16 @@
 import json
+import sqlite3
 import tempfile
 import unittest
-from datetime import date, timedelta
+from contextlib import closing
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import requests
+
 from alken.markets import Archive, IncompleteSeries, miso
+from alken.markets.north_america import Unavailable
 from alken.rounds import intervals
 
 
@@ -38,6 +43,136 @@ class MisoRecoveryTests(unittest.TestCase):
         t = self.ticks[index]
         with patch.object(miso, "download", return_value=self.body([t], price)):
             miso.capture(self.archive, t + miso.STEP)
+
+    def save_day(self):
+        self.capture(0)
+        rolling = self.body(self.ticks[:-3])
+        with patch.object(miso, "download", return_value=rolling):
+            miso.backfill(self.archive, self.ticks[-1])
+        for index in (-3, -2, -1):
+            self.capture(index)
+        return rolling
+
+    def test_backfill_requests_only_old_gaps_including_prior_midnight(self):
+        self.capture(0)
+        midnight = self.ticks[0] - miso.STEP
+        body = self.body([midnight, *self.ticks[:6]])
+        with patch.object(miso, "download", return_value=body) as fetch:
+            miso.backfill(self.archive, self.ticks[1])
+            fetch.assert_not_called()
+            miso.backfill(self.archive, self.ticks[5])
+            miso.backfill(self.archive, self.ticks[5])
+            fetch.assert_called_once_with("Rolling")
+        with closing(sqlite3.connect(self.archive.path)) as db:
+            saved = db.execute("SELECT start,digest FROM miso_rolling ORDER BY start").fetchall()
+        self.assertEqual(
+            [datetime.fromisoformat(t) for t, _ in saved], [midnight, *self.ticks[1:3]]
+        )
+        self.assertEqual(len({ref for _, ref in saved}), 1)
+        self.assertEqual(self.archive.read(saved[0][1]), body)
+
+    def test_rolling_rejects_conflicting_prices_and_unrelated_hubs(self):
+        self.capture(0, "-1")
+        for data in (
+            self.body(self.ticks[:5]),
+            self.body(self.ticks[:5]).replace(b"ILLINOIS.HUB", b"INDIANA.HUB"),
+        ):
+            with (
+                patch.object(miso, "download", return_value=data),
+                self.assertRaises(IncompleteSeries),
+            ):
+                miso.backfill(self.archive, self.ticks[5])
+
+    def test_outage_proves_one_day_with_original_reports_once_each(self):
+        rolling = self.save_day()
+        with patch.object(miso, "download", side_effect=requests.Timeout):
+            report = miso.recover(self.archive, self.day, self.hub, self.now)
+        self.assertEqual(report["intervals"], 288)
+        self.assertEqual(len(report["sources"]), 5)
+        self.assertEqual(
+            [
+                self.archive.read(s["sha256"])
+                for s in report["sources"]
+                if s["locator"] == miso.BASE + "Rolling"
+            ],
+            [rolling],
+        )
+
+    def test_archive_uses_proven_day_after_previous_rotates_without_backdating(self):
+        self.save_day()
+        now = self.now + timedelta(days=1)
+        with (
+            patch("alken.markets.north_america.rows", side_effect=Unavailable("unavailable")),
+            patch("alken.markets.datetime", wraps=datetime) as clock,
+            patch.object(miso, "download") as download,
+        ):
+            clock.now.return_value = now
+            report = self.archive.fetch("miso", "real-time", self.day, location=self.hub)
+            download.assert_not_called()
+            self.assertEqual(report["intervals"], 288)
+            self.assertEqual(datetime.fromisoformat(report["observed_at"]), now)
+            with self.assertRaises(Unavailable):
+                self.archive.fetch("miso", "real-time", self.day, location="INDIANA.HUB")
+
+    def test_cache_never_overwrites_an_existing_revision(self):
+        self.save_day()
+        original = self.archive._record(
+            "miso",
+            "real-time",
+            self.day,
+            self.hub,
+            "price",
+            [(t, "22") for t in self.ticks],
+            [
+                {
+                    "locator": "https://apim.misoenergy.org/pricing",
+                    "sha256": self.archive.put(b"price"),
+                }
+            ],
+        )
+        with patch.object(miso, "download") as download:
+            report = miso.recover(self.archive, self.day, self.hub, self.now)
+        download.assert_not_called()
+        self.assertEqual(report["digest"], original["digest"])
+        self.assertEqual(report["observed_at"], original["observed_at"])
+
+    def test_tampered_price_or_report_cannot_fill_a_missing_interval(self):
+        self.save_day()
+        for statement in (
+            "UPDATE miso_rolling SET price='-99'",
+            "UPDATE content SET body=x'00' WHERE digest IN (SELECT digest FROM miso_rolling)",
+        ):
+            with closing(sqlite3.connect(self.archive.path)) as db, db:
+                db.execute("UPDATE miso_rolling SET price='23.54'")
+                db.execute(statement)
+            with self.assertRaises(IncompleteSeries):
+                miso.recover(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+
+    def test_outage_does_not_allow_an_incomplete_cache(self):
+        self.capture(0)
+        self.capture(-1)
+        with (
+            patch.object(miso, "download", side_effect=IncompleteSeries("HTTP 503")),
+            self.assertRaisesRegex(IncompleteSeries, "286 intervals"),
+        ):
+            miso.recover(self.archive, self.day, self.hub, self.now)
+        with self.assertRaisesRegex(IncompleteSeries, "286 intervals"):
+            miso.recover(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+
+    def test_missing_close_rejects_timeout_malformed_rows_and_conflicts(self):
+        self.capture(0)
+        previous = self.body(self.ticks[1:-1])
+        for bad in (
+            requests.Timeout(),
+            b"{}",
+            b'{"headers":["INTERVAL","CPNODE","LMP"],"data":[[]]}',
+            self.body([self.ticks[0], self.ticks[-1]], "-1"),
+        ):
+            with (
+                patch.object(miso, "download", side_effect=[previous, bad]),
+                self.assertRaises(IncompleteSeries),
+            ):
+                miso.recover(self.archive, self.day, self.hub, self.now)
 
     def test_recover_only_with_full_source_evidence(self):
         previous = self.body(self.ticks[1:-1])

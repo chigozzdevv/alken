@@ -402,7 +402,9 @@ Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the
 
 In GB the public benchmark assumes zero contracted volume. Elexon’s system price applies to the imbalance between metered and contracted energy for a customer. See [the settlement assumptions](#12-scoring) and [Elexon’s imbalance pricing guidance](https://bscdocs.elexon.co.uk/bsc-module/guidance-notes/imbalance-pricing-guidance/v-15-0/id-639b4af73bed430c2ad79335).
 
-Verify access to all six scheduled feeds from each validator host. ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
+Verify access to all six scheduled feeds from each validator host with the [preflight command](deploy/testnet/README.md#preflight). ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
+
+For MISO real-time prices, each validator retains five-minute observations and checks the rolling report for missed intervals. Recovery requires all 288 intervals at the same hub, consistent prices and the original operator responses. A missing price keeps the affected scenarios pending. Recovery preserves the original scoring deadline.
 
 **Normalising: one adapter per market.** Every market publishes in its own format. One small adapter per market converts its files into the same price row:
 
