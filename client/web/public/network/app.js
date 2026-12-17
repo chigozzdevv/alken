@@ -17,6 +17,7 @@ const dayLabel = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB',
 });
 const label = (id, value) => { $(id).textContent = value; };
 let live;
+let linkedCase = new URLSearchParams(location.search).get('scenario');
 let roundChoice = '';
 let product = 'day-ahead';
 
@@ -46,6 +47,10 @@ function showCase(entry) {
   const title = item($('cases'), 'div', '');
   title.className = 'case-title';
   item(title, 'strong', assetLabel(entry));
+  if (linkedCase === entry.id) {
+    linkedCase = null;
+    requestAnimationFrame(() => title.scrollIntoView({ block: 'center' }));
+  }
   const check = new Date(entry.checkpoint);
   if (!entry.result) {
     const pending = check.getTime() <= live.blockTime * 1000;
@@ -74,6 +79,7 @@ function renderCases() {
   const groups = new Map();
   for (const entry of live.evaluations || []) {
     const group = entry.id.slice(0, entry.id.lastIndexOf('/'));
+    if (entry.id === linkedCase) roundChoice = group;
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(entry);
   }

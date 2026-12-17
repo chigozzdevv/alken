@@ -1,32 +1,39 @@
-import { ArrowRight } from 'lucide-react';
 import { Header, Footer } from '@/features/landing/header';
+import { Solutions } from '@/features/landing/solutions';
 import { audiences } from '@/lib/catalog';
 import '@/styles/landing.css';
 
-export const metadata = { title: 'Solutions' };
-export default function Solutions() {
+export const metadata = {
+  title: 'Solutions',
+  description:
+    'Explore 24-hour electricity schedules for batteries, renewable plants and flexible loads alongside published market prices.',
+};
+
+export default function SolutionsPage() {
   return (
     <>
       <Header />
-      <main id="main" className="wrap intro">
-        <h1>Who uses Alken?</h1>
-        <p>
-          Start with the equipment you operate. Alken models one battery, renewable plant with storage or
-          flexible load at a time.
-        </p>
-        {audiences.map((a) => (
-          <section key={a.name} className="solution">
-            <h2 style={{ fontSize: 'clamp(26px,2.5vw,44px)' }}>{a.name}</h2>
-            <p>{a.text}</p>
-          </section>
-        ))}
-        <div className="actions">
-          <a className="btn" href="/signup">
-            Get started <ArrowRight size={18} />
-          </a>
-        </div>
+      <main id="main" className="solutions-page">
+        <Solutions standalone />
       </main>
-      <Footer />
+      <Footer>
+        <div className="operators">
+          <div className="operators-intro">
+            <h2>Who uses Alken?</h2>
+            <a className="btn white" href="/signup">
+              Get started
+            </a>
+          </div>
+          <dl>
+            {audiences.map(({ name, text }) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </Footer>
     </>
   );
 }

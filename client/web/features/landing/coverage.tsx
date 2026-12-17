@@ -74,7 +74,7 @@ export function Coverage() {
       <div className="coverage-panel">
         <MarketGlobe index={index} />
         <div className="market-guide">
-          <a className="skip" href="#competition">
+          <a className="skip" href="#solutions">
             Skip market tour
           </a>
           <h2 className="market-title" id="markets-heading">

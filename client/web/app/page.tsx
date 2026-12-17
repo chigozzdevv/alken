@@ -6,6 +6,7 @@ import { ArrowRight } from 'lucide-react';
 import { Hero } from '@/features/landing/hero';
 import { Header, Footer } from '@/features/landing/header';
 import { Coverage } from '@/features/landing/coverage';
+import { Solutions } from '@/features/landing/solutions';
 import { network } from '@/lib/catalog';
 import { Evidence, type Evaluation } from '@/features/landing/evaluation';
 import { Figures } from '@/features/landing/figures';
@@ -44,6 +45,7 @@ export default function Home() {
       <main id="main">
         <Hero />
         <Coverage />
+        <Solutions />
       </main>
       <Footer>
         <div id="competition" className="how">

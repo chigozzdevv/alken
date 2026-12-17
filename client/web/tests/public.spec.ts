@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { geoContains } from 'd3-geo';
+import schedules from '../features/landing/schedules.json' with { type: 'json' };
 import { regions } from '../lib/catalog';
 
 test('market markers sit on land inside their named regions', async ({ request }) => {
@@ -84,7 +85,85 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await label.click();
   await expect(panel.getByText('South West grid (SWIS)')).toBeVisible();
   await page.mouse.wheel(0, 800);
-  await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Built for your energy needs' })).toBeInViewport();
+  await expect(page.getByRole('tab', { selected: true })).toHaveText('Battery Storage');
+  await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeVisible();
+});
+
+test('solutions compare hourly schedules with their published prices', async ({ page }) => {
+  await page.goto('/solutions');
+  const tab = page.getByRole('tab', { selected: true });
+  const panel = page.getByRole('tabpanel');
+  const plot = panel.getByRole('slider');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Built for your energy needs');
+  await expect(panel.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/signup');
+  await expect(plot).toHaveAttribute('aria-valuetext', /13:00 PST, Charging 5 MW, \$43.36/);
+  await expect(panel.getByRole('link', { name: 'Testnet evaluation' })).toHaveAttribute(
+    'href',
+    '/network/index.html?scenario=2026-12-16/day-ahead-2/caiso/00',
+  );
+  await plot.press('Home');
+  await expect(plot).toHaveAttribute('aria-valuenow', '0');
+  await plot.press('End');
+  await expect(plot).toHaveAttribute('aria-valuenow', '23');
+  await plot.press('ArrowLeft');
+  await expect(plot).toHaveAttribute('aria-valuenow', '22');
+  const bounds = (await plot.boundingBox())!;
+  await plot.hover({ position: { x: (bounds.width * 6.5) / 24, y: 12 } });
+  await expect(plot).toHaveAttribute('aria-valuetext', /06:00 PST, Discharging 5 MW, \$64.32/);
+
+  await tab.press('ArrowRight');
+  await expect(tab).toHaveText('Power Generation');
+  await expect(tab).toBeFocused();
+  await expect(panel).toContainText('Historical solar model');
+  await expect(panel.getByRole('link', { name: 'Testnet evaluation' })).toHaveCount(0);
+  await expect(plot).toHaveAttribute('aria-valuetext', /17:00 PST, Grid export 11.333 MW, \$57.17/);
+  await tab.press('End');
+  await expect(tab).toHaveText('Flexible Consumption');
+  await expect(plot).toHaveAttribute('aria-valuetext', /07:00 EST, Power use 0 MW, \$91.45/);
+  await expect(panel.getByRole('link', { name: 'Testnet evaluation' })).toHaveAttribute(
+    'href',
+    '/network/index.html?scenario=2026-12-16/day-ahead-2/miso/04',
+  );
+  await tab.press('ArrowRight');
+  await expect(tab).toHaveText('Battery Storage');
+});
+
+test('solution links open the matching public evaluation certificates', async ({ page }) => {
+  test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
+  for (const [name, sample] of [
+    ['Battery Storage', schedules.storage],
+    ['Flexible Consumption', schedules.consumer],
+  ] as const) {
+    await page.goto('/solutions');
+    await page.getByRole('tab', { name }).click();
+    await page.getByRole('link', { name: 'Testnet evaluation' }).click();
+    const row = page.locator('.case-values').filter({ hasText: sample.certificate });
+    await expect(row).toBeInViewport({ timeout: 20000 });
+    await expect(row).toContainText('Forecast');
+  }
+});
+
+test('the mobile solutions tour supports tapping the tabs and chart', async ({
+  browser,
+  baseURL,
+}) => {
+  const page = await browser.newPage({
+    baseURL,
+    hasTouch: true,
+    viewport: { width: 320, height: 640 },
+    reducedMotion: 'reduce',
+  });
+  await page.goto('/#solutions');
+  await expect(page.getByRole('tab', { selected: true })).toBeInViewport();
+  for (const name of ['Power Generation', 'Flexible Consumption', 'Battery Storage']) {
+    await page.getByRole('tab', { name }).tap();
+    const plot = page.getByRole('slider');
+    await plot.tap({ position: { x: 2, y: 16 } });
+    await expect(plot).toHaveAttribute('aria-valuenow', '0');
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  }
+  await page.close();
 });
 
 test('the small-screen globe keeps the label, list and navigation in view', async ({ page }) => {
