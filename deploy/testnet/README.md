@@ -1,6 +1,6 @@
 # Public Bittensor testnet trial
 
-Alken owns **NetUID 713** on Bittensor public testnet. Registration finalized on December 13, 2026 at 22:18:12 UTC in transaction `8654677-0007`. The owner wallet and the `validator1` owner hotkey both matched the on-chain record at block 8,654,677. Registration cost 1 test TAO plus a 0.001731779 test TAO fee.
+Alken owns **NetUID 713** on Bittensor public testnet. Registration finalized on December 13, 2026 at 22:18:12 UTC in transaction `8654677-0007`. Registration cost 1 test TAO plus a 0.001731779 test TAO fee.
 
 [Follow live evaluations on subnet 713](https://alken.144-91-113-54.sslip.io/). The two mechanisms use the chain's default equal split. The owner started the subnet in transaction `8656728-0008`. The first emission block is 8,656,729. After validator 2 received 0.1 test TAO of root stake, the chain showed both permits at the epoch boundary in block 8,656,845. Check the [finalized snapshot](https://alken.144-91-113-54.sslip.io/status.json) for permits, commitment blocks, scoring deadlines and both active weight matrices.
 
@@ -8,11 +8,11 @@ Alken owns **NetUID 713** on Bittensor public testnet. Registration finalized on
 
 The IESO day-ahead round for December 16 opened at finalized block 8,657,586. Both validators signed the same Ontario historical price snapshot at block 8,657,590. The forecast miner committed at block 8,657,589, the baseline, clone and withholding miners at 8,657,590, and the copier at 8,657,592. These commitments establish timing. The reveal and settlement checks determine which plans qualify.
 
-At finalized block 8,657,934 both validators had active weight rows on both mechanisms. All four rows assigned 100% to the owner, UID 0, under the fallback rule. No miner had received alpha at that block. The first scoring checkpoint is December 16 at 00:00 UTC. The dashboard counts commitments for the earliest upcoming deadline and excludes stale vectors from prior rounds. Two rounds sharing a deadline require one commitment vector per miner with two hashes.
+At finalized block 8,657,934 both validators had active weight rows on both mechanisms. All four rows assigned 100% to the owner, UID 0, under the fallback rule. No miner had received alpha at that block. The first scoring checkpoint was December 16 at 00:00 UTC. The dashboard counts commitments for the earliest upcoming deadline and excludes stale vectors from prior rounds. Two rounds sharing a deadline require one commitment vector per miner with two hashes.
 
 ## Co-hosted hackathon run
 
-The France VPS runs validators at UIDs 0 and 1 and miners at UIDs 2 through 6. The miner roles in order are baseline, forecast, copier, clone and withheld reveal. Each miner has a separate registered coldkey. Both validators and all five miners have the same operator and share a single failure domain. The separate-host acceptance criterion remains open.
+A single testnet host runs validators at UIDs 0 and 1 and miners at UIDs 2 through 6. The miner roles in order are baseline, forecast, copier, clone and withheld reveal. Each miner has a separate registered coldkey. Both validators and all five miners have the same operator and share a single failure domain. The separate-host acceptance criterion remains open.
 
 | Milestone | UTC |
 | --- | --- |
@@ -22,7 +22,7 @@ The France VPS runs validators at UIDs 0 and 1 and miners at UIDs 2 through 6. T
 | Last settlement checkpoint | December 31 at 08:00 |
 | Worker shutdown after certification time | January 1, 2027 at 08:00 |
 
-The [worker](runtime.py) uses the frozen seed state. An absent permit or unexpected configuration at the first seed leaves the run pending. Do not backdate enrollment. The four daily rounds cover CAISO, MISO, IESO, GB, NEM and WEM. Two independent historical downloads on the VPS reproduced 54 matching scenario certificates and profits for December 12 after both archives obtained the same Ontario history and the MISO weekly report. This is separate from the public score count.
+The [worker](runtime.py) uses the frozen seed state. An absent permit or unexpected configuration at the first seed leaves the run pending. Do not backdate enrollment. The four daily rounds cover CAISO, MISO, IESO, GB, NEM and WEM. Two historical downloads on that host reproduced 54 matching scenario certificates and profits for December 12 after both archives obtained the same Ontario history and the MISO weekly report. This is separate from the public score count.
 
 The [systemd units](systemd/) run from `/opt/alken/current`. Node IDs are `v1`, `v2` and `m1` through `m5`. Each has a separate account, hotkey and state directory in `/var/lib/alken-<node>`. Coldkeys stay off the server. The two validators collect operator reports separately. Miners use local copies of validator 1's price archive. The owner registry and signed peer exchange listen on loopback ports 8780–8782. The public website has read-only access to the site directory. It has no wallet or RPC signing endpoint.
 
@@ -61,9 +61,7 @@ Use two independent hosts with verified access to the six active feeds. Each run
 
 Rehearse on the available hardware first. Start with one proof worker per validator and measure peak memory, storage, market access and time to settle on each machine. Keep each validator’s database and signing key separate.
 
-On December 11 a Nigerian connection with no configured proxy fetched complete products from seven operators. CAISO, ISO New England and Ontario IESO each supplied day-ahead and real-time prices. CAISO also supplied solar and wind. MISO supplied day-ahead prices. Great Britain, Australia's NEM (NSW1) and WEM supplied complete real-time days. Both official NEM hostnames yielded identical report bytes after a transient DNS failure.
-
-On December 12 a US VPN on the development workstation yielded complete day-ahead and real-time prices for ERCOT and MISO (December 11), and SPP and NYISO (December 6). The MISO reader recovered yesterday's last interval from the following midnight close. Check [the live results](../../client/docs/content/docs/architecture/data.mdx#live-feed-checks) before scheduling the trial. SPP daily prices arrived five days late for the operating days inspected, NYISO sometimes published extra timestamps, and PJM prices and ERCOT generation still require credentials. Confirm each feed on both servers by its actual cutoff.
+Check the [feed verification results](../../client/docs/content/docs/architecture/data.mdx#live-feed-checks) before scheduling the trial. Confirm full interval coverage and source revisions by the applicable cutoff on each validator host. A complete historical download alone cannot establish timely publication.
 
 - Save the owner-signed public registry returned by `GET /v1/customers/<day>/<round>` as `registries/<day>/<round>.json` for each round, including empty opt-in lists.
 - On each validator collect and sign reveals during the 30-minute reveal window. Finalize the matching receipt and market snapshots by the respective cutoffs. Use the [continuous validator](../../subnet/validator/README.md) to prove and certify individual scenarios. The validators exchange signed artifacts and each writes its own journal. See the [validator operations](../localnet/README.md) and [miner setup](../../subnet/miner/README.md).
@@ -91,7 +89,13 @@ The miner freezes new plans 60 minutes before commitment. The December 17 Ontari
 
 After the last checkpoint and recovery day, each result exporter saves its public journal and signed registries under its own reports directory. The campaign-specific `alken-audit.timer` starts the coverage check on January 1, 2027 at 08:15 UTC. It requires historical RPC access and publishes aggregate results at `/trial.json`. Check `journalctl -u alken-audit.service` for missing evidence. Coverage alone cannot certify host independence, customer delivery or payout attribution.
 
+## Checking a reliability score
+
+The dashboard marks standings with `scope: matched-benchmarks`. It reports `valid`, `due` and `reliability` for the exported benchmark cases that both validators matched. Validator weight calculations also include certified public customer cases and certified cases where every miner missed. Compare the full `reliability` record in `GET /v1/leaderboard/{reference}` with the validator journals when the sets differ. The trial’s 95% scenario coverage target and the miner’s 95% timely submission threshold use different denominators.
+
 ## Customer workers
+
+Use the same ranking rule on both validators, the dashboard and the customer worker. The `rule` field identifies the calculation for each leaderboard and published window. Version `alken/ranking/full-loss/2` can recompute scores from existing settlement journals. A change to the calculation can change weights even with identical certificates. Historical chain weights and frozen customer assignments remain unchanged. After upgrading, publish a verified window and renew private availability leases before checking planner discovery.
 
 The loopback registry uses validator 1's market archive to prepare fallback schedules. Three separate `alken-customers@` services run without wallet access. The `rank` worker reconciles finalized certificates with the journal every 15 minutes. The `observe` worker checks signed receipts for enrolled public rounds during each reveal window. The `settle` worker checks delivered public schedules after their individual deadlines, retries missing evidence and allows longer for unresolved comparisons. Completed results do not re-enter the queue. Each worker stops after the final recovery day.
 
@@ -105,6 +109,6 @@ Private schedules stay out of the public receipt and settlement queues. The regi
 
 Back up the existing SQLite registry with the SQLite backup API before switching releases. Run `uv sync --locked` in the new checkout. Restart the registry with its existing database, market archive and owner signer. Schema changes run on startup. Keep the registry bound to loopback.
 
-For each participating planner, verify its hotkey against the testnet participant list. Issue a distinct planner credential with `alken-api --db registry.sqlite issue-key planner HOTKEY` as the registry user. Transfer the output directly to a root-only file at `/etc/alken/private/INSTANCE.key`. Never reuse the signing wallet as a planner credential. The optional [private planner unit](systemd/alken-private@.service) uses systemd credentials and the miner’s local copy of the market archive. Its default forecast strategy fits the forecast participant, m2. Keep the copier, clone and late-reveal exercises separate.
+For each participating planner, verify its hotkey against the testnet participant list. Issue a distinct planner credential with `alken-api --db registry.sqlite issue-key planner HOTKEY` as the registry user. Transfer the output directly to a root-only file at `/etc/alken/private/INSTANCE.key`. Never reuse the signing wallet as a planner credential. The optional [private planner unit](systemd/alken-private@.service) uses systemd credentials and the miner’s local copy of the market archive. Use the same strategy that produced the planner’s public track record.
 
-Install the unit, reload systemd and start the selected instance only after its market archive is populated. Check `GET /v1/planners` from an authenticated customer account. Availability alone cannot confer eligibility. A real customer must authorize the hotkey on a dated request before the cutoff. Verify delivery source, plan ID and settled result under the same account. Stopping the private unit leaves the public miner running and its private lease expires automatically.
+Install the unit, reload systemd and start the selected instance only after its market archive is populated. Check `GET /v1/planners` from an authenticated customer account. A planner needs a current lease and [qualifying evidence](../../server/README.md#qualification-and-delivery). The customer must authorize the planner for the job or approve it for automatic selection before the commit cutoff. Verify delivery source, plan ID and settled result under the same account. Stopping the private unit leaves the public miner running and its private lease expires automatically.

@@ -1,90 +1,42 @@
 ---
-title: Initial roadmap
-description: From the design to a localnet prototype, testnet, mainnet and more markets.
+title: Roadmap
+description: Local verification, the six-market Bittensor testnet trial and acceptance criteria.
 ---
-
-All dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
 
 <Timeline
   milestones={[
     {
-      date: 'Done',
-      title: 'Design and evidence',
+      date: 'December 2026',
+      title: 'Local verification',
       status: 'done',
       items: [
-        'Subnet design: rounds, three asset templates, scoring, commit and reveal, weights',
-        'Coverage study: eleven candidate markets and how to fetch each one\'s prices',
-        'California battery study reported a baseline at 84% of hindsight and 11 to 22 ms per 24-hour linear solve',
+        'Replay public schedules with two local validator journals',
+        'Exercise encrypted weights and a miner credit on a disposable chain',
       ],
     },
     {
-      date: 'To 21 December 2026',
-      title: 'Localnet prototype',
+      date: '16–29 December 2026',
+      title: 'Public testnet trial',
       status: 'now',
       items: [
-        'Price adapters for all eleven markets',
-        'Simulator for storage, producer and consumer',
-        'Benchmark, baseline and scorer, including timing the integer models at market resolution',
-        'Reference miner and the full validator loop on a local chain',
-        'Test miners that copy, clone and withhold reveals, to prove the defences',
+        'Run four rounds a day across six markets',
+        'Compare both validators’ certified results and check on-chain miner credits separately',
       ],
     },
     {
-      date: '22 December 2026',
-      title: 'Checkpoint 2: working prototype',
-      status: 'next',
-      items: ['A full round, from scenarios to weights, on a local chain'],
-    },
-    {
-      date: '22 December 2026 to 11 January 2027',
-      title: 'Testnet',
+      date: 'Before mainnet',
+      title: 'Independent verification',
       status: 'next',
       items: [
-        'Verify public miner rewards on both mechanisms of testnet subnet 713',
-        'Validators on separate hosts; four rounds a day',
-        'Public leaderboard and customer API preview',
-      ],
-    },
-    {
-      date: '12 January 2027',
-      title: 'Final submission',
-      status: 'next',
-      items: ['Testnet NetUID, repository with docs, demo video and pitch'],
-    },
-    {
-      date: 'First quarter of 2027',
-      title: 'Acceptance and pilots',
-      status: 'next',
-      items: [
-        'The 14-day acceptance campaign below',
-        'Customer API beta and pilots with battery operators in ERCOT, CAISO, GB and the NEM',
-        'Written confirmation from AEMO; CAISO acceptable use policy',
-        'Tune the scoring exponent, duplicate threshold and scenario ranges',
-      ],
-    },
-    {
-      date: 'First half of 2027',
-      title: 'Mainnet and Phase 2',
-      status: 'next',
-      items: [
-        'Mainnet registration',
-        'Japan and Alberta',
-        'Producer template in every launch market',
-        'Two-settlement scoring for producers; intraday real-time rounds',
-      ],
-    },
-    {
-      date: 'Phase 3',
-      title: 'More markets and revenue streams',
-      status: 'next',
-      items: [
-        'Licence-gated markets: mainland Europe day-ahead, India, Chile, Philippines, Singapore, South Korea, Mexico, Brazil',
-        'Ancillary services, capacity and demand-response payments',
-        'African markets as soon as they publish hourly prices',
+        'Reproduce the public results on independently operated hosts',
+        'Verify delivery and settlement for customer assets',
+        'Compare schedules with standalone strategies on the same operating days',
       ],
     },
   ]}
 />
+
+The [HackQuest schedule](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon) lists the working prototype checkpoint on December 22, 2026 and final submission on January 19, 2027. The acceptance criteria below apply independently of those dates.
 
 ## Local implementation and verification
 
@@ -92,7 +44,7 @@ The repository includes functioning miners, validators, market adapters, three a
 
 An offline replay for December 9–12 used historical operator reports, five miner roles and two local validator journals. The journals matched on 201 of 216 scheduled scenarios (93.1%). Twelve cases lacked complete market data and three battery proofs timed out. The 95% trial target remains open.
 
-[Public testnet subnet 713](https://alken.144-91-113-54.sslip.io/#leaderboard) runs two mechanisms with equal emission shares. The December 16–29 trial covers 56 rounds across six markets and 756 benchmark scenarios. Both validators agreed on all 16 cases due at the first checkpoint. The two validators and five registered miners share one host. The independence requirement remains open.
+[Public testnet subnet 713](https://alken.144-91-113-54.sslip.io/#leaderboard) runs two mechanisms with equal shares of miner incentives. The December 16–29 trial covers 56 rounds across six markets and 756 benchmark scenarios. Both validators agreed on all 16 cases due at the first checkpoint. The two validators and five registered miners share one host. The independence requirement remains open.
 
 The leaderboard counts results only when both validators agree. The initial window can have scored cases with no eligible miner. The first public payout still needs separate on-chain evidence.
 
@@ -103,18 +55,13 @@ Alken is ready for mainnet when all of these hold on testnet:
 | Criterion           | Target                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------ |
 | Uptime              | 14 consecutive days with all four rounds held every day                                         |
-| Coverage            | At least 95% of scenarios scored                                                                 |
+| Coverage            | At least 95% of scenarios with matched results (719 of 756 for this trial)                                                                 |
 | Independence        | At least 2 validators on separate hosts, with matching scores                               |
-| Defences            | Copying, cloning and withheld reveals earn nothing beyond what the rules allow                  |
+| Defences            | Validate commitment binding, duplicate sharing and missed-reveal penalties against the certified record                  |
 | Reproducibility | An outsider replays the same public plans from the receipt proofs and data revisions identified in the manifest |
 | Customer delivery | The reported result reproduces the delivered plan ID and starting state. Private jobs stay outside public records. |
 | Speed | Each due group of scenarios reaches a certified decision and updates weights within one tempo of its scheduled checkpoint. Report pending groups and delays. |
 
-## Risks we are watching
+## Further coverage
 
-| Risk                                    | Plan                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------ |
-| A market changes its files or terms     | One adapter per market; the other ten carry on                                       |
-| ERCOT and SPP refuse non-US connections | Keep these feeds outside the active schedule                                                         |
-| Few miners at first                     | The reference miner and open simulator make the first steps easy                    |
-| Customers are slow to trust schedules   | Public scores and second-opinion use with no change to operations                   |
+Expansion depends on reproducible market access and complete settlement data. Additional products such as ancillary services, capacity and demand response require separate economic models and data feeds.

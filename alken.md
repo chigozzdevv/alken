@@ -1,8 +1,8 @@
 # Alken
 
-Alken is a Bittensor subnet where miners compete to write the daily operating plan for flexible energy assets: batteries, solar and wind plants with batteries, and flexible loads such as data centers. Miners commit public schedules before prices are known. Validators check timely reveals and compare feasible plans against a baseline and the best plan in hindsight. Customers can use the ranking to request a private plan. The customer service delivers the same feasible plan or conditional producer policy that it later evaluates.
+Alken is a Bittensor subnet where miners compete to write the daily operating plan for flexible energy assets: batteries, solar and wind plants with batteries, and flexible loads such as data centers. Miners commit public schedules before prices are known. Validators check timely reveals and compare feasible plans against a baseline and the best plan in hindsight. Customers can authorize automatic private selection using separate checks for reliability and downside. The customer service delivers the same feasible plan or conditional producer policy that it later evaluates.
 
-This file explains all of Alken in one place: the background, how it works, who does what, the architecture and the code layout. The public docs are at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). The repository includes the miner, validator, market adapters, customer service, and [live competition dashboard](https://alken.144-91-113-54.sslip.io/#leaderboard). The six-market trial runs on Bittensor testnet subnet 713. See [Roadmap](#27-roadmap) for where it stands.
+Read the documentation at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). The repository includes the miner, validator, market adapters, customer service, and [live competition dashboard](https://alken.144-91-113-54.sslip.io/#leaderboard). The six-market trial runs on Bittensor testnet subnet 713. See [Roadmap](#27-roadmap) for where it stands.
 
 ## Contents
 
@@ -30,7 +30,7 @@ This file explains all of Alken in one place: the background, how it works, who 
 
 **The margin for error is shrinking.** As more batteries chase the same price swings, the swings get smaller. Texas battery revenue fell from $193 per kW-year in 2023 to $56 in 2024 and $29.4 in 2025. What a battery earns now depends more on how well it's scheduled than on simply being there. Results already differ widely: in Texas in 2025, operators' monthly averages ranged from 38% to 85% of the industry benchmark.
 
-**The tools are closed.** Most owners hand scheduling to an optimizer company such as Tesla Autobidder, Fluence Mosaic, Ascend, Tyba or Habitat. They pay 3% to 10% of revenue, or a revenue floor plus an 80:20 or 85:15 split. Each optimizer runs its own models and reports its own results, so owners can't compare them fairly. There is no public leaderboard of battery scheduling skill for Texas or California.
+**Plans need a common benchmark.** Comparing schedules fairly means holding the starting charge, equipment limits, prices and wear costs constant. A customer can then see how much of the difference came from scheduling decisions.
 
 **New loads need plans too.** Texas is studying about 474 GW of large-load connection requests, about 90% of them data centers. Most of these loads have no trading desk of their own.
 
@@ -108,18 +108,11 @@ Alken ranks planners on a common set of public assets. Customers can request a p
 - **The question (a scenario):** one asset, in one market, at one price location, for one day. Example: a 20 MW / 40 MWh battery at California’s NP15 hub for Wednesday.
 - **The answer (a schedule):** one value per market interval. Example: 24 hourly MW values, positive to sell and negative to buy.
 - **The grading:** once validators agree on the official prices and any required generation data, they replay the feasible plan and compare it with a baseline and a hindsight benchmark.
-- **The product:** the customer receives a feasible plan for a specified market, operating day and mechanism. Planner selection uses the public ranking for that mechanism, market and asset type. The service records the asset’s starting state and the exact plan used for the later result.
+- **The product:** the customer receives a feasible plan for a specified market, operating day and mechanism. A separate check of reliability, consistency and downside on comparable public jobs determines who qualifies for delivery. The service records the asset’s starting state and the exact plan used for the later result.
 
-Three choices keep it about skill, not luck:
-- **Scored against a baseline.** A plan with no skill, replaying yesterday's best plan, already earns about 84% of the best possible (measured on two weeks of California prices). Alken pays only for the gap a miner closes beyond that.
-- **Money-weighted over 14 days.** A quiet day with little money at stake can't swing a score.
-- **Many price paths.** The trial covers nine price series across six markets.
+The competition compares public decisions against the latest eligible historical plan and the best feasible schedule with hindsight. It covers nine price series across six markets. Several assets can share one price series on the same date, so performance over multiple operating days matters for selection.
 
-**What Alken is not:**
-- **A price forecast feed.** Miners can forecast however they like. Alken scores the decision, in money, and customers receive schedules, never raw prices.
-- **A trading venue.** Alken never bids into a market. Customers decide whether to follow a schedule.
-- **A controller.** Alken sends schedules. It never connects to a physical asset.
-- **Paid for other grid services at launch.** Launch scoring covers energy prices only. Ancillary services, capacity and demand-response payments are on the roadmap.
+The operator decides whether to follow a schedule. Alken sends no market bids or equipment commands. The simulator covers energy prices, modeled asset economics and operational constraints. Ancillary services, capacity and demand-response payments are outside the current model.
 
 ### 5. The three asset types
 
@@ -135,7 +128,7 @@ The trial uses the CAISO solar and wind reports for producer scenarios.
 
 ### 6. The 11 markets
 
-The hackathon schedule uses six of the eleven adapters. Active locations are IESO Ontario Zonal Price, CAISO TH_NP15_GEN-APND, MISO ILLINOIS.HUB, NEM NSW1, WEM and GB. Adding a market or location requires a coordinated schedule change. A local connection failure never changes the competition.
+The hackathon schedule uses six of the eleven adapters. Active locations are IESO Ontario Zonal Price, CAISO TH_NP15_GEN-APND, MISO ILLINOIS.HUB, NEM NSW1, WEM and GB. Adding a market or location requires a coordinated schedule change. A local connection failure cannot change the schedule.
 
 | Market | Where | Currency | Day-ahead | Real-time interval | Rounds |
 |---|---|---|---|---|---|
@@ -153,7 +146,7 @@ The hackathon schedule uses six of the eleven adapters. Active locations are IES
 
 Together they hold about 59 GW of grid batteries.
 
-**Why these eleven.** A market is covered only when it passes five tests:
+**Market selection.** The eleven adapters support feed evaluation. Before activating a market, assess these five criteria.
 1. Real spot prices, hourly or finer, set by a market.
 2. Prices a script can fetch for free, reliably and soon after delivery.
 3. Terms that let validators use the prices to score algorithms without anyone republishing them.
@@ -164,20 +157,17 @@ GB uses Elexon’s system price on the difference between net delivery and the c
 
 GB and Australia join only the real-time competition: GB's day-ahead prices belong to private exchanges and need a licence, and Australia has no day-ahead auction.
 
-**Later markets.**
-- **Phase 2 (first half of 2027):** Japan and Alberta.
-- **Phase 3:** markets that need a data licence: mainland Europe day-ahead, India, Chile, the Philippines, Singapore, South Korea, Mexico and Brazil.
-- **Watch-list:** Nigeria, the West African Power Pool, South Africa, the Southern African Power Pool and Kenya. They join as soon as they publish hourly wholesale prices.
+Japan and Alberta are candidates for future evaluation. Expansion depends on access, licensing and settlement deadlines.
 
 ### 7. Who is involved
 
 | Who | What they do | What they send | What they get |
 |---|---|---|---|
-| **Market operators** (ERCOT, CAISO and the rest) | Run the electricity markets and publish official prices. They don't know Alken exists. | Public price files | Nothing from Alken |
-| **Owner (the Alken team)** | Writes the open software, sets the subnet's settings, publishes the signed list of opted-in public assets, runs the customer API, the leaderboard and a validator, buys alpha with customer fees | Subnet settings on chain; the signed opt-in list | 18% of the subnet's emissions; customer fees |
-| **Miners** | Write schedules with their own methods | A hash on chain before each deadline; their schedules to validators after it | Alpha, according to their scores |
+| **Market operators** (ERCOT, CAISO and the rest) | Run the electricity markets and publish official prices. | Public price files | Nothing from Alken |
+| **Subnet owner** | Configures the subnet, publishes the signed opt-in list and operates the customer API and leaderboard | Subnet settings and signed opt-in lists | The configured owner share of emissions |
+| **Miners** | Write schedules with their own methods | A hash on chain before each deadline; their schedules to validators after it | Eligibility for miner incentives after ranking and consensus |
 | **Validators** | Verify and receipt public reveals, certify settlement inputs, replay public plans and set weights | Receipt proofs, signed manifests and weights | Alpha dividends, for themselves and their stakers |
-| **Customers** | Asset owners who want better schedules | Asset limits, dated starting inputs for each mechanism and a monthly fee | A feasible plan and its simulated result |
+| **Customers** | Asset owners who want better schedules | Asset limits, dated starting inputs and access permissions for each mechanism | A feasible plan and its simulated result |
 | **Bittensor chain** | Stores registrations, hashes, weights and stake; runs Yuma consensus; pays emissions | Block hashes (the random seed) | Fees for transactions |
 
 ---
@@ -196,7 +186,7 @@ A round is one batch of scenarios with one deadline. There are four rounds a day
 | T + 30 min | Deliver the feasible plan available to the customer, or the marked baseline fallback |
 | Later | The market publishes prices |
 | Template settlement checkpoint | Validators certify the source revisions and receipt list, then score independently |
-| Every tempo (~72 min) | Validators set weights; the chain pays out |
+| Each weight cycle | Validators submit weights. Consensus and any subsequent miner incentives can be checked on chain. |
 
 **The four daily rounds** (UTC; D is the operating day, in each market's own time):
 
@@ -242,7 +232,7 @@ The day-ahead battery and consumer need only the day-ahead price snapshot to set
 | Operating day | 23 December 2026, in California time |
 | Source | `synthetic` (random) or `customer` (explicit public opt-in) |
 
-**How many.** Each round has six scenarios per market, two per template. The hackathon schedule assigns producer scenarios to CAISO. Other markets split those two slots between storage and consumer.
+**How many.** Each market has six generated scenarios per round. CAISO has two per template. Each other market has three storage and three consumer scenarios.
 
 | Round | Markets | Scenarios |
 |---|---|---|
@@ -321,14 +311,14 @@ All times are UTC (ISO 8601), all power values are MW, and money is in the marke
 
 ```json
 {
-  "id": "2026-12-23/day-ahead-2/ercot/03",
+  "id": "2026-12-23/day-ahead-2/caiso/00",
   "round": "2026-12-23/day-ahead-2",
-  "market": "ercot",
-  "location": "HB_NORTH",
+  "market": "caiso",
+  "location": "TH_NP15_GEN-APND",
   "product": "da",
   "template": "storage",
   "day": "2026-12-23",
-  "start": "2026-12-23T06:00:00Z",
+  "start": "2026-12-23T08:00:00Z",
   "interval_minutes": 60,
   "intervals": 24,
   "currency": "USD",
@@ -350,9 +340,9 @@ All times are UTC (ISO 8601), all power values are MW, and money is in the marke
   "round": "2026-12-23/day-ahead-2",
   "hotkey": "5F…",
   "schedules": [
-    { "scenario": "2026-12-23/day-ahead-2/ercot/03", "net_mw": ["-20.000", "-20.000", "-12.500", "0.000", "…"] },
-    { "scenario": "2026-12-23/day-ahead-2/caiso/05", "output_share": ["1.000", "1.000", "0.000", "…"], "battery_mw": ["0.000", "-15.000", "…"] },
-    { "scenario": "2026-12-23/day-ahead-2/pjm/01", "load_mw": ["80.000", "80.000", "60.000", "…"] }
+    { "scenario": "2026-12-23/day-ahead-2/caiso/00", "net_mw": ["-20.000", "-20.000", "-12.500", "0.000", "…"] },
+    { "scenario": "2026-12-23/day-ahead-2/caiso/02", "output_share": ["1.000", "1.000", "0.000", "…"], "battery_mw": ["0.000", "-15.000", "…"] },
+    { "scenario": "2026-12-23/day-ahead-2/miso/03", "load_mw": ["80.000", "80.000", "60.000", "…"] }
   ]
 }
 ```
@@ -398,11 +388,11 @@ Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the
 
 | Market | Format | Day-ahead | Real-time | Access |
 |---|---|---|---|---|
-| ERCOT | Zipped CSV reports; JSON API with free registration | Hourly | 15 min | Free; US connections only |
+| ERCOT | Zipped CSV reports; JSON API with free registration | Hourly | 15 min | Access varies by network |
 | CAISO | API returning zipped CSV | Hourly | 5 min | Free, no key |
 | PJM | Data Miner 2 JSON API | Hourly | 5 min | Free key; 6 requests a minute |
-| MISO | Daily CSV files | Hourly | 5 min | Free, no key |
-| SPP | CSV through a file API | Hourly | 5 min | Free; US connections only |
+| MISO | CSV, public JSON and Data Exchange | Hourly | 5 min | Public reports or a Pricing API subscription key |
+| SPP | CSV through a file API | Hourly | 5 min | Access varies by network |
 | NYISO | Daily CSV files | Hourly | 5 min | Free, no key |
 | ISO-NE | CSV files; REST API with a free account | Hourly | 5 min | Free, no key |
 | IESO | XML and CSV report files | Hourly | 5 min | Free, no key |
@@ -412,7 +402,7 @@ Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the
 
 In GB the public benchmark assumes zero contracted volume. Elexon’s system price applies to the imbalance between metered and contracted energy for a customer. See [the settlement assumptions](#12-scoring) and [Elexon’s imbalance pricing guidance](https://bscdocs.elexon.co.uk/bsc-module/guidance-notes/imbalance-pricing-guidance/v-15-0/id-639b4af73bed430c2ad79335).
 
-Because ERCOT and SPP serve their files only to US connections, validators run on US-hosted servers.
+Verify access to all six scheduled feeds from each validator host. ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
 
 **Normalising: one adapter per market.** Every market publishes in its own format. One small adapter per market converts its files into the same price row:
 
@@ -453,7 +443,7 @@ Each validator independently verifies the full receipt list, source revisions, d
 | b | The historical baseline policy replayed on the operating day |
 | h | The highest profit feasible in hindsight at the same precision and under the same conditions |
 
-Calculate simulated profit only for a valid plan. An idle battery plan is an ordinary valid action. A missing, late or malformed plan has no physical cashflow and takes the scoring penalty below. Record the full simulated profit separately from the capped scoring contribution.
+Calculate simulated profit only for a valid plan. An idle battery plan is an ordinary valid action. A missing, late or malformed plan has no physical cashflow and takes the scoring penalty below. Keep missed opportunities separate from the gains and losses of accepted plans.
 
 **Execution.** Storage and consumer schedules use feasible 0.001 MW actions. Project into the valid range, round boundaries inwards, advance state from each executable action and use that same schedule in delivery and settlement. A producer instead receives an immutable conditional policy for each interval, as future renewable output is unknown at delivery. The miner, baseline and benchmark share the same precision and settlement rules.
 
@@ -483,31 +473,34 @@ Floor the charge or discharge bound to the 0.001 MW grid before advancing stored
 
 **The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. Long battery days can use a continuous relaxation to guide an exact integer inventory search. The worked 24-hour Texas battery passed a separate exhaustive integer-inventory check.
 
-**The scoring rule.** Rank each miner separately for a mechanism q, market m and asset template a. Use public scenarios with operating days in the 14-day window and a commit deadline after the miner's registration. A certified scenario has an opportunity g = h − b. Omit a zero gap for everyone. If g is negative, flag the benchmark and withhold the scenario until resolved. A positive gap always stays in the denominator, even when a miner did nothing.
+**The scoring rule.** Rule `alken/ranking/full-loss/2` scores each mechanism, market and asset template separately over 14 operating days. Include each certified public scenario with a commit deadline after the miner registered. Let b be baseline profit, h the proven hindsight profit and π the accepted plan’s simulated profit, all in the same currency.
 
 ```text
-e = max(π − b, −g)    for a timely valid schedule
-e = −g                for a missing, late or malformed schedule
-S(i,q,m,a) = sum(e) / sum(g)
+g = h − b
+e = π − b   for a timely valid plan
+e = −g      for a missing, late or invalid plan
+pair score = sum(e) / sum(g)
 ```
 
-**Example.** If the baseline loses $100 and hindsight earns $50, g is $150. An explicitly submitted idle battery plan earns $0 and contributes +$100. A missed submission contributes −$150. Withholding cannot improve on submitting the worst-scoring plan. When all valid gains stay above the floor, $5,520 in miner profit against $5,040 baseline and $6,000 hindsight gives a window score of 0.50.
+A valid plan counts in full even when g is zero. A missed plan contributes a ranking penalty and has no simulated cashflow. If h is below b or an accepted plan beats h, the benchmark needs verification before the scenario can count.
 
-**From groups to mechanism weights.** For each miner and group, require at least ten settled positive-gap scenarios, a strictly positive sum of gaps and a gap of at least 1% of the sum of absolute hindsight profits. Omit groups failing those checks. This covers flat prices and negative profits without dividing by zero. Average qualifying template scores within each market, then weight those markets equally within the mechanism. Omit a market with no qualifying template. With no qualifying market the miner has no mechanism score and receives zero weight.
+**Example.** With a $1,000 baseline and $1,250 hindsight profit, earning $700 contributes −$300. Losing $4,000 contributes −$5,000. Missing that scenario contributes −$250. Even if hindsight also earned $1,000, earning $700 would still contribute −$300. The pair score can fall below −1.
 
-**Reproducibility.** Each scenario certificate binds the frozen inputs, accepted reveals and hash of the independently computed result. A pending proof has no certificate. All finalized certificates for a mechanism must be reconciled before submitting its weights. An unavailable local file delays that validator's verification. It cannot change the manifest. Private jobs are excluded from public scores.
+**From groups to mechanism weights.** A group needs at least ten positive-gap scenarios. Their total gap must reach 1% of the sum of their absolute hindsight profits. Zero-gap scenarios cannot satisfy this minimum or enlarge the denominator. Average qualifying template scores within each market, then average the qualifying markets equally within the mechanism. A miner without a qualifying market has no mechanism score.
+
+**Reproducibility.** Each scenario certificate binds the frozen inputs, accepted reveals and hash of the independently computed result. A pending proof has no certificate. All finalized certificates for a mechanism must be reconciled before submitting its weights. An unavailable local file delays that validator's verification. It cannot change the manifest. The public window evidence retains the economics of groups below the scoring threshold in `unscored`. Private jobs are excluded from public scores.
 
 ### 13. Weights and rewards
 
 Each validator turns mechanism scores into one weight vector per mechanism.
 
-1. **Eligibility.** Require at least one timely valid submission on a settled, positive-gap public scenario on each of two distinct operating days within the rolling window, in this mechanism. A miner also needs a qualifying mechanism score. Other miners receive zero weight.
-2. **Positive weights.** If any eligible miner has a positive mechanism score, square the positive scores and divide by their total. Only eligible miners in that mechanism enter the denominator.
-3. **Duplicate groups.** Eligible positive-weight miners linked as near-duplicates in the same mechanism share the weight of the group's best member equally. Normalize their weights again.
-4. **No eligible positive score.** Assign the mechanism's weight to the owner's UID for on-chain alpha recycling, including when no group has a qualifying gap. This branch bypasses normalization.
+1. **Eligibility.** A miner needs a qualifying mechanism score, at least one timely valid plan on a positive-gap public scenario on each of two distinct operating days, and at least 95% reliability in that mechanism. Compute reliability as timely valid plans divided by all certified cases due in the 14-day window with commit deadlines after registration. Count public benchmarks and public customer cases, including zero-gap cases and groups with too little evidence for a score. Exclude private jobs, voids and pending cases. A miner with no cases due or below the threshold receives zero weight.
+2. **Positive weights.** For each eligible miner with a positive mechanism score, multiply the squared score by its reliability. A score of 0.50 and 19 valid plans out of 20 give an initial weight of 0.25 × 0.95 = 0.2375. At 18 out of 20, the miner receives zero.
+3. **Duplicate groups.** Linked miners split the highest initial weight in their group equally. Divide every resulting weight by the total across that mechanism to get each miner’s share.
+4. **No eligible positive score.** The validator assigns the mechanism’s weight to the owner UID. The chain burns or recycles the corresponding miner incentive according to [the subnet setting](https://www.bittensor.com/docs/guides/mining).
 5. **Set the weights.** Submit both vectors with commit-reveal every tempo, including when valid scores are unchanged.
 
-**Why squared:**
+**How squaring changes the shares**
 
 | Miner | Score | Share if not squared | Share when squared |
 |---|---|---|---|
@@ -515,15 +508,9 @@ Each validator turns mechanism scores into one weight vector per mechanism.
 | B | 0.30 | 33% | 26% |
 | C | 0.10 | 11% | 3% |
 
-Squaring pays the best miners more than in proportion, while still paying the runners-up. 2 is a starting value, to be tuned on testnet.
+Squaring increases the relative weight of higher positive scores. The illustrative shares above assume eligible miners with equal reliability in distinct duplicate groups. A proposed weight alone does not establish a payout.
 
-**Consensus.** Validators compute the same scores from the same data, so their weights should match closely. Yuma consensus combines them by stake. A validator whose weights stray from the consensus has them clipped and earns smaller dividends, so careless scoring costs it money.
-
-**Where the money comes from.**
-- Bittensor creates new TAO about every 12 seconds and shares it among subnets. A subnet's share depends on how much TAO people put into it (by buying its alpha) compared with how much they take out.
-- Alken's rewards are paid in Alken's own token, alpha, which can be swapped for TAO through the subnet's pool.
-- Each mechanism gets 50% of the subnet's emissions at launch. Within each: 41% to miners by weight, 41% to validators and their stakers, and 18% to the owner.
-- Customer fees buy Alken's alpha on chain, where anyone can check it. More demand for alpha makes miners' rewards worth more, which attracts better miners, who make better schedules, which attract more customers.
+**Consensus and incentives.** [Yuma consensus](https://www.bittensor.com/docs/internals/consensus) combines validator weights. The [mechanism split](https://www.bittensor.com/docs/guides/mechanisms) targets equal shares of the miner incentive pool for day-ahead and real-time. Confirm [actual emissions](https://www.bittensor.com/docs/concepts/emission-weights) separately from proposed weights. The pilot collects no customer fees.
 
 ---
 
@@ -533,25 +520,40 @@ Squaring pays the best miners more than in proportion, while still paying the ru
 
 Ada operates a 20 MW / 40 MWh battery at the California NP15 hub.
 
-1. **Subscribe and register.** She creates an organization and registers her equipment limits once. An owner can issue API keys for integration. The hackathon pilot is free.
-2. **Supply operating inputs for each plan.** For the operating day and mechanism she reports measured or expected starting charge. A hybrid also supplies its battery's starting charge. A consumer supplies its starting load for ramp checks. A position-specific real-time result requires applicable contracted interval volumes and prices. The API validates the inputs and freezes their revision. Missing or invalid starting state makes the job unavailable.
-3. **Choose visibility.** Her job is private by default. At T the service assigns the highest-ranked available authorized planner who accepts private jobs. The planner and service can see the planning inputs. Private jobs stay out of public bundles and scores. Ada may instead explicitly opt into the public benchmark for that day and mechanism and submit the publishable inputs before its signed list freezes at T − 24 hours. Anyone may then inspect the scenario and submitted schedules.
-4. **Receive a feasible plan at T + 30 minutes.** The private planner has until delivery to return a valid proposal. Public jobs select the highest-ranked eligible miner with a verified timely reveal and a well-formed schedule for that asset. Both paths use the last published 14-day ranking available before T for that mechanism, market and template, breaking equal pair scores by ascending hotkey public-key bytes. Only proposals and public inclusion proofs verifiable by delivery time enter that decision. Later proof can establish public scoring eligibility without replacing the issued plan. A customer's required daily load must be satisfied by the issued plan, including a fallback. With no valid candidate the API issues its feasible baseline, or reports why no plan is available. The service records the chosen plan and its model version.
-5. **Decide whether to act.** Ada can fetch her plan at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` or receive a webhook. For a CAISO day-ahead plan this is 13:30 UTC on the preceding day. She decides whether to bid, operate or compare it.
-6. **Check the simulated result.** `GET /v1/assets/{id}/results/{day}/{mechanism}` replays the exact plan she received under its recorded inputs and model version. It reports its assumptions and compares the baseline and hindsight from the same starting state. Metered operations and her actual bill may differ.
+1. **Register the asset.** Ada records the market, price location and equipment limits once. The pilot is free.
+2. **Approve private access.** She can authorize a set of planners for the asset and mechanism once, then request automatic selection for individual or recurring jobs. The service chooses a single planner within those permissions. New planners need explicit approval. Ada can instead name a list for a specific job. Empty permissions allow only the baseline.
+3. **Supply the operating state.** Ada gives her measured or expected starting charge before commit time T. Consumers supply starting load for ramp checks. The service freezes the inputs and checks public results and the organization’s private delivery history available before T. A private planner receives the planning inputs only when assigned. Private jobs never enter public rankings.
+4. **Receive one plan.** By T + 30 minutes, the service checks the proposal against her constraints. If the planner is unavailable, unqualified or fails to supply a feasible plan, the service uses its feasible baseline or reports why delivery is unavailable. The API records the issued plan and model version.
+5. **Decide whether to act.** For CAISO day-ahead, delivery is due at 13:30 UTC on the preceding day. Ada can read the schedule or receive a webhook. Only she decides whether to operate or bid.
+6. **Check the result.** After settlement, the service replays the issued plan, baseline and hindsight from the same starting state. Actual operations and bills may differ from these modeled results.
 
-**How we go to market:**
-1. **The public leaderboard:** scores per market and asset type, updated daily, which anyone can recompute.
-2. **Second-opinion schedules:** owners run Alken's schedule next to their current optimizer's and compare, with no change to operations.
-3. **Pilots** with battery operators in the most volatile markets: ERCOT, CAISO, GB and the NEM.
-4. **Then** hybrid plants and flexible loads, starting where data centers are growing fastest: PJM, MISO and ERCOT.
+**Public opt-in.** Ada can publish a scenario for a particular day and mechanism before T − 24 hours. Anyone can then inspect the scenario and submitted schedules. The service uses the balanced policy and considers only timely, verified proposals for that asset. A proof recovered later can affect public scoring without changing the issued plan.
+
+**Customer qualification.** A miner can earn weight without qualifying for delivery. For the same mechanism, market and asset template, require mechanism eligibility, a positive pair score and valid plans on at least 95% of all certified scenarios due after registration within the window, including zero-gap cases. Require at least seven operating dates with valid plans. At T the ranking must have been verified within the preceding hour, and the scheduled settlement checkpoint of the latest accepted case must be less than 48 hours old. Private planners also need an active availability lease of 1–600 seconds. The API defaults to 300 seconds and the bundled worker requests 180.
+
+The service recomputes the pair score from the published evidence before assigning work. For each accepted plan, divide its improvement over baseline by rated MW. Use battery power, maximum consumer load or generator capacity. Take the mean per MW within each date so several scenarios on one day cannot give that day extra weight. Both the total improvement in market currency and the sum of daily means per MW must remain positive after removing their respective best dates.
+
+**Private history.** Policy `alken/selection/2` checks both automatic and explicitly authorized assignments. Each organization has a separate record for each planner hotkey, mechanism, market and template. The record spans assets in that group. Use only private outcomes recorded in the 30 days before T. Private jobs never affect public weights or another organization’s record.
+
+Compare each planner’s issued plan with the baseline for that job using the same prices, operating state and constraints. A loss or missed delivery marks the operating date adverse. A miss has no simulated profit. Baseline deliveries and unavailable comparisons cannot improve a planner’s record. Two adverse dates among the last three rated dates trigger a seven-day suspension. Once it ends, the planner starts again with a limit of one outstanding job. Only assignments committed from that point forward contribute to the new daily means and promotion history. The worst loss per MW remains in the risk calculation for its original 30-day window.
+
+**Assignment limits.** Start with one outstanding job per private record. Allow three after three distinct dates with baseline comparisons and ten after seven. A higher limit requires a positive sum of daily private means per MW and no adverse dates among the last three rated dates. An assignment reserves a slot until the service records an outcome or 48 hours after the scheduled settlement checkpoint, whichever comes first. When a planner has no slot, consider the next qualifying approved planner.
+
+**Selection value.** Public delivery uses the public figures alone. For private assignments compute daily means separately for each record. Add the public and private sums and date counts. A date with both kinds of evidence contributes one mean to each record.
+
+```text
+L = largest single loss relative to baseline per MW across the applicable records, or zero
+value = (sum of daily means per MW − penalty × L) / combined date count
+```
+
+The penalty is 2 for conservative, 1 for balanced (default) and 0 for aggressive. Rank only positive values, highest first. Break ties by ascending hotkey public-key bytes. A private job may also exclude planners whose observed L exceeds `max_loss_per_mw`. This limit applies to past results in the market currency per MW. A private worker can use a different strategy from the public miner, and future losses can exceed the historical limit. Alken selects one feasible schedule and never averages competing equipment commands.
 
 ### 15. Miner flow
 
 **Setup, once:**
 1. Create a coldkey and hotkey, and register the hotkey on Alken by burning TAO. That gives it a UID.
 2. Install the Alken software: the `alken` SDK and the reference miner.
-3. Plug in a planner: one class with one method, `plan(scenario) -> schedule`. This is the miner's own method, and its edge.
+3. Choose the reference planner or pass a trusted callable with `--planner module:function`. It receives the round’s scenarios and the market archive, and returns schedules.
 4. Run the miner on any machine that stays online. The reference miner needs 2 CPU cores and 4 GB of memory; a GPU only if the miner's own method wants one.
 5. Publish a public HTTPS endpoint on chain, or use only the push path.
 
@@ -564,11 +566,11 @@ Ada operates a 20 MW / 40 MWh battery at the California NP15 hub.
 | 3. Plan | Runs the planner on every scenario |
 | 4. Commit | Writes the bundle in canonical form, picks a fresh salt, and posts the hash on chain before the deadline |
 | 5. Reveal | Makes the full bundle and salt available early enough for validators to verify them and anchor a quorum receipt during the 30-minute window |
-| 6. Get paid | Alpha arrives at its hotkey every tempo, according to its weights |
+| 6. Check the outcome | Inspect the public score and verify any incentive against finalized chain records |
 
 A miner publishes commitments and reveals for public scenarios. A planner that also accepts an authorized private assignment sends its response directly to the customer service. Private job data stays outside the public round.
 
-**How it improves:** check scores on the leaderboard, recompute them locally with the SDK's simulator and scorer, replay past days with a new method, and switch only when it does better. Copying yesterday earns zero; beating it earns.
+Compare new methods on matched scenarios with the same data cutoff and starting state. Reproduce the delivered actions before comparing their modeled profit against the baseline.
 
 ### 16. Validator flow
 
@@ -576,10 +578,10 @@ A miner publishes commitments and reveals for public scenarios. A planner that a
 
 | Item | Requirement |
 |---|---|
-| Machine | A US-hosted server with 2 CPU cores, 8 GB of memory and 50 GB of disk |
+| Machine | A host that can access all six scheduled feeds and finish verification by the settlement deadlines |
 | Network | A public HTTPS endpoint, to receive pushed and relayed reveals |
-| Wallet | A hotkey with enough stake to be among the 64 validators |
-| Data keys | Free accounts for PJM Data Miner 2 and ERCOT's public API |
+| Wallet | A hotkey with an active validator permit at the seed block |
+| Data keys | PJM and ERCOT generation credentials apply only to those additional adapters |
 | Chain | Access to a subtensor node, and an archive node for catching up |
 
 **Every round:**
@@ -604,8 +606,7 @@ The full receipt encoding and Merkle proof rules are in [Commit and reveal](clie
 3. Publish scores and verification evidence for the public competition. Give each customer their own result, linked to the plan they received.
 
 **Ongoing:**
-- Use customer fees to buy Alken's alpha on chain.
-- Recycle any burned weight's alpha with `recycle_alpha`.
+- Check public weights, incentives and the chain’s owner fallback setting at finalized blocks.
 - Release software updates. Scoring values change only in a versioned release, announced before it takes effect.
 
 ---
@@ -687,7 +688,7 @@ The public competition and private service follow the same market deadlines. Onl
 | When | Public competition | Private customer job |
 |---|---|---|
 | Round opens | Everyone derives synthetic scenarios and reads the signed list and inputs for expressly opted-in assets. | The operator supplies the dated operating inputs through the authenticated API. |
-| Commit deadline | Miners have committed their public bundles on chain. | The service freezes the job’s starting inputs and selects an authorized planner from the ranking for this mechanism, market and template. |
+| Commit deadline | Miners have committed their public bundles on chain. | The service freezes the job’s starting inputs and checks the permissions in force before the deadline and selects one qualified, available planner. |
 | Reveal and delivery | Validators verify full reveals and sign receipt batches. For an opted-in customer the API selects a qualifying, verifiable proposal or uses the delivery fallback. | The assigned planner responds privately. The service applies the asset limits, freezes the identified plan and delivers it or the fallback by the cutoff. |
 | Settlement checkpoint | Validators certify the source revisions and applicable scenarios, replay them and update public rankings and weights. | The service uses the same settlement rules to replay the delivered plan from the frozen state. The authorized customer receives the result with its modeling assumptions. |
 
@@ -749,65 +750,25 @@ subnet/miner, subnet/validator, server  →  the SDK modules above, plus chain
 
 ### 21. SDK shape
 
-The examples in this section describe the intended extension interfaces. The implemented public entry points include `alken.simulator.project`, `alken.simulator.settle`, `alken.scoring.best`, `alken.scoring.baseline` and `alken.evaluation.Journal`.
+The shared Python package provides the following entry points.
 
-
-The `alken` package is what miners and validators import. This is the planned interface for the build.
-
-| Module | Main contents |
+| Module | Purpose |
 |---|---|
-| `alken.protocol` | `Scenario`, `Storage`, `Producer`, `Consumer`, `Schedule`, `Bundle`, `Reveal`, `Receipt`, `SettlementManifest`, `PriceRow`, `Settlement`; `canonical()`, `commit_hash()`; the `Planner` interface |
-| `alken.rounds` | The four rounds and their times; `rounds.get(round_id)`, `rounds.on(day)`; market calendars; real and replay clocks |
-| `alken.scenarios` | `derive(round, seed, public_assets)` returns the ordered public scenarios |
-| `alken.markets` | `markets.get("ercot")` returns an adapter with `fetch(location, product, day)` and `history(location, product, days)`, and `load_verified_inputs(round, scenario)` to load and verify the certified revisions required for replay |
-| `alken.simulator` | `project(scenario, proposal, starting_inputs)` creates the feasible plan or conditional producer policy. `settle(plan, inputs)` replays that plan and returns modeled profit and interval actions |
-| `alken.scoring` | `baseline(...)`, `best(...)`, `evaluate(scenario, plan, settlement_inputs)`, window scores, duplicate groups and weights |
-| `alken.chain` | `Client(network, wallet, hotkey)` with block hashes, metagraph, commitments, endpoint publishing, weights and request signing |
+| `alken.rounds.for_market` | Resolve the round for an operating day, market and mechanism |
+| `alken.scenarios.derive` | Derive the ordered public scenarios from a round, seed and public opt-ins |
+| `alken.simulator.project` and `settle` | Produce the feasible plan and replay it against the settlement inputs |
+| `alken.scoring.baseline` and `best` | Compute the historical plan and the hindsight benchmark |
+| `alken.evaluation.Journal.ranking` | Rank a verified settlement journal using `alken.scoring.rank` |
 
-**A miner's planner.** One class with one method:
+The [continuous miner](subnet/miner/README.md) loads trusted planner code with `--planner module:function`. A planner receives the round’s scenarios and market archive. This minimal example delegates to the reference strategy.
 
 ```python
-from alken import markets
-from alken.protocol import Scenario, Schedule
+from alken.reference import plan_from_archive
 
 
-class MyPlanner:
-    def plan(self, scenario: Scenario) -> Schedule:
-        history = markets.get(scenario.market).history(
-            scenario.location, scenario.product, days=30
-        )
-        net_mw = my_model(scenario.asset, history)   # the miner's own method
-        return Schedule.storage(scenario, net_mw=net_mw)
+def plan(scenarios, archive):
+    return plan_from_archive(scenarios, archive)
 ```
-
-Run it with the reference miner, which handles everything else: deriving the scenarios, building the bundle, the hash, the commitment, the endpoint and the push.
-
-```bash
-uv run alken-miner --wallet alken --hotkey miner1 --network test --planner mypackage.planner:MyPlanner
-```
-
-The continuous miner defaults to the reference planner. `--planner module:function` loads trusted operator code. The offline competition exercises five miner roles.
-
-**Checking a plan locally, exactly as validators will score it:**
-
-```python
-from alken import markets, rounds, scenarios, scoring, simulator
-
-round_ = rounds.get("2026-12-09/day-ahead-2")
-items = scenarios.derive(round_, seed=round_.seed_hash(), public_assets=round_.public_assets())
-
-asset = items[0]
-plan = simulator.project(asset, MyPlanner().plan(asset), asset.starting_inputs)
-inputs = markets.get(asset.market).load_verified_inputs(round_, asset)
-report = scoring.evaluate(asset, plan, inputs)
-print(report.miner, report.baseline, report.best, report.score)
-```
-
-**Rules every SDK function follows:**
-- Data shapes are immutable and reject unknown fields.
-- All times are UTC. Market time is used only to define a market's day.
-- Money is in the market's own currency, never converted.
-- The same inputs always give the same outputs: no hidden randomness, no network calls inside the simulator or scorer.
 
 ### 22. Code decisions and stack
 
@@ -833,7 +794,6 @@ print(report.miner, report.baseline, report.best, report.score)
 | Tests | Python unittest suites in `tests/` and `server/tests/` | Run both with `make test` |
 | Commands | A Makefile at the root | The same commands locally and in CI |
 | Docs website | Next.js and Fumadocs, exported as static files, on Firebase Hosting, with pnpm | Already built and live |
-| Licence | MIT | Miners and validators run our code; the usual choice for subnets |
 | Versions | One version number for the SDK; scoring changes only in announced, versioned releases | Validators must agree on the rules |
 
 ### 23. Bittensor integration
@@ -842,28 +802,28 @@ print(report.miner, report.baseline, report.best, report.score)
 
 | Stage | Network | When |
 |---|---|---|
-| Prototype | Local chain (`subtensor` localnet) | To 21 December 2026 |
-| Testnet | Bittensor testnet | From 22 December 2026 |
-| Mainnet | Finney, Bittensor's main network | 2027, after the testnet campaign |
+| Prototype | Local chain (`subtensor` localnet) | Reproducible local tests |
+| Testnet | Bittensor testnet | Subnet 713 registered on 13 December 2026 |
+| Mainnet | Finney, Bittensor's main network | Subject to testnet acceptance |
 
-**Two mechanisms.** Each mechanism has its own weights and its own share of emissions, so day-ahead skill and real-time skill are paid separately.
+**Two mechanisms.** Each mechanism has its own weight vector and share of miner incentives.
 
 | Mechanism | ID | Rounds | Markets | Interval |
 |---|---|---|---|---|
 | Day-ahead | 0 | Day-ahead 1 and 2 | IESO, CAISO and MISO | Hourly |
 | Real-time | 1 | Real-time 1 and 2 | All six | 5 or 30 minutes |
 
-Why two: they need different skills (forecasting tomorrow versus chasing five-minute swings); GB and Australia can only join real-time; a miner great at one isn't diluted by the other; and the owner can shift the split if customers value one more.
+Both schedules are committed on the preceding day. Real-time schedules are evaluated at 5- or 30-minute prices. Alken does not redispatch them as prices arrive. Day-ahead schedules use hourly prices.
 
 **Subnet settings:**
 
 | Setting | Value | Why | Owner call |
 |---|---|---|---|
 | Mechanisms | 2 | Day-ahead and real-time | `sudo_set_mechanism_count` |
-| Emission split | 50% / 50% | Equal until customer demand says otherwise | `sudo_set_mechanism_emission_split` |
+| Miner incentive split | 50% / 50% | Equal shares for the two mechanisms | `sudo_set_mechanism_emission_split` |
 | Tempo | 360 blocks (~72 min) | Submit weights derived from certified settlement inputs | `sudo_set_tempo` |
 | Immunity period | 28,800 blocks (~4 days) | Allows time for valid participation on two operating days in a mechanism | `sudo_set_immunity_period` |
-| Commit-reveal on weights | On | Stops validators copying each other's weights | `sudo_set_commit_reveal_weights_enabled` |
+| Commit-reveal on weights | On | Keeps new weights hidden until reveal | `sudo_set_commit_reveal_weights_enabled` |
 | Commit-reveal interval | 1 tempo | Weights open one tempo after they're set | `sudo_set_commit_reveal_weights_interval` |
 | Registration | Burned TAO | Each hotkey costs something, which makes clones expensive | Network default |
 | Weights rate limit | Network default | It's a root setting | Root only |
@@ -882,11 +842,9 @@ Why two: they need different skills (forecasting tomorrow versus chasing five-mi
 | Anchor the settlement proposal and its quorum certificate | The designated proposer, then any certificate submitter | During the applicable attempt for the round, market, template and checkpoint |
 | `serve_axon` to publish an HTTPS endpoint | Miners, validators | Once, and when the address changes |
 | Set weights per mechanism, with commit-reveal | Validators | Every tempo |
-| `recycle_alpha` | Owner | When weight was burned |
-| Buy alpha with customer fees | Owner | Ongoing |
 | The settings calls above | Owner | Once per network, then rarely |
 
-A miner submits three schedule commitments a day, carrying four 32-byte hashes across the three deadlines. Validator receipt anchors are separate transactions. The local-chain integration must measure their encoded size, fees and inclusion latency under round load.
+A miner submits three schedule commitments a day, carrying four 32-byte hashes across the three deadlines. Validator receipt anchors are separate transactions. Receipt anchors must be included before the reveal cutoff.
 
 **How nodes talk.** Over HTTPS, with every request and response signed by the sender's hotkey:
 
@@ -901,7 +859,7 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 |---|---|---|
 | Miner | Anyone who registers a hotkey | Commits and reveals schedules each round |
 | Validator | Hotkeys holding validator permits at the round’s seed block | Certify reveals and inputs, replay scores and set weights for both mechanisms |
-| Owner | The Alken team | Sets the settings, publishes the signed list of opted-in public assets, runs the customer API and leaderboard, buys alpha with customer fees |
+| Owner | The Alken team | Sets the settings, publishes the signed list of opted-in public assets, runs the customer API and leaderboard |
 
 ### 24. Customer API
 
@@ -910,14 +868,21 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 | POST | `/v1/assets` | Register equipment limits and supported location |
 | GET | `/v1/assets/{id}` | Read the asset and its status |
 | DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| GET | `/v1/planners` | Discover qualified private planners for a risk policy |
+| GET, PUT, DELETE | `/v1/assets/{id}/planner-access/{mechanism}` | Read, replace or clear the approved set for automatic selection |
+| GET | `/v1/assets/{id}/planner-performance/{mechanism}` | Review the organization’s private planner history for this market, asset template and mechanism |
+| PUT, DELETE | `/v1/assets/{id}/recurrences/{mechanism}` | Configure or cancel recurring private jobs |
 | PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and visibility before the applicable cutoff |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Read the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Read settlement status and simulated results for that plan ID |
 | POST | `/v1/webhooks` | Subscribe to notifications carrying asset, day, mechanism and plan ID |
 | GET | `/v1/customers/{round}` | Read the owner's signed public opt-in list |
 | GET | `/v1/leaderboard` | Read public scores by mechanism, market and template |
+| GET | `/v1/leaderboard/{reference}` | Verify public ranking evidence and submission reliability for that window |
 
-Each supported market has one round per mechanism per operating day. The path takes `day-ahead` or `real-time`. The round and the immutable `plan_id` identify the delivery. The customer's API key protects their asset, operating inputs, private plans and results. The owner-signed opt-in scenario list, public bundles and public scores are openly readable.
+For private jobs, set `planner_selection` to `automatic` to use the approvals in force immediately before T. The approval body includes a `planners` array of hotkeys. Alternatively, supply `authorized_planners` on the job itself. Use one method per job. The optional `risk_preference` and nonnegative `max_loss_per_mw` also work as query parameters on `GET /v1/planners`. Private controls are excluded from public inputs.
+
+Each supported market has one round per supported mechanism per operating day. The path takes `day-ahead` or `real-time`. The round and the immutable `plan_id` identify the delivery. The customer’s session or API key protects their asset, operating inputs, private plans and results. The owner-signed opt-in scenario list, public bundles and public scores are openly readable.
 
 **Example delivery.** The excerpt shows the first three hourly intervals. Full responses include one value per interval. A 40 MWh battery starting at 20 MWh with 86% round-trip efficiency can accept 1.56655 MWh of grid energy in the second hour after charging 20 MWh in the first. The shared projection issues 1.566 MW in that hour, rounding inside the feasible limit.
 
@@ -936,7 +901,7 @@ Each supported market has one round per mechanism per operating day. The path ta
 }
 ```
 
-Storage returns signed `net_mw`, consumers return `load_mw`, and producers receive both `output_share` and `battery_mw` as a conditional policy with the asset model's version. The immutable delivery record binds the plan to the operating inputs, versioned projection rule and source (public commitment and scenario, private proposal reference or baseline revision). Settlement replays these actions or that exact policy. Results explicitly label simulated earnings, including any zero-contract GB benchmark assumption. Customer-specific GB cashflow requires the operator's contract volumes and prices. See section 14 for assignment, opt-in and fallback.
+The `selection` record identifies the applied policy and risk settings. For a selected planner it includes the adjusted value and the historical evidence used. Storage returns signed `net_mw`, consumers return `load_mw`, and producers receive both `output_share` and `battery_mw` as a conditional policy with the asset model's version. The immutable delivery record binds the plan to the operating inputs, versioned projection rule and source (public commitment and scenario, private proposal reference or baseline revision). Settlement replays these actions or that exact policy. Results explicitly label simulated earnings, including any zero-contract GB benchmark assumption. Customer-specific GB cashflow requires the operator's contract volumes and prices. See section 14 for assignment, opt-in and fallback.
 
 **Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
 
@@ -953,13 +918,12 @@ Install uv and run `uv sync --locked` from the repository root. Install the docu
 | `uv run alken-api --help` | Run the customer service and its operator commands. |
 | `make test` | Run public protocol, simulator, market and customer integration tests. |
 | `make verify` | Run Python checks and tests, check documentation types and export the static site. |
-| `pnpm dev` | Run the documentation site locally. |
+| `pnpm dev` | Run the web client locally. |
+| `pnpm dev:docs` | Run the documentation site locally. |
 
 The [local-chain exercise](deploy/localnet/) uses a disposable development subnet. The [customer service guide](server/README.md) covers registration, private delivery, optional public enrollment and verified results. Checks cover signed receipts, independent replay, feasible operating plans, separate products, missed and idle schedules, daylight-saving changes, market revisions, delayed producer inputs, private authorization, restart recovery and GB contracted settlement.
 
-**Planned CI.** Every push and pull request will run `make verify`.
-
-**Wallet safety.** Wallets live in `~/.bittensor/wallets/`, outside the repo. Key files, mnemonics and `.env` files are never committed; `.gitignore` blocks them.
+**Wallet safety.** Wallets live in `~/.bittensor/wallets/`, outside the repo. Keep key files, recovery phrases and local `.env` files out of version control.
 
 ---
 
@@ -967,7 +931,7 @@ The [local-chain exercise](deploy/localnet/) uses a disposable development subne
 
 ### 26. Threats and defences
 
-Alken pays for skill. Every attack below is a way to get paid without it.
+Public scoring and customer selection use complementary checks. These controls reduce specific risks and leave some unresolved.
 
 **Miners:**
 
@@ -976,13 +940,14 @@ Alken pays for skill. Every attack below is a way to get paid without it.
 | Copying | Wait for a strong miner's schedules and submit them too | Commit and reveal: hashes are on chain before anyone reveals |
 | Replaying another's hash | Post a strong miner's hash, then reveal its schedules once they're public | The hash includes the miner's own hotkey, so a copied hash never matches |
 | Selective reveal | Commit, wait for prices, reveal only if the schedule did well | The reveal window closes before any price for the round, or a linked market, is published. A missing reveal contributes a negative score when the hindsight gap is positive |
-| Skipping hard rounds | Take part only on days that look easy | Every round after registration counts. A skipped round receives the missing-submission penalty on each scored scenario |
+| Skipping hard rounds | Take part only on days that look easy | A miss costs the available gap and reduces mechanism reliability, even if the gap is zero. Below 95% a miner earns no weight. At or above that threshold, skipping can still cost less than a large loss. |
 | Clones | Run one strategy on many hotkeys to multiply its weight | Near-duplicate miners share one miner's weight; each hotkey costs a registration |
 | Tuning to one asset | Overfit to a fixed battery at a fixed hub | New random assets every round, drawn from a block hash |
 | Gaming the baseline | Submit the baseline itself, or something close | Scores 0, so earns nothing |
-| Winning on noise | A lucky day in one small market | The 14-day money-weighted window, qualifying markets weighted equally, pair scores clipped to −1 to 1 |
+| Winning on noise | A lucky day in one small market | Public scores aggregate 14 days. Customer selection separately requires sustained improvement after dropping the best day. |
 | Breaking the simulator | Charge and discharge at once, or exceed limits | One net value per interval; values clipped to what the asset can do; the benchmark uses the same rules |
-| Treating customer assets differently | Spot real customers and give them worse schedules | Public customer scenarios are visibly labeled and require opt-in. Private jobs are delivered separately and earn no public weight |
+| Treating customer assets differently | Spot real customers and give them worse schedules | Public opt-in cases are identifiable. Private records restrict assignments after losses or misses. A public score cannot establish that a worker uses the same strategy in private |
+| Repeated assets | Enroll similar public equipment multiple times to influence weights | The signed list establishes inclusion. It cannot prove independent ownership. Each certified scenario affects the public ranking. |
 
 **Near-duplicates.** Two miners are near-duplicates in a round if their schedules differ by less than 1% on average, measured against each asset's size:
 
@@ -990,7 +955,7 @@ Alken pays for skill. Every attack below is a way to get paid without it.
 d(i,j) = average over scenarios k of:  Σ_t |x_i,k,t − x_j,k,t| Δ  ÷  ( 2 · C_k · Σ_t Δ )
 ```
 
-For storage, x is executed net battery power and C_k is battery power. For consumers, x is executed load and C_k is maximum load. For a producer, calculate two mean absolute differences over the intervals: executed battery MW divided by twice the battery power rating, and retained generation MW divided by plant capacity. Use the larger difference for that asset. Output-share or battery requests that produce the same physical actions have zero distance. If two miners are near-duplicates in more than half of the window's rounds that both took part in, they're linked. Linked miners form groups, and each group shares its best member's weight equally. One strategy on ten hotkeys earns what it would on one. The 1% threshold and the "more than half" rule are tuned on testnet so that honest miners using similar methods are rarely linked.
+For storage, x is executed net battery power and C_k is battery power. For consumers, x is executed load and C_k is maximum load. For a producer, calculate two mean absolute differences over the intervals: executed battery MW divided by twice the battery power rating, and retained generation MW divided by plant capacity. Use the larger difference for that asset. Output-share or battery requests that produce the same physical actions have zero distance. If two miners are near-duplicates in more than half of the window's rounds that both took part in, they're linked. Linked miners form groups, and each group shares its best member's weight equally. Links are transitive. Similar honest strategies may be grouped, and strategies with little overlap can escape detection. The rule limits rewards for similar actions without proving common ownership.
 
 **Validators:**
 
@@ -1009,7 +974,7 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 | Attacking a miner's endpoint during the reveal | A miner can push its reveal to several validators, and validators relay what they receive |
 | A market's data feed goes down | Affected results stay pending until validators can certify the inputs or a common source gap. A certified gap voids only the affected scenarios |
 | The owner adding fake customer assets | The public list is signed before the round, contains only opt-in assets, and is auditable. Private jobs are excluded from public scores |
-| No miner beats the baseline | That weight goes to the owner's UID, and the owner recycles the alpha on chain, where anyone can check it |
+| No eligible miner has a positive score | The validator assigns the mechanism’s weight to the owner UID. The chain burns or recycles the corresponding miner incentive according to [the subnet setting](https://www.bittensor.com/docs/guides/mining). |
 
 ---
 
@@ -1017,59 +982,23 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 
 ### 27. Roadmap
 
-Dates are 2026 to 2027. Hackathon deadlines are at 08:59 UTC.
+The [local exercise](deploy/localnet/) covers certified reveals, public scoring and a separate payout check with synthetic histories. [Testnet subnet 713](deploy/testnet/) runs the day-ahead and real-time mechanisms. The December 16–29, 2026 campaign schedules 56 rounds with 756 benchmark scenarios across six markets. Both initial validators share a host. Agreement between them leaves independent hosting to be demonstrated.
 
-| When | Milestone | What it includes |
-|---|---|---|
-| Done | Design and evidence | Subnet design (rounds, three templates, scoring, commit and reveal, weights); coverage study of eleven markets; a scoring test on two weeks of California prices (reported baseline at 84% of hindsight and 11 to 22 ms per 24-hour linear solve); the docs website |
-| To 21 December 2026 | Localnet prototype | Price adapters for all eleven markets; the simulator for all three templates; benchmark, baseline and scorer; the reference miner and the full validator loop on a local chain; test miners that copy, clone and withhold reveals |
-| 22 December 2026 | Checkpoint 2: working prototype | A full round, from scenarios to weights, on a local chain |
-| 22 December 2026 to 11 January 2027 | Testnet | Register the subnet with two mechanisms and its settings; validators on separate hosts; four rounds a day; the public leaderboard and a customer API preview |
-| 12 January 2027 | Final submission | Testnet NetUID, the repository with docs, a demo video and the pitch |
-| First quarter of 2027 | Acceptance and pilots | The 14-day acceptance campaign; customer API beta; pilots with battery operators in ERCOT, CAISO, GB and the NEM; written confirmation of data terms from AEMO and CAISO; tuning the weight exponent, duplicate threshold and scenario ranges |
-| First half of 2027 | Mainnet and Phase 2 | Mainnet registration; Japan and Alberta; the producer template in every launch market; two-settlement scoring for producers; intraday real-time rounds |
-| Phase 3 | More markets and revenue | Licence-gated markets (mainland Europe day-ahead, India, Chile, the Philippines, Singapore, South Korea, Mexico, Brazil); ancillary services, capacity and demand-response payments; African markets once they publish hourly prices |
-
-**Build order for Checkpoint 2.** Each step depends on the ones before it:
-1. `alken.protocol` and `alken.rounds`: the data shapes, canonical form, hashes and round table.
-2. `alken.markets`: the eleven adapters and the price cache.
-3. `alken.simulator`: storage, producer and consumer.
-4. `alken.scoring`: benchmark, baseline, scores, window, duplicates and weights.
-5. `alken.scenarios` and `alken.chain`.
-6. `subnet/miner` and `subnet/validator`, then a full round on a local chain.
-7. `server`: the opt-in public list, private assignments, feasible plan delivery and public rankings.
-
-**Test miners.** Our own hotkeys, each proving one part of the design:
-
-| Hotkey | Planner | Proves | Expected result |
-|---|---|---|---|
-| `miner1` | `reference` | The full loop works end to end | Scores 0, earns nothing |
-| `miner2` | `forecast` | Skill earns | Scores above 0, earns weight |
-| `miner3` | `copier` | Copying doesn't pay | Scores about 0 |
-| `miner4` | `forecast`, same as `miner2` | Clones share one payout | Linked with `miner2`; the two share one weight |
-| `miner5` | `late` | Late reveals are rejected | A missed submission loses the available gap on each positive-gap scenario and cannot establish eligibility |
-| `validator1`, `validator2` | — | Validators agree independently | Matching scores and weights |
+The [HackQuest schedule](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon) lists the working prototype checkpoint on December 22, 2026 and final submission on January 19, 2027. The technical acceptance checks below apply independently of those dates.
 
 **Testnet acceptance criteria.** Alken is ready for mainnet when all of these hold on testnet:
 
 | Criterion | Target |
 |---|---|
 | Uptime | 14 consecutive days with all four rounds held every day |
-| Coverage | At least 95% of scenarios scored |
+| Coverage | At least 95% of scenarios scored with matching results (719 of 756 for this campaign) |
 | Independence | At least 2 validators on separate hosts produce matching scores from the certified inputs |
 | Delivery | Replaying each delivered plan ID from its frozen starting inputs reproduces the reported modeled result. Private jobs stay outside public records. |
-| Defences | Copying, cloning and withheld reveals earn nothing beyond what the rules allow |
+| Defences | Verify commitment binding, duplicate sharing and penalties for missed reveals against the certified journal |
 | Reproducibility | An outsider recomputes the published scores from public data |
 | Speed | Each due settlement cohort reaches a certified decision and updates weights within one tempo of its scheduled checkpoint. Report pending cohorts and delays. |
 
-**Risks we're watching:**
-
-| Risk | Plan |
-|---|---|
-| A market changes its files or terms | One adapter per market; the other ten carry on |
-| ERCOT and SPP refuse non-US connections | Keep these feeds outside the active schedule |
-| Few miners at first | The reference miner and the open simulator make the first steps easy |
-| Customers are slow to trust schedules | Public scores, and second-opinion use with no change to operations |
+Further work includes comparing delivered schedules with standalone strategies on the same operating days, measuring losses and fallback frequency, and verifying miner credits on chain. Additional markets need complete, repeatable data access.
 
 ---
 
@@ -1088,19 +1017,28 @@ Starting values are set for testnet and tuned before mainnet. Subnet settings ch
 | | Synthetic scenarios per market per round | 6, with producer slots reassigned where generation is unsupported | Validator code |
 | | Receipt and settlement quorum | Strictly more than two thirds of the validator hotkeys at the finalized seed block | Validator code |
 | Scoring | Window | 14 days | Validator code |
-| | Score contribution on a miss | Minus the full positive gap. Valid contributions have the same lower bound. | Validator code |
+| | Score contribution on a miss | Minus the gap. Valid plans count their full improvement or loss, including on zero-gap days. | Validator code |
 | | Minimum scenarios per group | 10 settled positive-gap scenarios in the mechanism, market and template | Validator code |
-| | Minimum gap per pair | Positive gap and at least 1% of the sum of absolute hindsight profits | Validator code |
-| | Eligibility | A timely valid scored submission on each of two distinct operating days within the mechanism’s window | Validator code |
+| | Minimum gap per pair | At least 1% of the sum of absolute hindsight profits on positive-gap cases | Validator code |
+| | Eligibility | A qualifying score, timely valid positive-gap submissions on two distinct operating days and at least 95% reliability within the mechanism | Validator code |
+| | Reliability multiplier | Timely valid plans divided by certified cases due across the mechanism in the window | Validator code |
 | | Weight exponent | 2 | Validator code |
 | | Duplicate threshold | Average difference under 1%, in over half of the shared rounds | Validator code |
 | | Benchmark solver | HiGHS, one thread, proven optimal | Validator code |
 | | Score rounding | 6 decimal places | Validator code |
+| Customer selection | Minimum evidence per group | 95% valid cases and seven valid dates in the 14-day window | Customer service |
+| | Ranking verification age at commit | At most one hour | Customer service |
+| | Latest valid case’s settlement checkpoint | Less than 48 hours old | Customer service |
+| | Downside multiplier | Conservative 2, balanced 1, aggressive 0 | Customer preference |
+| | Private history | 30 days per organization, planner hotkey, mechanism, market and template | Customer service |
+| | Suspension | Seven days after losses or missed deliveries on two of the last three rated dates | Customer service |
+| | Private assignment limits | One outstanding job initially, up to three after three compared dates and ten after seven, subject to performance | Customer service |
+| | Reservation expiry | An outcome or 48 hours after the scheduled settlement checkpoint, whichever comes first | Customer service |
 | Currency | CAD per US dollar | 1.35 (reviewed each quarter) | Validator code |
 | | AUD per US dollar | 1.50 | Validator code |
 | | GBP per US dollar | 0.75 | Validator code |
 | Subnet | Mechanisms | 2 | Owner, on chain |
-| | Emission split | 50% / 50% | Owner, on chain |
+| | Miner incentive split | 50% / 50% | Owner, on chain |
 | | Tempo | 360 blocks | Owner, on chain |
 | | Immunity period | 28,800 blocks | Owner, on chain |
 | | Commit-reveal on weights | On, interval 1 tempo | Owner, on chain |
@@ -1112,9 +1050,9 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 
 | Term | Meaning |
 |---|---|
-| Alpha | A subnet's own token. Alken pays its rewards in Alken alpha, which can be swapped for TAO |
+| Alpha | A subnet’s token. Testnet credits demonstrate the reward process. |
 | Archive node | A chain node that keeps all past blocks, used to catch up on missed commitments |
-| Baseline | The no-skill plan: replay the best plan of the most recent complete day. Matching it scores 0 |
+| Baseline | The best plan on the latest complete historical inputs available before commit, replayed on the target day |
 | Benchmark (best in hindsight) | The highest profit any schedule could have earned, solved with the real prices. Matching it scores 1 |
 | Block hash | A block's unique fingerprint. Unknowable in advance, so it's used as the random seed |
 | Bundle | All of a miner's schedules for one round |
@@ -1127,13 +1065,13 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 | Hotkey | The working key a miner or validator signs with. Each registered hotkey gets a UID |
 | Immunity period | The time a new hotkey can't be pruned from the subnet |
 | Interval | One step of a schedule: 5, 15, 30 or 60 minutes, depending on the market |
-| Localnet | A Bittensor chain running on our own machine, for development |
+| Localnet | An isolated Bittensor development chain |
 | Mainnet (Finney) | Bittensor's main network, with real TAO |
 | Mechanism | A separate competition inside a subnet with its own weights and emission share. Alken has two: day-ahead (0) and real-time (1) |
 | Metagraph | The subnet's current state: UIDs, hotkeys, stake, weights and endpoints |
 | MW, MWh | Power (a rate) and energy (an amount). Prices are per MWh |
 | Near-duplicate | Two miners whose schedules differ by less than 1% on average |
-| Missed submission | A missing, late or malformed public answer. It loses the available gap on positive-gap scenarios |
+| Missed submission | A missing, late or malformed public answer. It costs the available gap and reduces mechanism reliability |
 | Operating day (D) | The day a schedule is for, in the market's own time |
 | Owner | The team that created the subnet and sets its settings |
 | Price row | The single format every market's prices are converted into |
@@ -1150,7 +1088,7 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 | Subtensor | The software that runs the Bittensor chain |
 | TAO | Bittensor's main token |
 | Template | An asset type: storage, producer or consumer |
-| Tempo | How often a subnet pays out: 360 blocks, about 72 minutes |
+| Tempo | A subnet epoch measured in blocks. Alken targets 360 blocks, about 72 minutes. |
 | Testnet | Bittensor's test network, with free test TAO |
 | UID | A hotkey's slot number on a subnet |
 | Validator permit | The permission recorded on chain to participate as a validator |

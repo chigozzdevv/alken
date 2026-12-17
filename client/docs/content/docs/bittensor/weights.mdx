@@ -10,33 +10,42 @@ Each validator turns the [mechanism scores](/docs/architecture/scoring#from-pair
 
 ### Check eligibility
 
-For a given mechanism, a miner must have at least one timely valid submission on a settled, positive-gap public scenario on each of two distinct operating days in the current 14-day window. It also needs a qualifying market/template score in that mechanism. An ineligible miner has zero weight, including during duplicate sharing.
+The validator checks each mechanism separately over 14 operating days. A miner needs all three conditions.
+
+- A qualifying score in at least one market and asset template.
+- At least one timely valid plan for a positive-gap public scenario on each of two distinct operating days.
+- At least **95% submission reliability** across the mechanism.
+
+Reliability $$R_{i,q}$$ is the fraction of certified cases due to the miner that received a timely valid plan. Count every benchmark and public customer case with a commit deadline after registration. Include zero-gap cases and groups that lack enough evidence for a score. Exclude voids, pending cases and private assignments. With no cases due, the miner cannot qualify.
+
+The testnet dashboard covers matched benchmark records. Use the [public window evidence](/docs/architecture/api#customer-qualification) for reliability across the full set of certified cases. A miner’s submission reliability is separate from the trial’s target for matched scenario results.
 
 </Step>
 <Step>
 
-### Raise and normalise
+### Adjust for reliability
 
-If at least one eligible miner has a positive mechanism score, square the positive scores and divide by their total. The denominator includes only eligible miners in that mechanism. Otherwise apply the owner-recycling rule below.
+For eligible miners, multiply the square of the positive part of the mechanism score by reliability. Everyone else starts at zero.
 
 $$
-w_{i,q} = \frac{\max\left(S_{i,q}, 0\right)^{\gamma}}{\sum_j \max\left(S_{j,q}, 0\right)^{\gamma}}
-\qquad \gamma = 2
+u_{i,q} = R_{i,q} \max(S_{i,q}, 0)^{\gamma}, \qquad \gamma = 2
 $$
+
+At a score of 0.50, a miner with 20 valid plans out of 20 starts at 0.25. With 19 out of 20, it starts at 0.2375. With 18 out of 20, the miner falls below the threshold and receives zero weight.
 
 </Step>
 <Step>
 
 ### Share within duplicate groups
 
-Eligible positive-weight miners linked within this mechanism as [near-duplicates](/docs/architecture/threats#near-duplicates) share the weight of the group's best member equally. The weights are then normalised again.
+Group eligible miners with positive initial weights using their [near-duplicate schedules](/docs/architecture/threats#near-duplicates). Members split the highest initial weight in the group equally. Divide each resulting weight by the sum across the mechanism to get the final share $$w_{i,q}$$.
 
 </Step>
 <Step>
 
-### Burn if nobody earns
+### Fallback when no miner qualifies
 
-If no miner in a mechanism has an eligible positive score, the mechanism's whole weight goes to the owner's UID. This includes a window in which all groups lack a qualifying gap. The owner recycles that alpha with `recycle_alpha`, on chain. Nobody is paid for doing nothing.
+If a mechanism has no eligible positive scores, including when no group meets its evidence requirements, the validator assigns all of that mechanism's weight to the owner's UID. The [owner incentive rule](https://www.bittensor.com/docs/guides/mining) burns or recycles this miner allocation according to the chain's `RecycleOrBurn` setting. A vote for the owner is not proof of a miner payment.
 
 </Step>
 <Step>
@@ -56,14 +65,14 @@ The validator submits both vectors with commit-reveal, so they stay hidden until
 | B     | 0.30  | 33%                     | 26%                     |
 | C     | 0.10  | 11%                     | 3%                      |
 
-Squaring pays the best miners more than in proportion, which rewards real improvement, while still paying the runners-up. $$\gamma = 2$$ is a starting value; we tune it on testnet.
+Squaring gives a larger share to the highest positive score. These illustrative percentages assume three eligible miners with equal reliability in separate duplicate groups. They show validator weights before consensus.
 
 ## Consensus
 
-Validators compute weights from certified public inputs and reveal receipts. A validator missing a required, verifiable input must recover it before issuing an updated weight vector. Bittensor's Yuma consensus combines them by stake. A validator whose weights stray from the consensus has them clipped and earns smaller dividends, so scoring carelessly costs it money.
+Validators use the certified public results and reveal receipts. A validator missing a required input must recover it before issuing an updated weight vector. [Yuma consensus](https://www.bittensor.com/docs/internals/consensus) combines validators' stake-weighted votes and clips excess support above consensus.
 
 ## Emissions
 
-Each mechanism gets its share of the subnet's emissions, 50% each at launch. Within each, Bittensor pays the subnet's standard split: 41% to miners by incentive, 41% to validators and their stakers by dividends, and 18% to the owner.
+The testnet uses the [default equal split](https://www.bittensor.com/docs/guides/mechanisms) between the two mechanisms. The split applies to the [miner incentive portion](https://www.bittensor.com/docs/concepts/emission-weights) of the subnet's emissions. To verify an actual reward, check the finalized active weights and the non-owner miner's incentive, emissions and alpha balance change at the epoch. Account for unrelated stake changes.
 
-Customer fees add buying pressure: the owner buys Alken's alpha with them, so the alpha miners earn is backed by real demand. See [Customers and revenue](/docs/solution/customers).
+Customer usage is free during the [pilot](/docs/solution/customers). Private assignments carry no public mining weight. [Customer qualification](/docs/architecture/api#customer-qualification) separately checks coverage, consistency and observed losses.

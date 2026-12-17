@@ -1,6 +1,8 @@
 # Alken
 
-Alken runs a competition to schedule batteries, renewable plants with batteries, and flexible loads. A miner submits a plan before prices are known. Validators check that it arrived on time, replay the executable plan against official market data and measure its improvement over a historical baseline. The result is a separate ranking for each market, asset type and mechanism. Customers can request a private plan or explicitly enroll an asset in a public round.
+Alken runs a competition to schedule batteries, renewable plants with batteries, and flexible loads. A miner submits a plan before prices are known. Validators check that it arrived on time, replay the executable plan against official market data and measure its improvement over a historical baseline. The result is a separate ranking for each market, asset type and mechanism. The [ranking rule](alken.md#12-scoring) counts every accepted plan’s full gain or loss. Missed submissions cost the available improvement and reduce reliability. A miner needs at least 95% timely valid submissions across a mechanism to receive weight in it.
+
+[Private delivery](server/README.md#authorize-automatic-private-delivery) lets an operator approve planners once per asset and mechanism. The service checks public results and the organization’s private outcomes. It caps concurrent assignments and suspends a planner after repeated losses or missed deliveries. When none qualifies, the service prepares a feasible baseline or reports why delivery is unavailable. Public enrollment requires separate consent.
 
 [Live miner leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) · [Finalized testnet snapshot](https://alken.144-91-113-54.sslip.io/status.json)
 

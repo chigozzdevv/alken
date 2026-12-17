@@ -20,7 +20,9 @@ uv run alken-api --db .alken/customers.sqlite serve --archive .alken/prices.sqli
 
 In another terminal run `pnpm dev` and open [Alken](http://localhost:3000). Use `pnpm dev:docs` for documentation, or `pnpm --filter @alken/docs dev --port 3001` to run both at once.
 
-Create an account, register an asset and request a schedule. Public participation requires explicit consent. The customer service processes recurring rules and can prepare and settle plans from its archive. A new database has no assigned planners. Connecting to the public results feed does not route customer jobs to testnet miners.
+Create an account, register an asset and request a schedule. Public participation requires explicit consent. The customer service processes recurring rules and can prepare and settle plans from its archive. A new database has no assigned planners. The public results feed supplies network data only.
+
+For a private schedule, **Automatic** applies the approved planners for that asset and product at each cutoff, including recurring schedules. **Choose planners** sets an explicit list for that request. **Baseline only** keeps planning inputs within the customer service. [Qualification](../server/README.md#qualification-and-delivery) checks recent coverage, consistency and losses before selecting one planner. A qualified planner still needs customer approval.
 
 For market prices and **Test a past day**, point `--archive` at a local copy of a populated operator archive. The requested operating day and sufficient prior history must be available. A replay creates no scheduling job.
 
@@ -44,6 +46,8 @@ The server includes a snapshot when the feed is reachable during rendering. The 
 ## Verification
 
 Run `pnpm typecheck` and `pnpm build` from the root. Use `pnpm start` to serve the built web client. The static docs build goes to `client/docs/out`.
+
+Run `pnpm --filter @alken/web test:customer` from the root with Chrome installed. Playwright starts a local API and web app with a temporary database and two test planner records. It exercises approvals, revocation, risk settings and recurring schedules. To include the market replay test, set `ALKEN_REPLAY_ARCHIVE` to the absolute path of a populated archive and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy of the archive.
 
 Run browser tests against an isolated local service. They create accounts, assets and jobs. With Chrome installed, set the port to match the running web client and use a CAISO day-ahead date in your archive.
 

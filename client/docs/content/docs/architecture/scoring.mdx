@@ -15,35 +15,43 @@ A submitted idle battery plan earns its simulated profit of zero in a public sto
 
 ## How a submission counts
 
-The opportunity in a scenario is $$g_k=h_k-b_k$$. A zero gap contributes to neither the numerator nor the denominator. A negative gap means a feasible baseline beat the supposed optimum. Validators flag the benchmark and withhold that scenario from all scores until the discrepancy is resolved.
-
-For a positive gap, the miner contributes the following amount to the numerator.
+Rule `alken/ranking/full-loss/2` uses the opportunity $$g_k = h_k - b_k$$. If hindsight falls below the baseline or an accepted plan beats hindsight, the benchmark needs verification before the scenario can count.
 
 $$
 e_{i,k} =
 \begin{cases}
-\max(\pi_{i,k}-b_k,\;-g_k) & \text{timely valid plan},\\
+\pi_{i,k}-b_k & \text{timely valid plan},\\
 -g_k & \text{missed submission}.
 \end{cases}
 $$
 
-For example, if the baseline loses $100 and hindsight earns $50, the opportunity is $150. An explicitly submitted idle schedule earns $0 and contributes **+$100**. Missing the submission contributes **−$150**. Both cases retain $150 in the denominator. The lower bound makes withholding a bad plan no more rewarding than delivering it. Customer results still show the full, uncapped simulated profit.
+Every accepted plan contributes its **full gain or loss against baseline**, even when the baseline was already optimal. A miss incurs a separate penalty and has no simulated cashflow.
 
-Keep a separate 14-day score for each **mechanism, market and asset template**. For each miner, $$K_{i,q,m,a}$$ contains every settled positive-gap public scenario in that group whose commit deadline fell after the miner's registration and whose operating day is in the window. Here $$q$$ is either day-ahead or real-time. A missed submission stays in this set.
+| Baseline | Hindsight | Miner’s outcome | Contribution | Gap |
+| ---: | ---: | ---: | ---: | ---: |
+| $1,000 | $1,250 | $1,200 | +$200 | $250 |
+| $1,000 | $1,250 | $700 | −$300 | $250 |
+| $1,000 | $1,250 | −$4,000 | −$5,000 | $250 |
+| $1,000 | $1,250 | Missed | −$250 | $250 |
+| $1,000 | $1,000 | $700 | −$300 | $0 |
+
+Keep a separate 14-day score for each **mechanism, market and asset template**. For each miner, $$K_{i,q,m,a}$$ contains all certified public scenarios in the group with operating dates in the window and commit deadlines after registration. Here $$q$$ is either day-ahead or real-time.
 
 $$
 S_{i,q,m,a}=\frac{\sum_{k\in K_{i,q,m,a}}e_{i,k}}{\sum_{k\in K_{i,q,m,a}}g_k}
 $$
 
-Compute the ratio only if there are at least ten such scenarios, their total gap is positive, and it is at least 1% of the sum of their absolute hindsight profits. Absolute values keep the comparison meaningful in a loss-making market. A group that fails any check has insufficient evidence and is omitted.
+Require at least ten positive-gap scenarios. Their total gap must reach 1% of the sum of their absolute hindsight profits. Otherwise omit the group for insufficient evidence. Zero-gap losses reduce the numerator without enlarging the denominator. Scores can fall below −1. A positive score lies between baseline and hindsight, as shown below.
 
 <ScoreScale />
+
+A miss also reduces [submission reliability](/docs/bittensor/weights#check-eligibility), including when the gap is zero. A miner who remains eligible could still prefer a miss to a sufficiently large loss. The [customer qualification checks](/docs/architecture/api#customer-qualification) separately test coverage, consistency and downside before a miner can receive work.
 
 ## The baseline
 
 Use the latest previous operating day whose official prices **and any required generation inputs** were complete and available before the round's commit deadline. The [settlement manifest](/docs/architecture/data) identifies the exact historical inputs. Day-ahead storage often uses D − 1 and real-time storage often uses D − 2. A producer can need an earlier day because output is published after operation.
 
-Solve for this asset on that historical day. If several plans give the same optimum, take the lexicographically smallest vector of numeric actions in interval order (producer output share before battery power). Replay it at matching local times through today's feasibility rules. Match repeated clock intervals in order, repeating the source occurrence when it appears only once. If a target clock interval was skipped on the source day, use the next available source clock interval. The historical benchmark reported for a 10 MW, two-hour California battery on 24 November–7 December 2026 was 84% of hindsight profit. The original run is not included in this repository.
+Solve for this asset on that historical day. If several plans give the same optimum, take the lexicographically smallest vector of numeric actions in interval order (producer output share before battery power). Replay it at matching local times through today's feasibility rules. Match repeated clock intervals in order, repeating the source occurrence when it appears only once. If a target clock interval was skipped on the source day, use the next available source clock interval.
 
 ## The best schedule in hindsight
 
@@ -71,6 +79,6 @@ For long battery days, a continuous relaxation proposes a feasible schedule and 
 
 ## From pair scores to a mechanism score
 
-Within each market, average the available template scores for this mechanism. Omit a market if no template qualifies. Average the remaining market scores equally. If no market qualifies, the mechanism score is unavailable and that miner has zero weight. Eligibility also requires an accepted plan on two distinct operating days in the mechanism. See [Weights and emissions](/docs/bittensor/weights).
+Within each market, average the available template scores for this mechanism. Omit a market if no template qualifies. Average the remaining market scores equally. If no market qualifies, the mechanism score is unavailable and that miner has zero weight. Eligibility also requires a valid submission on a positive-gap case on each of two distinct operating days and at least 95% timely valid coverage across the mechanism. See [Weights and emissions](/docs/bittensor/weights).
 
 For a public result, the commitments, accepted reveal proofs, starting state, simulator version, source digests and certified void decisions identify what to replay. Private jobs stay outside the leaderboard. A local delay fetching a file changes when the validator can verify settlement. It cannot change which miners or scenarios are included. See [Commit and reveal](/docs/bittensor/commitments) and [Price data](/docs/architecture/data).

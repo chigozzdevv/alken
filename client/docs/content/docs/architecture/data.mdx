@@ -13,11 +13,11 @@ Each validator fetches prices from the operator before signing a snapshot. A val
 
 | Market | Format                                             | Day-ahead    | Real-time        | Access                                               |
 | ------ | -------------------------------------------------- | ------------ | ---------------- | ---------------------------------------------------- |
-| ERCOT  | Zipped CSV reports; JSON API with free registration | Hourly       | 15 minutes       | Free; US connections only                               |
+| ERCOT  | Zipped CSV reports; JSON API with free registration | Hourly       | 15 minutes       | Access varies by network                               |
 | CAISO  | API returning zipped CSV                           | Hourly       | 5 minutes        | Free, no key                                         |
 | PJM    | Data Miner 2 JSON API                              | Hourly       | 5 minutes        | Free key; 6 requests a minute for non-members        |
 | MISO   | CSV, public JSON and Data Exchange                | Hourly       | 5 minutes        | Public reports or a Pricing API subscription key |
-| SPP    | CSV through a file API                             | Hourly       | 5 minutes        | Free; US connections only                            |
+| SPP    | CSV through a file API                             | Hourly       | 5 minutes        | Access varies by network                            |
 | NYISO  | Daily CSV files                                    | Hourly       | 5 minutes        | Free, no key                                         |
 | ISO-NE | CSV files; REST API with a free account            | Hourly       | 5 minutes        | Free, no key                                         |
 | IESO   | XML and CSV report files                           | Hourly       | 5 minutes        | Free, no key                                         |
@@ -25,22 +25,11 @@ Each validator fetches prices from the operator before signing a snapshot. A val
 | WEM    | Yearly CSV file of clearing prices                 | None         | 5 minutes        | Free, no key                                         |
 | GB     | Elexon Insights JSON API, system prices            | None         | 30 minutes       | Free, no key; open licence                           |
 
-ERCOT and SPP serve their files only to US connections, so validators run on US-hosted servers.
+Access can depend on network location, provider terms and credentials. The six scheduled markets are listed in [Market coverage](/docs/solution/markets).
 
 ## Live feed checks
 
-On December 11, 2026, the validator software tried to fetch the December 9 operating day on the development workstation. Both price products were checked at each market's first configured location.
-
-| Market | Location | Result |
-| ------ | -------- | ------ |
-| ERCOT | HB_NORTH | The operator returned HTTP 403 for day-ahead and real-time prices. The separate solar and wind API requires a registered username, password and public subscription key. This workstation had none configured. |
-| SPP | SPPNORTH_HUB | The connection to the operator's file portal timed out. |
-| NYISO | N.Y.C. | The OASIS report host returned HTTP 403 for both zonal price downloads. |
-| PJM | WESTERN HUB | Both Data Miner requests require a validator's `PJM_API_KEY`, which was absent here. |
-
-As a control, the same check fetched all 48 half-hourly Great Britain prices and read back the original Elexon report from the local archive. Its SHA-256 was `cb6494d9119a93283dcef1ebd363162946a8c1c07f08e5de3a778f23ef45c404`.
-
-On December 12, 2026, the same workstation used a US VPN. The checks below verified the normalized timestamps and read back the original operator reports by digest. Both independent validators still need to prove coverage by the settlement deadline.
+The December 2026 checks below compared normalized interval counts and verified original report digests. Some requests for ERCOT and NYISO returned HTTP 403 and some SPP requests timed out. A later check from a US connection returned the following results. Test each validator host against the relevant deadline.
 
 | Market and location | Operating day | Day-ahead | Real-time | Remaining issue |
 | --- | --- | --- | --- | --- |
@@ -48,7 +37,7 @@ On December 12, 2026, the same workstation used a US VPN. The checks below verif
 | MISO ILLINOIS.HUB | Dec 11 | 24/24 | 288/288 | Both public and authenticated feeds passed. Two real-time prices differed between the reports. Use the same source and certified revision on both validators. |
 | SPP SPPNORTH_HUB | Dec 6 | 24/24 | 288/288 | The [daily files](https://portal.spp.org/pages/rtbm-lmp-by-location) for Dec 1–6 appeared five days after each operating day. The Dec 9 and 11 daily downloads returned 404. One Dec 11 five-minute file passed. Full coverage from individual files by the two-day deadline is unverified. |
 | NYISO N.Y.C. | Dec 6 | 24/24 | 288/288 | Dec 11 had all 24 hourly prices, but its real-time file contained 14 additional timestamps alongside the expected 288. The validator rejects that day pending a rule for irregular intervals. |
-| PJM WESTERN HUB | Dec 11 | No key | No key | The adapter stopped before requesting prices. Data Miner also failed DNS lookup from this connection. |
+| PJM WESTERN HUB | Dec 11 | No key | No key | A registered Data Miner key is required. |
 
 MISO labels public prices by interval end. For yesterday's final five minutes the adapter checks the same hub's midnight close in today's rolling report if the previous report lacks it. It retains both responses and rejects missing or duplicate intervals. For older days the public final report can arrive after settlement.
 

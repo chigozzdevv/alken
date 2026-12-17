@@ -3,30 +3,92 @@ title: Customer API
 description: How an operator supplies the starting conditions, receives a feasible plan and retrieves its simulated result.
 ---
 
-A schedule is identified by the asset, the market's operating day and the mechanism, either `day-ahead` or `real-time`. An ERCOT battery can receive both an hourly plan and a 15-minute plan for the same day. Each has its own inputs, delivery record and result.
+A schedule is identified by the asset, the market's operating day and the mechanism, either `day-ahead` or `real-time`. A CAISO battery can receive both an hourly plan and a five-minute plan for the same day. Each has its own inputs, delivery record and result.
 
 ## Register and supply the operating state
 
-Register the template, market, supported location and equipment limits once. Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For real-time plans, include existing contracted interval volumes and their prices when a position-specific cashflow is requested. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
+Register the template, market, supported location and equipment limits once. Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
 
 The API validates the state against the asset limits and freezes an input revision. A job with missing or invalid required state returns `unavailable`. This applies to the fallback planner too. Synthetic benchmark starting values are only for synthetic assets.
 
 ## Who can see a job
 
-| Customer choice | Who receives the inputs and plan | How delivery works |
-| --- | --- | --- |
-| Private, the default | Customer, Alken's customer service and the assigned planner authorized by the customer. Only information needed to plan is sent to that planner. | The service freezes inputs at the public commit deadline T and assigns the highest-ranked available, consenting, authorized planner for the mechanism, market and template. It uses the last published 14-day ranking available before T. The planner returns its proposal on an authenticated private channel by T + 30 minutes. |
-| Public benchmark, by explicit opt-in for that day and mechanism | Anyone can read the scenario's location, template, operating state, asset parameters, submitted schedules and scores. The public identifier omits the customer's name and account ID. Equipment details may still identify a site. | The operator opts in and supplies publishable inputs before the list freezes at T − 24 hours. Every miner can plan the scenario. At delivery, the service uses the highest-ranked eligible miner in that same ranking with a verified timely reveal and a well-formed schedule for this asset. |
+**Private by default.** The service assigns one authorized, available planner at the public commit deadline T. Only the assigned planner receives the planning inputs. Private jobs and their results stay out of public scenario lists, reveals, scores and weights.
 
-Both paths rank eligible planners by descending public pair score. Ties use ascending hotkey public-key bytes. The customer service prepares the fallback even when the ranking is empty. A private job and its results stay out of public scenario lists, reveals, scores and weights. The operator can change a future public job back to private before its list freezes. The operator must agree to the listed disclosures before publication. Previously published rounds remain available for independent replay.
+**Public by explicit opt-in.** Give consent for a particular day and mechanism before the list freezes at T − 24 hours. Anyone can inspect the location, equipment, starting state, submissions and scores. Equipment details may identify a site even though names and account IDs are omitted. The operator can withdraw before the freeze. Published rounds remain available for replay. Public delivery uses the balanced policy and the highest qualifying proposal with a verified timely reveal. Public inputs cannot contain private planner settings or contracts.
+
+## Automatic private selection
+
+1. Review the qualified and available planners returned by `GET /v1/planners` for the asset’s mechanism, market and template.
+2. Approve a fixed set once with `PUT /v1/assets/{id}/planner-access/{mechanism}`. Send a `planners` array of the chosen hotkeys. The same path supports `GET` to review access and `DELETE` to clear it.
+3. Request `planner_selection` of `automatic` on a private job or recurrence. The service applies the last approvals saved **before T**. Newly qualified planners need explicit approval. Changes cover automatic jobs that have yet to reach T, including recurring jobs.
+
+For example, a battery operator can submit the following starting state.
+
+```json
+{
+  "state_basis": "expected",
+  "start_energy_mwh": 20,
+  "planner_selection": "automatic",
+  "risk_preference": "balanced",
+  "max_loss_per_mw": 50
+}
+```
+
+Alternatively, set `authorized_planners` to an explicit list on the job and omit `planner_selection`. This list applies independently of saved approvals. An empty list, no selection method or automatic selection without approvals permits only the baseline fallback.
+
+## Customer qualification
+
+A [public score](/docs/architecture/scoring) measures competition performance. The service separately checks the last verified 14-day record for the **same mechanism, market and asset template**.
+
+The service recalculates the group score from the published counts, baseline improvement, missed opportunity and total gap. A score without matching evidence cannot qualify a planner.
+
+Use the `reference` from `GET /v1/leaderboard` to retrieve `GET /v1/leaderboard/{reference}`. The response includes the ranking rule, certificate references, economic results and reliability across the mechanism. The `unscored` entries retain gains, losses and missed opportunities for groups with insufficient evidence. These groups receive no score and cannot qualify for customer work.
+
+- Require [mechanism eligibility](/docs/bittensor/weights#check-eligibility) and a positive score in the specific group. Within that group, also require valid plans for at least 95% of certified cases due after registration, including zero-gap cases. At least seven operating dates must have valid plans.
+- Require a successful ranking check within the hour before T. The scheduled settlement checkpoint for the latest accepted case must have passed less than 48 hours ago at T. Private planners must also hold a current availability lease. Later evidence cannot change the choice after a restart.
+- Sum the gains and losses of accepted plans relative to baseline. The total must remain positive after removing the best date.
+- Divide each plan’s gain or loss by its rated MW, then take the mean within each date. Use battery power, maximum consumer load or generator capacity. The sum of daily means must also remain positive after removing its own best date.
+
+### Private performance
+
+Policy `alken/selection/2` checks a planner’s private record for the requesting organization, mechanism, market and asset template. Both automatic selection and an explicit planner list use these checks. Each record spans assets in its group. Another organization’s jobs have no effect.
+
+Use outcomes recorded in the 30 days before T. For each private schedule issued by the planner, compare simulated profit with the same job’s baseline at settlement. Group the changes per MW by operating date and take the mean for each date. A baseline fallback or a job without a comparison earns no credit. A miss counts only when the service assigned the planner a job and received no valid proposal in time. The service tracks these misses separately from economic losses.
+
+A loss or missed delivery marks that operating date adverse. **Two adverse dates among the last three rated dates suspend new assignments for seven days.** The planner restarts at one outstanding job. Assignments committed from the end of the suspension count toward new daily means and promotion. The worst loss per MW remains in the risk calculation until it leaves the 30-day window.
+
+| Private dates with a baseline comparison | Maximum outstanding assignments |
+| --- | --- |
+| Fewer than 3 | 1 |
+| 3 to 6 | 3 |
+| 7 or more | 10 |
+
+Higher limits require a positive sum of private daily means per MW and no adverse date among the last three rated dates. Otherwise the limit is one. A slot frees up when the service records an outcome or 48 hours after the scheduled settlement checkpoint, whichever comes first. The service can choose the next eligible planner if the first has no capacity.
+
+### Comparing approved planners
+
+Public delivery uses public results alone. For private delivery add the private daily means to the public daily means and add their respective date counts. A date present in both histories contributes once to each. Let **L** be the largest single loss relative to baseline per MW in the applicable histories, or zero. Subtract a multiple of L from the sum of daily means and divide by the combined date count. Only positive values qualify. Higher values come first, with ties broken by ascending hotkey public-key bytes. Alken selects one schedule. It never averages equipment commands.
+
+| `risk_preference` | Amount subtracted | Example value per MW per day |
+| --- | --- | ---: |
+| `conservative` | Twice L | $4 |
+| `balanced` (default) | L | $7 |
+| `aggressive` | Zero | $10 |
+
+The example uses seven public dates and three private dates, with daily means summing to $100/MW and a worst loss of $30/MW. The same eligibility and consistency checks apply to all three policies. An optional nonnegative `max_loss_per_mw` excludes planners with a larger historical loss in the market’s currency per MW. A limit of 25 would exclude this planner under every policy. A private worker may use a different strategy from the public miner. Past results cannot guarantee savings or limit future losses.
+
+Use either risk setting as a `GET /v1/planners` query parameter and send the same settings on the private job to apply them at T. Discovery accounts for your organization’s private history, suspensions and outstanding assignments. The service checks qualification again at T. To inspect the record, use `GET /v1/assets/{id}/planner-performance/{mechanism}` with an authorized customer session or API key. The asset identifies the market and template. The response summarizes the organization’s activity in that group. Private results stay outside public rankings.
 
 ## The delivered plan
 
-The service prepares a baseline from the same frozen inputs and data available before T. It makes the delivery decision using the valid proposals and public inclusion proofs it can verify by T + 30 minutes. A proof recovered later can establish public scoring eligibility without replacing a plan already issued. When no eligible planner supplies a valid proposal by delivery time, it returns this plan with `source: baseline`. If neither plan can be prepared from the required inputs, the customer receives `unavailable` and a reason. For a day-ahead ERCOT job, delivery is due at 13:30 UTC on the preceding day.
+The service prepares a baseline from the same frozen inputs and data available before T. It makes the delivery decision using the valid proposals and public inclusion proofs it can verify by T + 30 minutes. A proof recovered later can establish public scoring eligibility without replacing a plan already issued. When no eligible planner supplies a valid proposal by delivery time, it returns this plan with `source: baseline`. If neither plan can be prepared from the required inputs, the customer receives `unavailable` and a reason. For a day-ahead CAISO job, delivery is due at 13:30 UTC on the preceding day.
 
 The service runs a well-formed proposal through the shared asset model **before delivery**. Storage and consumer plans contain the feasible values the customer can use. A customer plan that falls short of a required daily load is ineligible for delivery. The same check applies to a fallback plan. The simulator advances from the issued values at each interval. For a hybrid plant, delivery contains the output shares, battery requests and the versioned rule that limits each action to the generation observed in that interval, available charge and connection capacity. This is a conditional operating policy. The realized generation series is only known at settlement.
 
 For example, a 40 MWh battery starts with 20 MWh stored, has a 20 MW rating and 86% round-trip efficiency. A request to charge at 20 MW in each of the first two hours produces **20.000 MW, then 1.566 MW** of feasible charging. In hour two, only 1.56655 MWh of grid energy fits. The three-decimal wire value rounds inward. The operator receives those values and the result replays them.
+
+The `selection` record preserves the policy and risk settings. For a miner delivery it also records `adjusted_per_mw`, the supporting public `metrics` and any `private_history` used at the cutoff. A private baseline delivery includes `fallback_reason`.
 
 An immutable `plan_id` identifies the issued schedule or conditional policy. Its delivery record retains the input revision, simulator version, source, original submission reference (public commitment and scenario, private job record, or baseline revision) and the issued actions. Repeated reads and webhooks identify the same plan. Settlement uses this record even if rankings or operator estimates have since changed. Results are labeled **simulated** and compare the plan, baseline and hindsight using the same inputs. A GB benchmark with zero contract volume is labeled as such. A customer-specific GB cashflow additionally needs their contracted volumes and prices.
 
@@ -37,12 +99,16 @@ An immutable `plan_id` identifies the issued schedule or conditional policy. Its
 | POST | `/v1/assets` | Register an asset and its equipment limits |
 | GET | `/v1/assets/{id}` | Read the asset and its status |
 | DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| GET | `/v1/planners` | List qualified private planners for the requested risk settings |
+| GET, PUT, DELETE | `/v1/assets/{id}/planner-access/{mechanism}` | Read, replace or clear saved approvals |
+| GET | `/v1/assets/{id}/planner-performance/{mechanism}` | Review the organization’s private planner history for this market, asset template and mechanism |
+| PUT, DELETE | `/v1/assets/{id}/recurrences/{mechanism}` | Configure or cancel recurring private jobs |
 | PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and the visibility choice until the applicable cutoff |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Retrieve the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Retrieve settlement status and simulated results for that plan ID |
 | POST | `/v1/webhooks` | Subscribe to notifications carrying the asset, day, mechanism and plan ID |
 
-Private resources require the owning customer's API key. The API returns plans and modeled results. The operator decides whether to bid or follow the schedule.
+Private resources require an authorized customer session or API key. The API returns plans and modeled results. The operator decides whether to bid or follow the schedule.
 
 The following excerpt shows the first three hourly intervals. Full responses include one value per interval. Storage uses signed `net_mw` with charging negative, consumers use `load_mw`, and producers use `output_share` and `battery_mw` with the conditional rule.
 
@@ -63,4 +129,4 @@ The following excerpt shows the first three hourly intervals. Full responses inc
 
 ## Payment
 
-Customers pay a monthly fee per registered MW. The owner uses the fees to buy Alken's alpha on chain. See [Customers and revenue](/docs/solution/customers).
+The pilot tracks registered MW by asset type. It issues no invoices and makes no token purchases. See [Customers and revenue](/docs/solution/customers).

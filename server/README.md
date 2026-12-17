@@ -52,19 +52,53 @@ Send the following JSON to `POST /v1/assets` using `Content-Type: application/js
 }
 ```
 
-For each operating date, send a `PUT /v1/assets/{id}/inputs/{YYYY-MM-DD}/{mechanism}` before the applicable cutoff. Use `day-ahead` or `real-time` for a product supported by the market. The payload for the example battery can be as small as follows.
+### Authorize automatic private delivery
+
+1. Request `GET /v1/planners?risk_preference=balanced`. Find the group for the asset’s market, template and mechanism. Each `scores` entry includes the planner’s `hotkey` and `adjusted_per_mw`. Discovery only shows planners currently qualified and available.
+2. Send `PUT /v1/assets/{id}/planner-access/{mechanism}` with `{"planners":["<approved-hotkey>"]}`, substituting actual hotkeys. The array replaces the entire approved set. If a new planner is no longer available, refresh discovery and review the changes before retrying. Use `GET` on the same path to inspect the set or `DELETE` to clear it.
+3. Send `PUT /v1/assets/{id}/inputs/{YYYY-MM-DD}/{mechanism}` before the commit deadline T. Use `day-ahead` or `real-time` for a product the market supports.
 
 ```json
-{"state_basis":"expected","start_energy_mwh":20}
+{
+  "state_basis": "expected",
+  "start_energy_mwh": 20,
+  "planner_selection": "automatic",
+  "risk_preference": "balanced"
+}
 ```
 
-Check `GET /v1/planners` for currently available eligible planners by market, asset and product. Include their SS58 hotkeys in `authorized_planners`. The [private worker](../subnet/miner/README.md#private-assignments) automates this flow. A planner uses `PUT /v1/planner/availability` with `{"available":true}`, reads its assigned jobs at `GET /v1/planner/jobs` after T, and returns the matching `input_revision` and `proposal` at `PUT /v1/planner/jobs/{job}/proposal`. Proposals use three-decimal strings and one value per interval. Without an eligible proposal, the service uses a feasible fallback from historical data available before T. Without either, delivery reports `unavailable` with a reason.
+Automatic requests use the approved set in force immediately before T. Changes apply to all automatic jobs that have yet to commit, including recurrences. Newly qualified planners need explicit approval. Alternatively, omit `planner_selection` and provide `authorized_planners` for a job-specific list independent of saved approvals. Empty permissions or omitting both selection fields allows only the baseline. Public jobs reject private planner settings.
 
-Read the issued actions at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` from T + 30 minutes. Read the simulated result at `GET /v1/assets/{id}/results/{day}/{mechanism}` after market settlement. Both carry the same `plan_id`. `DELETE /v1/assets/{id}` stops future jobs. Previous published rounds and committed jobs remain available.
+### Qualification and delivery
+
+Policy `alken/selection/2` first checks the verified 14-day public record. A planner needs [mechanism eligibility](../alken.md#13-weights-and-rewards), a positive score in the specific market, template and mechanism, at least 95% valid coverage in that group including zero-gap cases, and seven valid dates. Total improvement and the sum of daily means per MW must each stay positive after removing their own best day. The ranking must be verified within an hour before T, and the latest valid case’s settlement checkpoint must be less than 48 hours old.
+
+For automatic and explicit private assignments the service also checks the organization’s 30-day record for that planner, mechanism, market and template. A loss against the job’s baseline or a missed delivery marks an operating date adverse. Two adverse dates among the last three rated dates suspend new assignments for seven days. On return, only new assignments count toward daily means and promotion. The risk calculation retains the worst loss per MW over the full 30 days.
+
+Each planner starts with one outstanding job in that group. A positive sum of private daily means per MW and no adverse dates among the last three raise the limit to three after three distinct dates with baseline comparisons and ten after seven dates. A slot becomes available on an outcome or 48 hours after the scheduled settlement checkpoint, whichever comes first. Baseline fallbacks and missing comparisons give no credit. An undelivered plan has no modeled profit.
+
+Use `risk_preference` and optional `max_loss_per_mw` on private inputs and as discovery query parameters. Add the sums of public and private daily means per MW. Subtract twice the worst single loss per MW across both records for `conservative`, once for `balanced` (default) or zero for `aggressive`. Divide by the combined number of public and private dates and select the highest positive value among approved planners with capacity. The optional nonnegative loss limit filters historical losses in market currency per MW. A private worker can use a different strategy from the public miner. Future losses can exceed the limit. [Scoring and qualification](../alken.md#14-customer-flow)
+
+Use an authorized customer session or API key for `GET /v1/assets/{id}/planner-performance/{mechanism}`. The asset identifies the market and template. The `planners` array summarizes each `hotkey` in that group within your organization.
+
+| Field | Meaning |
+| --- | --- |
+| `compared_days`, `missed` | Distinct dates with baseline comparisons and number of assigned jobs without a timely valid proposal |
+| `net`, `sum_daily_per_mw` | Total change from baseline in market currency and sum of daily mean changes per MW |
+| `worst_loss_per_mw` | Magnitude of the largest individual loss per MW in the 30-day window |
+| `adverse_days_last_three` | Number of distinct dates with a loss or missed delivery among the last three rated dates |
+| `outstanding`, `limit` | Reserved slots and current maximum, with a limit of zero during suspension |
+| `suspended_until` | Unix time in seconds when the suspension ends, or `null` |
+
+This information stays outside public rankings.
+
+The [private worker](../subnet/miner/README.md#private-assignments) renews availability, polls for work and submits proposals. A planner uses `PUT /v1/planner/availability` with `{"available":true,"lease_seconds":180}`. The API permits 1–600 seconds and defaults to 300 when omitted. The bundled worker requests 180 seconds. It reads `GET /v1/planner/jobs` after T, then returns the matching `input_revision` and `proposal` at `PUT /v1/planner/jobs/{job}/proposal`. Proposals use three-decimal strings and one value per interval. Without a qualified proposal, the service uses a feasible baseline from historical data available before T. Without either, delivery reports `unavailable` with a reason.
+
+Read the issued actions at `GET /v1/assets/{id}/schedules/{day}/{mechanism}` from T + 30 minutes. Read the simulated result at `GET /v1/assets/{id}/results/{day}/{mechanism}` after market settlement. Both carry the same `plan_id`. The schedule’s `selection` record identifies the policy, risk settings and applicable ranking evidence. For a miner delivery it includes `adjusted_per_mw`, public `metrics` and any `private_history` used at the cutoff. Private baseline deliveries include `fallback_reason`. `DELETE /v1/assets/{id}` stops future jobs. Previous published rounds and committed jobs remain available.
 
 ## Use public benchmarks and scores
 
-Public enrollment requires the subnet owner's configured signing wallet. Add `--owner-wallet NAME --owner-hotkey NAME` to `serve`. Before T − 24 hours, explicitly set `visibility` to `public` and `consent` to `publish-equipment-starting-state-submissions-and-scores` on those dated inputs. Each accepted update stages a replacement signed list in the same database transaction. The service releases it at the cutoff, including after a restart. Anyone can retrieve the signed public list at `GET /v1/customers/{day}/{round-name}`. Equipment and location may identify a site. The public leaderboard at `GET /v1/leaderboard` contains eligible pair scores.
+Public enrollment requires the subnet owner's configured signing wallet. Add `--owner-wallet NAME --owner-hotkey NAME` to `serve`. Before T − 24 hours, explicitly set `visibility` to `public` and `consent` to `publish-equipment-starting-state-submissions-and-scores` on those dated inputs. Each accepted update stages a replacement signed list in the same database transaction. The service releases it at the cutoff, including after a restart. Anyone can retrieve the signed public list at `GET /v1/customers/{day}/{round-name}`. Equipment and location may identify a site. The public leaderboard at `GET /v1/leaderboard` shows pair scores and reward eligibility. Public delivery uses the balanced qualification policy and verified timely proposals.
 
 The operator commands below read finalized chain data. Use the same subnet, validator evidence store, market archive and verified scoring journal used by the validators. The round determines the mechanism for the published ranking. Use the latest eligible completed window before the commit cutoff.
 
@@ -97,7 +131,7 @@ The public operator checks the signed opt-in list, the frozen asset and the fina
 
 Poll `GET /v1/events?after={sequence}` with the customer credential. To enable push delivery, supply `serve --webhook-allowlist callbacks.json` with a local JSON map of customer account IDs to permitted HTTPS URLs. The customer subscribes using `POST /v1/webhooks` with `{"url":"https://receiver.example/schedules"}` and saves the signing secret returned once. Verify `X-Alken-Signature` as the hex-encoded HMAC-SHA256 of the ASCII timestamp in `X-Alken-Timestamp`, a period and the raw request body. Check timestamp freshness and deduplicate on `event_id`. Events and retries survive restarts.
 
-Read `GET /v1/leaderboard` for public pair scores and reward eligibility. For a published score window, `GET /v1/leaderboard/{reference}` returns its operating date, chain, subnet, public registrations and certified manifest digests. An ineligible miner can have a published score. Only eligible miners are considered for customer assignment.
+Read `GET /v1/leaderboard` for public pair scores and reward eligibility. For a published score window, `GET /v1/leaderboard/{reference}` returns its operating date, chain, subnet, public registrations and certified manifest digests. A published score does not confer reward eligibility or customer access. Confirm the [qualification checks](#qualification-and-delivery) separately.
 
 ## Customer accounts and teams
 
@@ -143,11 +177,11 @@ Example weekday rule, using a start date for the desired operating period.
 {
   "start": "2026-12-23",
   "weekdays": [1, 2, 3, 4, 5],
-  "inputs": {"state_basis": "expected", "start_energy_mwh": 20}
+  "inputs": {"state_basis": "expected", "start_energy_mwh": 20, "planner_selection": "automatic"}
 }
 ```
 
-Supply `inputs.authorized_planners` with approved hotkeys for miner assignment. Omitting the list allows only a fallback. Weekdays use ISO numbers, Monday 1 through Sunday 7. Omitting weekdays selects all days. An optional `end` is inclusive. The server checks the next three operating dates every 30 seconds, skips closed deadlines and never replaces a manually submitted job. A manual submission takes ownership of that date even when it repeats the same starting inputs. Rules accept reusable expected starting states only. Submit measurements, GB contract positions and public consent individually for each date.
+Use `inputs.planner_selection` set to `automatic` for saved approvals, or provide `inputs.authorized_planners` for an explicit list. Omitting both permits only the baseline. Weekdays use ISO numbers, Monday 1 through Sunday 7. Omitting weekdays selects all days. An optional `end` is inclusive. The server checks the next three operating dates every 30 seconds, skips closed deadlines and never replaces a manually submitted job. A manual submission takes ownership of that date even when it repeats the same starting inputs. Rules accept reusable expected starting states only. Submit measurements, GB contract positions and public consent individually for each date.
 
 ## Market data and historical tests
 

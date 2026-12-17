@@ -3,7 +3,9 @@ title: Overview
 description: Alken is a Bittensor subnet where miners compete to schedule batteries, power plants and flexible loads, scored in money against official market prices.
 ---
 
-Batteries, solar and wind plants with storage, and flexible loads such as data centers earn their money from timing: when to buy, store, sell, consume or hold back. Alken turns that daily operating plan into an open competition. Miners submit schedules for these assets before the market decides its prices. Validators replay every schedule through the same simulator against the prices the market operator publishes afterwards. A miner earns when its public schedules beat a baseline, measured against the best feasible plan in hindsight. The public contest ranks planners separately for each mechanism, market and asset type. Customers can request a private plan or explicitly opt an asset into a public round.
+Miners submit schedules for batteries, renewable plants with storage and flexible loads before prices are known. Validators replay the schedules using official market data. [Public scores](/docs/architecture/scoring) count full gains and losses against the baseline, with separate penalties for missed submissions.
+
+Customers can authorize [automatic private selection](/docs/architecture/api#automatic-private-selection) or opt into a public round. Delivery requires a separate check of coverage, consistency and downside on comparable jobs.
 
 <SystemDiagram />
 
@@ -34,7 +36,7 @@ The competition uses CAISO, MISO, Ontario’s IESO, Great Britain, Australia’s
   <Card
     title="Proposed Solution"
     href="/docs/solution/problem"
-    description="The problem, what Alken does, who pays and which markets it covers."
+    description="The scheduling problem, who Alken serves and which markets it covers."
   />
   <Card
     title="Technical Architecture"

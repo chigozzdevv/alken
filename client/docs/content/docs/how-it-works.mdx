@@ -40,21 +40,21 @@ During the next 30 minutes, validators check each public bundle against its comm
 
 ### Customers get their schedules
 
-At the delivery cutoff, the customer API returns a feasible plan identified by asset, operating day and mechanism. For a private job it uses the authorized planner’s private response. For an opted-in job it uses the best-ranked qualifying public response available in time. Both paths use the frozen starting inputs and can fall back to the baseline. [Customer API](/docs/architecture/api)
+The service checks consistency, reliability and downside on comparable public jobs. It selects one qualified planner from the customer’s approvals for a private request, or one verified proposal for a public opt-in. At T + 30 minutes it returns the feasible schedule, a marked baseline fallback or a reason delivery is unavailable. [Customer API](/docs/architecture/api)
 
 </Step>
 <Step>
 
 ### Prices are published, and validators score
 
-Each validator verifies the certified versions of the official prices and other required inputs. Solar and wind scenarios wait for actual generation. The simulator replays the feasible plan or conditional policy and compares the modeled result with the baseline and hindsight benchmark. A missing submission loses the available improvement on a positive-gap scenario. [Scoring](/docs/architecture/scoring)
+Each validator verifies the certified versions of the official prices and other required inputs. Solar and wind scenarios wait for actual generation. The simulator replays the feasible plan or conditional policy and compares the modeled result with the baseline and hindsight benchmark. The full improvement or loss counts even on a zero-gap day. A miss incurs a separate penalty equal to the available improvement. [Scoring](/docs/architecture/scoring)
 
 </Step>
 <Step>
 
 ### Weights and emissions
 
-Each validator turns scores into weights for each of the two mechanisms and sets them on chain. Bittensor's Yuma consensus combines the validators' weights and pays miners. See [Weights and emissions](/docs/bittensor/weights).
+Each validator turns scores into weights for each of the two mechanisms and sets them on chain. Bittensor’s Yuma consensus combines validator weights. Actual miner credits are checked separately on chain. See [Weights and emissions](/docs/bittensor/weights).
 
 </Step>
 </Steps>
@@ -75,4 +75,4 @@ $$
 S = \frac{5520 - 5040}{6000 - 5040} = \frac{480}{960} = 0.50
 $$
 
-A score of 0 means no better than the baseline, 1 means as good as perfect hindsight, and below 0 means worse than the baseline. Only positive scores earn.
+A score of 0 means no better than the baseline, 1 means as good as perfect hindsight, and below 0 means worse than the baseline. Large losses can take the score below −1. Positive scores enter the weight calculation only after eligibility checks.

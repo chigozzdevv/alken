@@ -1,9 +1,9 @@
 ---
 title: Threats
-description: How miners, validators and outsiders could try to game Alken, and what stops each attack.
+description: How Alken handles copying, missing submissions and manipulation, and which risks remain.
 ---
 
-Alken pays for skill. Every attack below is a way to get paid without it. For each one we list the defence and what risk remains.
+The public competition and private assignment service face different risks. A public score can qualify for weight while failing the [customer checks](/docs/architecture/api#customer-qualification).
 
 ## Miners
 
@@ -12,11 +12,11 @@ Alken pays for skill. Every attack below is a way to get paid without it. For ea
 | Copying                      | Wait for a strong miner's schedules and submit them too                     | [Commit and reveal](/docs/bittensor/commitments): hashes are on chain before anyone reveals                     |
 | Replaying another's hash     | Post a strong miner's hash, then reveal its schedules once they are public  | The hash covers the miner's own hotkey, so a copied hash never matches                                          |
 | Selective reveal             | Commit, wait for prices, reveal only when the schedule did well             | The reveal window closes before any price for the round, or a linked market, is published. A missing reveal contributes a negative score when the hindsight gap is positive |
-| Skipping hard rounds         | Take part only on days that look easy                                       | Every round after registration counts. A skipped round receives the missing-submission penalty on each scored scenario                             |
+| Skipping hard rounds         | Take part only on days that look easy                                       | A miss costs the available gap and lowers [mechanism reliability](/docs/bittensor/weights#check-eligibility). Below 95%, the miner loses all weight in that mechanism. Skipping can still cost less than a large loss.                             |
 | Clones                       | Run one strategy on many hotkeys to multiply its weight                     | Near-duplicate miners share one miner's weight; each hotkey costs a registration                               |
 | Tuning to one asset          | Overfit to a fixed battery at a fixed hub                                    | New random assets every round, drawn from a block hash                                                          |
 | Gaming the baseline          | Submit the baseline itself, or something close                              | Scores 0, so earns nothing                                                                                       |
-| Winning on noise             | A lucky day in one small market                                             | 14-day money-weighted window, equal weights for qualifying markets, pair scores clipped to −1 to 1    |
+| Winning on noise             | A lucky day in one small market                                             | Public scores count full losses over 14 days. Customer selection also tests performance after removing the best day.    |
 | Breaking the simulator       | Charge and discharge at once, or exceed limits                              | One net value per interval; every value clipped to what the asset can do; the benchmark uses the same rules    |
 | Treating customer assets differently | Spot real customers and give them worse schedules                  | Real assets appear in public bundles only with explicit opt-in. The public label identifies them, and outcomes are visible. Private jobs are delivered separately and earn no public weight |
 
@@ -30,9 +30,15 @@ $$
 
 For storage, $$x$$ is executed net battery power and $$C_k$$ is the battery power rating. For consumers, $$x$$ is executed load and $$C_k$$ is the maximum load. For a producer, use the larger of two mean absolute interval differences. Divide the executed battery MW difference by twice the battery power rating and the retained generation MW difference by plant capacity. When two policies request different output shares while no energy is available, the generation difference is zero.
 
-If two miners are near-duplicates in more than half of the window's rounds that both took part in, they are linked. Linked miners form groups, and each group shares the weight of its best member equally. One strategy on ten hotkeys earns what it earns on one.
+If two miners are near-duplicates in more than half of the window's rounds that both took part in, they are linked. Linked miners form groups, and each group shares the weight of its best member equally. Links are transitive. Honest strategies can produce similar actions and be grouped. Strategies with little overlap can evade the comparison.
 
-Two honest miners using the same strong method could be linked by accident. The 1% threshold and the "more than half" rule are set to make that rare; we tune both on testnet.
+## Public customer scenarios
+
+The signed list records which public scenarios entered a round. It does not establish independent ownership of each asset. Repeated or nearly identical assets can skew coverage and economic weights. Averaging improvement per MW within each date limits the effect of a busy day on customer selection. The public ranking still counts every certified scenario.
+
+## Private assignments
+
+Automatic selection uses the approvals for that asset and mechanism in force immediately before commit. Approving an existing set of planners gives future entrants no access. Clearing the set prevents new automatic assignments. It cannot retract inputs already disclosed. A private worker can use a different strategy from the one that earned the miner’s public score. The service checks feasibility, records the issued plan and compares it with the baseline at settlement. It [limits outstanding assignments](/docs/architecture/api#private-performance) and suspends a planner for seven days after losses or missed deliveries on two of the last three rated dates in that organization’s group. These checks cannot guarantee savings.
 
 ## Validators
 
@@ -51,4 +57,4 @@ Two honest miners using the same strong method could be linked by accident. The 
 | Attacking a miner's endpoint during the reveal | A miner can push its reveal to several validators, and validators relay what they receive               |
 | A market's data feed goes down       | Affected results stay pending until validators can certify the inputs or a common source gap. A certified gap voids only the affected scenarios                                                              |
 | The owner injecting fake customer assets | The public list is signed before the round, contains only opt-in assets, and is auditable. Private jobs are excluded from public scores         |
-| No miner beats the baseline          | That weight goes to the owner's UID, and the owner recycles the alpha on chain, where anyone can check it            |
+| No miner beats the baseline          | The [owner fallback](/docs/bittensor/weights) applies when no eligible miner earns positive weight            |

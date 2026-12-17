@@ -9,14 +9,14 @@ All times are UTC in ISO 8601. All power values are MW. Money is in the market's
 
 ```json title="scenario"
 {
-  "id": "2026-12-23/day-ahead-2/ercot/03",
+  "id": "2026-12-23/day-ahead-2/caiso/00",
   "round": "2026-12-23/day-ahead-2",
-  "market": "ercot",
-  "location": "HB_NORTH",
+  "market": "caiso",
+  "location": "TH_NP15_GEN-APND",
   "product": "da",
   "template": "storage",
   "day": "2026-12-23",
-  "start": "2026-12-23T06:00:00Z",
+  "start": "2026-12-23T08:00:00Z",
   "interval_minutes": 60,
   "intervals": 24,
   "currency": "USD",
@@ -51,16 +51,16 @@ A bundle holds one proposed schedule per public scenario in the generator's orde
   "hotkey": "5F…",
   "schedules": [
     {
-      "scenario": "2026-12-23/day-ahead-2/ercot/03",
+      "scenario": "2026-12-23/day-ahead-2/caiso/00",
       "net_mw": ["-20.000", "-20.000", "-12.500", "0.000", "…"]
     },
     {
-      "scenario": "2026-12-23/day-ahead-2/caiso/05",
+      "scenario": "2026-12-23/day-ahead-2/caiso/02",
       "output_share": ["1.000", "1.000", "0.000", "…"],
       "battery_mw": ["0.000", "-15.000", "…"]
     },
     {
-      "scenario": "2026-12-23/day-ahead-2/pjm/01",
+      "scenario": "2026-12-23/day-ahead-2/miso/03",
       "load_mw": ["80.000", "80.000", "60.000", "…"]
     }
   ]

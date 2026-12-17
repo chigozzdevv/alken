@@ -16,7 +16,7 @@ The first inspection needs the node to finish initialization. The exercise creat
 
 The script prints each transaction’s finalized block/index, SCALE-encoded byte length, local fee and elapsed time. The state query reports active weight rows, outstanding ciphertexts and the latest stored drand round. The runtime reads public drand beacons to decrypt weights. Check active rows separately from transaction inclusion.
 
-On December 11, 2026, a run with the pinned image produced the following measurements. These timings reflect one development node on the local workstation.
+On December 11, 2026, a run with the pinned image produced the following measurements. These timings reflect a single development node.
 
 | Operation | Finalized block/index | Encoded bytes | Local TAO fee | Seconds to finality |
 | --- | --- | ---: | ---: | ---: |

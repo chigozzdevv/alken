@@ -1,48 +1,26 @@
 ---
 title: Customers and revenue
-description: Who pays for schedules, how much they pay today, and how that money reaches miners.
+description: How operators request schedules, control access and compare modeled outcomes during the free pilot.
 ---
 
-## Who pays
+## Who uses Alken
 
-| Customer                         | What they buy                                    | What they pay today                                            |
-| -------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
-| Battery owners and optimizers    | Daily charge and discharge schedules             | 3–10% of revenue, or a floor plus an 80:20 or 85:15 split      |
-| Hybrid plant owners              | Sell, store and curtail schedules                | Usually bundled into the plant's offtake or optimizer contract |
-| Data centers and factories       | When to cut back, within their energy needs      | Demand-response programmes, or nothing                         |
-| Crypto miners                    | When to switch off                               | Their own rules of thumb, or curtailment programmes            |
+| Operator | Decision |
+| --- | --- |
+| Battery owner | When to charge, discharge or hold stored energy |
+| Solar or wind plant with storage | How much generation to export, store or curtail |
+| Data center or factory | Which intervals can absorb flexible load while meeting energy and ramp constraints |
 
-There were 632 hybrid plants in the US at the end of 2025, with 67 GW of generation and 20 GW / 60 GWh of storage. 86% of the hybrid queue is solar plus storage.
+## Receiving a schedule
 
-Operators use the public ranking for their mechanism, market and asset type to select a planner. Private jobs share operating inputs with the customer service and the authorized assigned planner. Operators may explicitly publish an asset as a benchmark, including its operating parameters and resulting plans. Private results stay outside the leaderboard. See [Customer API](/docs/architecture/api).
+Register the asset’s market, location and operating limits. Approve private access once for each mechanism and choose a risk preference. For each date, supply the measured or expected starting state. Recurring jobs can reuse expected inputs.
 
-## How customers pay
+Alken checks [reliability, consistency and historical losses](/docs/architecture/api#customer-qualification) before choosing one approved planner. If no suitable proposal arrives, the service returns a feasible baseline or explains why delivery is unavailable. Public participation requires separate consent for each operating day and mechanism.
 
-Customers pay a monthly fee per MW of asset they register. We set the fee with pilot customers. Today's optimizer fees give its range: at 3–10% of revenue,
+A new planner starts with one outstanding assignment in your organization for that market, asset type and product. Strong [private performance](/docs/architecture/api#private-performance) can raise the limit. Losses against the baseline or missed deliveries on two of the last three rated dates suspend new assignments for seven days. Other customers cannot see your results.
 
-| Market | Battery revenue per MW-year                  | 3–10% of it, per MW-month |
-| ------ | -------------------------------------------- | ------------------------- |
-| ERCOT  | $29,400 (2025 average)                       | $74 – $245                |
-| GB     | £47,000 – £99,000 (Dec 2025 – Sep 2026)       | £118 – £825               |
+A private worker may use a different strategy from the public miner, and savings are never guaranteed. The operator decides whether to act. After the market publishes prices, the operator can compare the issued schedule with the baseline and best feasible plan in hindsight. These results model the plan from its recorded starting state. Actual metered use, contracts and bills may differ.
 
-A 100 MW ERCOT fleet at 5% would pay about $12,250 a month.
+## Pilot pricing
 
-## How the money reaches miners
-
-The subnet owner uses customer fees to buy Alken's alpha token on its subnet pool. Miners are paid in alpha, so customer demand raises the value of their rewards. Purchases are on chain, where anyone can check them.
-
-## Size of the market
-
-These are ceilings, not revenue forecasts:
-
-- **ERCOT:** 18.7 GW × $29.4 per kW-year ≈ $550M a year of battery revenue. Optimizer fees of 3–10% make a $16–55M yearly fee pool.
-- **GB:** 8.5 GW × £47k–£99k per MW-year ≈ £0.4–0.84B a year. Fees of 3–10% make £12–84M.
-
-## Going to market
-
-1. **Public leaderboard.** Scores per mechanism, market and asset type, updated daily, which anyone can recompute from the public benchmark. None exists today for ERCOT or CAISO.
-2. **Second-opinion schedules.** Owners run Alken's schedule next to their current optimizer's and compare, with no change to operations.
-3. **Pilots** with battery operators in the most volatile markets: ERCOT, CAISO, GB and the NEM.
-4. **Then** hybrid plants and flexible loads, starting where data centers are growing fastest: PJM, MISO and ERCOT.
-
-The incumbents are strong: Tesla Autobidder, Fluence Mosaic, Ascend, Tyba and Habitat. Alken competes on proof and on price, not on claims.
+The pilot is free. The service records active registered MW by asset type. Monthly pricing per registered MW is a proposal. The pilot issues no invoices and makes no token purchases. [Miner incentives](/docs/bittensor/weights) depend on the public competition.

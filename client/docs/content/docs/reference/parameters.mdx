@@ -21,14 +21,33 @@ Starting values are set for testnet and tuned before mainnet. Subnet settings ch
 | Parameter                     | Starting value                                   | Set by          |
 | ----------------------------- | ------------------------------------------------ | --------------- |
 | Window                        | 14 days                                          | Validator code  |
-| Scenario contribution floor   | Minus the hindsight–baseline gap for a positive-gap scenario | Validator code  |
+| Valid plan | Full gain or loss relative to baseline, including zero-gap cases | Validator code |
+| Missed plan | Minus the hindsight–baseline gap | Validator code  |
 | Minimum scenarios per group   | 10 settled positive-gap scenarios in the mechanism/market/template group | Validator code  |
-| Minimum gap per group         | Positive and at least 1% of the sum of absolute hindsight profits | Validator code  |
-| Eligibility                   | Valid positive-gap public submissions on two distinct operating days in the same mechanism within the window | Validator code  |
+| Minimum gap per group         | At least 1% of the sum of absolute hindsight profits on positive-gap cases | Validator code  |
+| Eligibility | A qualifying score, valid positive-gap public submissions on two distinct operating days and at least 95% reliability within the mechanism | Validator code |
+| Reliability multiplier | Timely valid submissions divided by all certified cases due across the mechanism in the window | Validator code |
 | Weight exponent $$\gamma$$    | 2                                                | Validator code  |
 | Duplicate threshold           | Average difference under 1%, in over half of the shared rounds | Validator code |
 | Benchmark solver              | HiGHS, one thread, proven optimal                | Validator code  |
 | Score rounding                | 6 decimal places                                 | Validator code  |
+
+## Customer selection
+
+The [qualification policy](/docs/architecture/api#customer-qualification) applies independently to each mechanism, market and asset template.
+
+| Parameter | Value |
+| --- | --- |
+| Minimum valid coverage | 95% of certified cases after registration, including zero-gap cases |
+| Minimum valid operating dates | 7 in the 14-day window |
+| Maximum time since successful ranking verification | One hour at commit |
+| Latest accepted case’s settlement checkpoint | Less than 48 hours old |
+| Downside multiplier | 2 for conservative, 1 for balanced (default), 0 for aggressive |
+| Private planner availability lease | 1–600 seconds. API default 300, bundled worker 180. |
+| [Private history](/docs/architecture/api#private-performance) | 30 days per organization, planner hotkey, mechanism, market and asset template |
+| Suspension | Seven days after losses or missed deliveries on two of the last three rated dates |
+| Outstanding assignments | One initially, up to three after three compared dates and ten after seven, subject to performance |
+| Reservation expiry | An outcome or 48 hours after the scheduled settlement checkpoint, whichever comes first |
 
 ## Asset ranges
 
@@ -45,7 +64,7 @@ See [Scenarios](/docs/architecture/scenarios#asset-ranges) for the full ranges. 
 | Setting                       | Starting value                | Set by          |
 | ----------------------------- | ----------------------------- | --------------- |
 | Mechanisms                    | 2                             | Owner, on chain |
-| Emission split                | 50% / 50%                     | Owner, on chain |
+| Miner incentive split                | 50% / 50%                     | Owner, on chain |
 | Tempo                         | 360 blocks                    | Owner, on chain |
 | Immunity period               | 28,800 blocks                 | Owner, on chain |
 | Commit-reveal on weights      | On, interval 1 tempo          | Owner, on chain |

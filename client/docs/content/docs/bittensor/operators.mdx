@@ -3,7 +3,7 @@ title: Running a node
 description: What a miner and a validator need, and the steps each one follows every round.
 ---
 
-Anyone can run a miner. A validator needs stake and a US-hosted server.
+A miner submits schedules under a registered hotkey. Validators need a permit and access to the scheduled market feeds.
 
 <Tabs items={['Miner', 'Validator']}>
 <Tab value="Miner">
@@ -34,13 +34,13 @@ The reference miner replays the baseline. Matching the baseline contributes zero
 
 | Item       | Requirement                                                                              |
 | ---------- | ---------------------------------------------------------------------------------------- |
-| Machine    | A US-hosted server with 2 CPU cores, 8 GB of memory and 50 GB of disk                    |
+| Machine    | A host that can access all six scheduled feeds and finish verification by the settlement deadlines                    |
 | Network    | A public HTTPS endpoint for relays                                                       |
 | Wallet     | A hotkey with enough stake to hold a validator permit                                     |
-| Data keys  | Free accounts for PJM Data Miner 2 and ERCOT's public API                                |
+| Data keys  | Additional credentials for PJM prices and ERCOT generation only when testing those adapters                                |
 | Chain      | Access to a subtensor node, and an archive node for catching up                          |
 
-Validators need US access to fetch ERCOT and SPP files. An individual timeout delays that validator's verification. Only a certified shared decision can void a public scenario.
+Verify [feed access](/docs/architecture/data#live-feed-checks) from each host before the first seed. An individual timeout delays that validator's verification. Only a certified shared decision can void a public scenario.
 
 ### Each round
 
