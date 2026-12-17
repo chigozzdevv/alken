@@ -7,6 +7,7 @@ import { Hero } from '@/features/landing/hero';
 import { Header, Footer } from '@/features/landing/header';
 import { Coverage } from '@/features/landing/coverage';
 import { Solutions } from '@/features/landing/solutions';
+import { HowItWorks } from '@/features/landing/how-it-works';
 import { network } from '@/lib/catalog';
 import { Evidence, type Evaluation } from '@/features/landing/evaluation';
 import { Figures } from '@/features/landing/figures';
@@ -46,6 +47,7 @@ export default function Home() {
         <Hero />
         <Coverage />
         <Solutions />
+        <HowItWorks />
       </main>
       <Footer>
         <div id="competition" className="how">

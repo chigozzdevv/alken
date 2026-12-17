@@ -1,8 +1,9 @@
 'use client';
 import { useParams } from 'next/navigation';
 import { useRead, type Job, type IntervalPlan } from '@/lib/customer';
-import { money, shortDate, products } from '@/lib/catalog';
+import { shortDate, products } from '@/lib/catalog';
 import { Waiting } from '@/features/workspace/shell';
+import { ProfitComparison } from '@/features/schedules/profit-comparison';
 import { Plan } from '@/features/schedules/chart';
 
 type Delivery = { plan_id: string; interval_minutes: number; status: string; fallback_reason?: string };
@@ -77,18 +78,7 @@ export default function JobPage() {
         {result.error && <p role="alert">{result.error}</p>}
         {result.data && !mismatch && (
           <>
-            <div className="numbers">
-              {[
-                ['Issued plan', row.profit],
-                ['Historical baseline', row.baseline_profit],
-                ['Hindsight', row.hindsight_profit],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  {label}
-                  <b>{money(value, row.currency)}</b>
-                </div>
-              ))}
-            </div>
+            <ProfitComparison values={row} />
             <small>Modeled profit · Source revision {result.data.source_revision}</small>
           </>
         )}

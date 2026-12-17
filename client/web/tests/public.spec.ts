@@ -86,7 +86,8 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await expect(panel.getByText('South West grid (SWIS)')).toBeVisible();
   await page.mouse.wheel(0, 800);
   await expect(page.getByRole('heading', { name: 'Built for your energy needs' })).toBeInViewport();
-  await expect(page.getByRole('tab', { selected: true })).toHaveText('Battery Storage');
+  await expect(page.getByRole('tab', { name: 'Battery Storage', selected: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How Alken works' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeVisible();
 });
 
@@ -155,12 +156,92 @@ test('the mobile solutions tour supports tapping the tabs and chart', async ({
     reducedMotion: 'reduce',
   });
   await page.goto('/#solutions');
-  await expect(page.getByRole('tab', { selected: true })).toBeInViewport();
+  await expect(page.getByRole('tab', { name: 'Battery Storage', selected: true })).toBeInViewport();
   for (const name of ['Power Generation', 'Flexible Consumption', 'Battery Storage']) {
     await page.getByRole('tab', { name }).tap();
     const plot = page.getByRole('slider');
     await plot.tap({ position: { x: 2, y: 16 } });
     await expect(plot).toHaveAttribute('aria-valuenow', '0');
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  }
+  await page.close();
+});
+
+test('How Alken works follows one testnet battery from limits through settlement', async ({
+  page,
+}) => {
+  await page.goto('/#how-it-works');
+  const workflow = page.getByRole('region', { name: 'How Alken works' });
+  const tab = workflow.getByRole('tab', { selected: true });
+  const panel = workflow.getByRole('tabpanel');
+  await expect(workflow.getByRole('heading', { level: 2 })).toBeInViewport();
+  await expect(tab).toHaveAccessibleName('Connect your assets');
+  await expect(panel).toContainText('20 of 40 MWh');
+  await expect(panel).toContainText('91.8%');
+  await expect(panel.getByRole('link', { name: 'Testnet example' })).toHaveAttribute(
+    'href',
+    '/network/index.html?scenario=' + schedules.storage.scenario,
+  );
+  await tab.press('ArrowDown');
+  await expect(tab).toHaveAccessibleName('Get your schedule');
+  await expect(tab).toBeFocused();
+  const slider = panel.getByRole('slider', { name: 'Battery power interval' });
+  await expect(slider).toHaveAttribute('max', '23');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', '23:00 PST · Idle');
+  for (let i = 0; i < 6; i++) await slider.press('ArrowLeft');
+  await expect(panel.getByRole('status')).toHaveText('17:00 PST · Discharge 5 MW');
+  for (let i = 0; i < 4; i++) await slider.press('ArrowLeft');
+  await expect(panel.getByRole('status')).toHaveText('13:00 PST · Charge 5 MW');
+  await tab.press('End');
+  await expect(tab).toHaveAccessibleName('Measure performance');
+  await expect(panel.getByRole('heading')).toHaveText('Modeled profit');
+  await expect(panel).toContainText('Forecast miner’s schedule');
+  await expect(panel.locator('b')).toHaveText(['USD 149.95', 'USD 149.72', 'USD 219.92']);
+  await tab.press('Home');
+  await expect(panel.getByRole('heading')).toHaveText('Battery storage');
+});
+
+test('the walkthrough matches the public battery evaluation', async ({ request }) => {
+  test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
+  const response = await request.get('/network/status.json');
+  expect(response.ok()).toBeTruthy();
+  const { scenario, certificate, asset, uid, outcome } = schedules.storage;
+  const { netuid, evaluations } = await response.json();
+  expect(netuid).toBe(713);
+  const sample = evaluations.find((entry: { id: string }) => entry.id === scenario);
+  expect(sample).toMatchObject({
+    asset,
+    currency: outcome.currency,
+    result: {
+      certificate,
+      baseline: outcome.baseline_profit,
+      hindsight: outcome.hindsight_profit,
+      profits: { [uid]: outcome.profit },
+    },
+  });
+});
+
+test('the walkthrough supports touch and fits a narrow screen', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({
+    baseURL,
+    hasTouch: true,
+    viewport: { width: 320, height: 710 },
+    reducedMotion: 'reduce',
+  });
+  await page.goto('/#how-it-works');
+  const section = page.locator('#how-it-works');
+  const heading = section.getByRole('heading', { level: 2 });
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const header = (await page.getByRole('banner').boundingBox())!;
+  expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+  for (const [name, heading] of [
+    ['Get your schedule', 'Day-ahead schedule'],
+    ['Measure performance', 'Modeled profit'],
+    ['Connect your assets', 'Battery storage'],
+  ]) {
+    await section.getByRole('tab', { name }).tap();
+    await expect(section.getByRole('tabpanel').getByRole('heading')).toHaveText(heading);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
   }
   await page.close();

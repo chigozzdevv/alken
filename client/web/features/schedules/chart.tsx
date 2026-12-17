@@ -2,20 +2,26 @@
 import type { IntervalPlan } from '@/lib/customer';
 import { useState } from 'react';
 
-export function Chart({ values, label, unit }: { values: number[]; label: string; unit: string }) {
+type ChartProps = {
+  values: number[];
+  label: string;
+  unit: string;
+  describe?: (index: number, value: number) => string;
+};
+
+export function Chart({ values, label, unit, describe }: ChartProps) {
   const [selected, setSelected] = useState(0);
   const low = Math.min(...values),
     high = Math.max(...values);
   const x = (index: number) => (1000 * index) / Math.max(1, values.length - 1);
   const y = (v: number) => (high === low ? 100 : 190 - (180 * (v - low)) / (high - low));
   const i = Math.min(values.length - 1, selected);
+  const reading = describe?.(i, values[i]) ?? `Interval ${i + 1} · ${values[i]} ${unit}`;
   return (
     <div className="chart">
       <div className="split">
         <b>{label}</b>
-        <output>
-          Interval {i + 1} · {values[i]} {unit}
-        </output>
+        <output>{reading}</output>
       </div>
       <svg
         viewBox="0 0 1000 200"
@@ -46,6 +52,7 @@ export function Chart({ values, label, unit }: { values: number[]; label: string
         min={0}
         max={values.length - 1}
         value={i}
+        aria-valuetext={reading}
         aria-label={label + ' interval'}
         onChange={(e) => setSelected(+e.target.value)}
       />

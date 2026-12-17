@@ -4,25 +4,7 @@ import { request, useRead, useAction, type Asset, type Job } from '@/lib/custome
 import { templates } from '@/lib/catalog';
 import { Feedback, Waiting, useWorkspace } from '@/features/workspace/shell';
 import { JobList } from '@/features/schedules/history';
-
-function Details({ values }: { values: Record<string, unknown> }) {
-  return (
-    <dl className="details">
-      {Object.entries(values).map(([key, value]) => (
-        <div key={key}>
-          <dt>{key.replaceAll('_', ' ')}</dt>
-          <dd>
-            {typeof value === 'object' && value ? (
-              <Details values={value as Record<string, unknown>} />
-            ) : (
-              String(value)
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+import { AssetDetails } from '@/features/assets/asset-details';
 
 export default function AssetPage() {
   const { id } = useParams<{ id: string }>();
@@ -49,7 +31,7 @@ export default function AssetPage() {
         <p>
           {data.market.toUpperCase()} · {data.location}
         </p>
-        <Details values={data.asset} />
+        <AssetDetails values={data.asset} />
         {canEdit && (
           <div className="actions">
             <a className="text" href={'/dashboard/replay?asset=' + id}>
