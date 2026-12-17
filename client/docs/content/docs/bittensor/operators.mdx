@@ -1,57 +1,109 @@
 ---
 title: Running a node
-description: What a miner and a validator need, and the steps each one follows every round.
+description: Run a miner or validator, test rewards on a local chain and compare two validators’ results.
 ---
 
-A miner submits schedules under a registered hotkey. Validators need a permit and access to the scheduled market feeds.
+## Prepare a node
 
-<Tabs items={['Miner', 'Validator']}>
-<Tab value="Miner">
+Run `uv sync --all-packages --locked` from the repository root. Use a separate working directory for each node’s databases. Keep coldkeys off the hosts.
 
-### Needs
+- Set `NETWORK` to the Bittensor network or RPC endpoint and `NETUID` to the subnet ID (713 on public testnet). Set `WALLET` and `HOTKEY` to the local wallet and registered hotkey names.
+- Set `CUSTOMER_API` to the API origin serving the subnet owner’s signed public opt-in lists. Each round requires a signed list, even when empty.
+- Create `validators.json` with one entry per validator, including the local validator if applicable. Replace the example with real SS58 addresses and HTTPS origins. Loopback HTTP works for local development.
 
-| Item       | Requirement                                                                |
-| ---------- | -------------------------------------------------------------------------- |
-| Machine    | Any; the reference miner runs on 2 CPU cores and 4 GB of memory            |
-| Network    | A public HTTPS endpoint for reveals, or the push path only                 |
-| Wallet     | A coldkey and a hotkey registered on Alken                                 |
-| Data       | Whatever the miner's method uses; public price history is enough to start |
+```json
+{
+  "<validator-SS58-hotkey>": "https://validator.example"
+}
+```
 
-### Each round
+Check [feed access](/docs/architecture/data#live-feed-checks) on each host. Set `THROUGH` to the latest complete market day in `YYYY-MM-DD` format. The collector also fetches 30 days of California generation history.
 
-1. Derive each public scenario from the finalized seed block and the signed list of customers who opted into that round.
-2. Build one proposal per public scenario. A separate private assignment goes directly to the customer service and stays out of the bundle.
-3. Post the bundle commitment on chain before the deadline.
-4. Push or serve the complete reveal as soon as the window opens. Allow time for verification and inclusion in a quorum-signed batch anchored before the window closes. Keep the inclusion proof.
-5. Check the public score in the relevant mechanism, market and template. A well-formed idle schedule is a submitted decision. A missed or malformed one incurs the [missed-submission rule](/docs/architecture/scoring).
+```sh
+uv run python -m alken.markets.collect --archive markets.sqlite --through "$THROUGH" --days 3
+```
 
-The reference miner replays the baseline. Matching the baseline contributes zero improvement.
+## Run a miner
 
-</Tab>
-<Tab value="Validator">
+Keep the archive current. This command signs live commitments, including when run for a single cycle with `--once`.
 
-### Needs
+```sh
+uv run alken-miner run --network "$NETWORK" --netuid "$NETUID" \
+  --wallet "$WALLET" --hotkey "$HOTKEY" \
+  --state miner.sqlite --archive markets.sqlite \
+  --customer-api "$CUSTOMER_API" --validators validators.json \
+  --planner alken.forecast:plan_from_archive
+```
 
-| Item       | Requirement                                                                              |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| Machine    | A host that can access all six scheduled feeds and finish verification by the settlement deadlines                    |
-| Network    | A public HTTPS endpoint for relays                                                       |
-| Wallet     | A hotkey with enough stake to hold a validator permit                                     |
-| Data keys  | Additional credentials for PJM prices and ERCOT generation only when testing those adapters                                |
-| Chain      | Access to a subtensor node, and an archive node for catching up                          |
+Omit `--planner` for the baseline. To run a custom strategy, install a trusted Python package in the worker environment and pass `--planner my_package.strategy:plan`. The function receives `(scenarios, archive)` and returns a list of executable schedules with distinct scenario IDs from that round. The miner simulates each schedule before committing. Omissions follow the [scoring rules](/docs/architecture/scoring).
 
-Verify [feed access](/docs/architecture/data#live-feed-checks) from each host before the first seed. An individual timeout delays that validator's verification. Only a certified shared decision can void a public scenario.
+The miner prepares plans 60 minutes before each deadline by default (`--lead-minutes` accepts 1–1440). Both rounds due at 13:00 UTC share one commitment. Restart with the same private state file to recover plans and salts. During the 30-minute reveal window, the miner pushes bundles to permitted validators. Scoring requires a finalized [quorum receipt](/docs/bittensor/commitments#receipts-and-recovery) before the window closes.
 
-### Each round
+### Private assignments
 
-1. Fix the voter set from validator permits at the finalized round seed block. At the commit deadline, record each miner’s last eligible commitment.
-2. Fetch and verify full public reveals, retain the batch index and bytes, and sign [receipt batches](/docs/bittensor/commitments#receipts-and-recovery). A timely receipt needs signatures from strictly more than two thirds of the seed-block validator set and inclusion on the finalized chain inside the reveal window. Relay and recover public proofs and bundles as needed.
-3. At the template's scheduled checkpoint, independently verify receipts, the official price and generation revisions, and the baseline history. Verify the candidate for the current certification attempt and confirm its finalized certificate for the round, market, template and checkpoint. If an input cannot be verified locally, retry and abstain. Settlement waits for a verified [manifest certificate](/docs/architecture/data#settlement-manifest) from the required quorum.
-4. Replay the certified public inputs and the feasible schedule or conditional policy. Update the 14-day window and set each mechanism's weights separately at each tempo. A private planner assignment does not affect public eligibility or rewards.
+The customer service operator verifies the planner’s registered SS58 hotkey and runs `uv run alken-api --db .alken/customers.sqlite issue-key planner HOTKEY` against the active customer database. Use a distinct credential for each planner. Pass it securely to a file readable only by the private worker. The worker needs no wallet.
 
-</Tab>
-</Tabs>
+```sh
+uv run alken-miner private --customer-api "$CUSTOMER_API" \
+  --archive markets.sqlite --key-file /run/secrets/alken-planner
+```
 
-## Public leaderboard
+The worker polls every 15 seconds and renews a 180-second availability lease. Assignments require [qualification and customer approval](/docs/architecture/api#customer-qualification). A custom planner receives one scenario in a list and the archive. Return one schedule in a list or an empty list within 90 seconds and before delivery closes. Keep private jobs out of public bundles.
 
-The owner publishes public scores by mechanism, market and template. Published evidence includes the rules, seed block, opt-in list, commitments, original reveals, anchored receipt proofs and settlement certificates with source references and digests. A verifier fetches the named source revisions under the operator's data terms. Private asset inputs, schedules and outcomes stay outside this record.
+## Run a validator
+
+Use a permitted hotkey and an independent archive, state file and journal per validator. Set `FIRST_DAY` to the first operating date in `YYYY-MM-DD` format. The first seed arrives two days earlier. This check reads finalized permits without signing and can return no rounds before the first seed.
+
+```sh
+uv run alken-validator run --network "$NETWORK" --netuid "$NETUID" \
+  --wallet "$WALLET" --hotkey "$HOTKEY" --first-day "$FIRST_DAY" \
+  --state validator.sqlite --archive markets.sqlite --journal journal.sqlite \
+  --customer-api "$CUSTOMER_API" --validators validators.json --once
+```
+
+Replace `--once` with `--submit` before the first seed to serve peers, sign evidence and submit weights continuously. Forward HTTPS requests to `127.0.0.1:8092` with the signed path and body unchanged.
+
+Validators independently check reveals, market revisions and [settlement certificates](/docs/architecture/data#settlement-manifest). They replay eligible public schedules and update each mechanism’s weights from the 14-day window. Private assignments never enter these rankings.
+
+A timed-out proof retries separately. A missing finalized certificate in the local journal blocks that mechanism’s weight update until recovery. Preserve all three databases across restarts. Adjust `--workers` and `--solver-seconds` after measuring memory and settlement times.
+
+## Local chain
+
+Start a disposable Subtensor chain with development keys. Wait for initialization before inspecting it.
+
+```sh
+docker run --rm -d --name alken-local-verification \
+  -p 127.0.0.1:19944:9944 \
+  ghcr.io/raofoundation/subtensor-localnet@sha256:6199daa887c28a3fcbc6524ba4e34a714ab9c0c9e181d1da90eca97c2f27cd9e
+```
+
+Run a compressed round with a synthetic observation, two validators and one miner. Inspect active weights separately from transaction inclusion.
+
+```sh
+uv run python deploy/localnet/exercise.py --inspect
+uv run python deploy/localnet/exercise.py
+uv run python deploy/localnet/exercise.py --weights-status
+```
+
+For the payout check, start a **fresh** container and run these commands in place of the compressed round. The check uses synthetic scores and requires four fresh weight reveals, four active rows, incentives on both mechanisms and a rise in the independent miner’s staked local alpha.
+
+```sh
+uv run python deploy/localnet/exercise.py --setup-only
+uv run python deploy/localnet/exercise.py --verify-rewards
+```
+
+Stop each disposable chain with `docker stop alken-local-verification`.
+
+## Verify trial coverage
+
+Run `uv run python -m deploy.testnet.preflight --day "$THROUGH"` on each validator host. Print the calendar with `uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" schedule`. Save each signed `GET /v1/customers/<day>/<round>` response as `registries/<day>/<round>.json`, including empty lists. After final certification, export each journal using SQLite’s `.backup` command.
+
+```sh
+uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" coverage \
+  --netuid 713 --registries registries \
+  --journal-a validator-a-journal.sqlite --journal-b validator-b-journal.sqlite
+```
+
+For pruned seeds, add `--archive-endpoint "$ARCHIVE_RPC"` with a historical testnet WSS endpoint. The audit reconstructs expected scenarios and compares certificates, plans and scores. Missing, void and unscored cases stay in the denominator. Any disagreement fails the audit. The [trial criteria](/docs/roadmap#testnet-acceptance-criteria) require 95% coverage, or 719 of 756 cases before public opt-ins.
+
+The [leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the full certified window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.

@@ -27,6 +27,8 @@ Each validator fetches prices from the operator before signing a snapshot. A val
 
 Access can depend on network location, provider terms and credentials. The six scheduled markets are listed in [Market coverage](/docs/solution/markets).
 
+PJM reads `PJM_API_KEY`. ERCOT’s registered API reads `ERCOT_API_USERNAME`, `ERCOT_API_PASSWORD` and `ERCOT_PUBLIC_API_SUBSCRIPTION_KEY`. If you store credentials in the local root `.env`, add `--env-file .env` immediately after `uv run`.
+
 ## Live feed checks
 
 The December 2026 checks below compared normalized interval counts and verified original report digests. Some requests for ERCOT and NYISO returned HTTP 403 and some SPP requests timed out. A later check from a US connection returned the following results. Test each validator host against the relevant deadline.
@@ -54,6 +56,28 @@ uv run alken fetch --market miso --mechanism real-time --day 2026-12-11 --archiv
 ```
 
 Choose the market and mechanism to check. Add `--location` to select a hub or `--series solar` or `--series wind` for regional generation in CAISO and ERCOT. Each successful fetch reports the interval count, normalized digest and source report digests. Missing intervals cause the command to fail.
+
+## Historical replay
+
+Choose a completed operating day. From the repository root, collect operator reports and the history needed to build the baseline. Use the same archive path when starting the [customer API](/docs/architecture/api#market-data-and-replay) to test a past day.
+
+```sh
+DAY=2026-12-12
+mkdir -p .alken
+uv run python -m alken.markets.collect --archive .alken/prices.sqlite --through "$DAY" --days 1
+```
+
+Rerun the collector to retry missing reports. Use `--refresh` to check for newer editions or `--miso-week YYYY-MM-DD` to import MISO’s final weekly report by publication date. Some operators retain preliminary reports for only a few days.
+
+To compare five miner strategies locally, run the competition against the archive.
+
+```sh
+uv run python -m alken.competition --archive .alken/prices.sqlite --day "$DAY" --state ".alken/history/$DAY"
+```
+
+Two local validators record results in separate journals. An incomplete run lists missing scenarios and exits with status 1. Use the same `--days` on both commands for a longer window. Choose a fresh state directory if the archive or window changes. To verify existing journals and recalculate weights, repeat the competition command with `--rank-only` and the original dates.
+
+Historical reports can include corrections published after the scoring deadline. Local replay cannot establish timely publication and never submits weights to the chain.
 
 ## Price rows
 

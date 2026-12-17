@@ -402,7 +402,7 @@ Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the
 
 In GB the public benchmark assumes zero contracted volume. Elexon’s system price applies to the imbalance between metered and contracted energy for a customer. See [the settlement assumptions](#12-scoring) and [Elexon’s imbalance pricing guidance](https://bscdocs.elexon.co.uk/bsc-module/guidance-notes/imbalance-pricing-guidance/v-15-0/id-639b4af73bed430c2ad79335).
 
-Verify access to all six scheduled feeds from each validator host with the [preflight command](deploy/testnet/README.md#preflight). ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
+Verify access to all six scheduled feeds from each validator host with the [preflight command](client/docs/content/docs/bittensor/operators.mdx#verify-trial-coverage). Choose a recent, completed operating day. ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
 
 For MISO real-time prices, each validator retains five-minute observations and checks the rolling report for missed intervals. Recovery requires all 288 intervals at the same hub, consistent prices and the original operator responses. A missing price keeps the affected scenarios pending. Recovery preserves the original scoring deadline.
 
@@ -698,49 +698,16 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-The Python SDK and three services run in a uv workspace. The web client, documentation and shared UI use the pnpm workspace. The [repository guide](README.md) lists the installed commands and source directories.
+The Python SDK and three services run in a uv workspace. The web client, documentation and shared UI use the pnpm workspace. The [quick start](README.md#run-locally) covers installation and local startup.
 
-```text
-alken/
-├── client/
-│   ├── docs/                 Documentation and search
-│   ├── ui/                   Shared brand and interface components
-│   └── web/                  Website, customer workspace and testnet dashboard
-├── server/
-│   ├── src/alken_api/
-│   │   └── workflows/        Assets, proposals, delivery, settlement and rankings
-│   └── tests/
-├── subnet/
-│   ├── miner/src/miner/
-│   └── validator/src/validator/
-├── sdk/src/alken/
-│   ├── chain/
-│   ├── markets/
-│   ├── scoring/
-│   └── simulator/
-├── deploy/
-│   ├── localnet/
-│   └── testnet/
-└── tests/
-```
-
-**Where each component lives:**
-
-| Component | Folder |
-|---|---|
-| Miner | `subnet/miner` |
-| Validator | `subnet/validator` |
-| Customer API and leaderboard | `server` |
-| Scenario generator | `sdk/src/alken/scenarios` and `rounds` |
-| Simulator | `sdk/src/alken/simulator` |
-| Scoring, baseline and benchmark | `sdk/src/alken/scoring` |
-| Price adapters | `sdk/src/alken/markets` |
-| Wire format and hashes | `sdk/src/alken/protocol` |
-| Bittensor calls | `sdk/src/alken/chain` |
-| Website and customer workspace | `client/web` |
-| Public testnet dashboard and leaderboard | `client/web/public/network` |
-| Shared UI | `client/ui` |
-| Docs website | `client/docs` |
+| Directory | Contents |
+| --- | --- |
+| [client](client/) | [Website and customer workspace](client/web/), [network dashboard](client/web/public/network/), [shared UI](client/ui/) and [docs](client/docs/) |
+| [server](server/) | [Customer API](server/src/alken_api/) and [delivery, ranking and settlement workflows](server/src/alken_api/workflows/) |
+| [subnet](subnet/) | [Miner](subnet/miner/) and [validator](subnet/validator/) services |
+| [sdk](sdk/src/alken/) | [Rounds](sdk/src/alken/rounds.py), [scenarios](sdk/src/alken/scenarios.py), [market adapters](sdk/src/alken/markets/), [simulator](sdk/src/alken/simulator/), [scoring](sdk/src/alken/scoring/), [wire format](sdk/src/alken/protocol.py) and [Bittensor calls](sdk/src/alken/chain/) |
+| [deploy](deploy/) | [Local chain exercise](deploy/localnet/exercise.py) and [public testnet operations](deploy/testnet/) |
+| [tests](tests/) | Protocol, market and simulation tests. [Customer tests](server/tests/) live alongside the API. |
 
 The web client calls the customer API and reads published testnet results. The API, miner and validator depend on the SDK. Inside the SDK, `protocol` has no internal dependencies and `chain` handles Bittensor access.
 
@@ -762,7 +729,7 @@ The shared Python package provides the following entry points.
 | `alken.scoring.baseline` and `best` | Compute the historical plan and the hindsight benchmark |
 | `alken.evaluation.Journal.ranking` | Rank a verified settlement journal using `alken.scoring.rank` |
 
-The [continuous miner](subnet/miner/README.md) loads trusted planner code with `--planner module:function`. A planner receives the round’s scenarios and market archive. This minimal example delegates to the reference strategy.
+The [continuous miner](client/docs/content/docs/bittensor/operators.mdx) loads trusted planner code with `--planner module:function`. A planner receives the round’s scenarios and market archive. This minimal example delegates to the reference strategy.
 
 ```python
 from alken.reference import plan_from_archive
@@ -907,23 +874,28 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 **Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
 
-The [server guide](server/README.md) also covers bearer sessions, team permissions, self-service API keys, portfolio and job history, recurring private inputs, market price history, historical comparisons and automatic private settlement.
+The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
 
 ### 25. Development workflow
 
-Install uv and run `uv sync --locked` from the repository root. Install the documentation dependencies with `pnpm install --frozen-lockfile`. The local-chain exercise also uses Docker.
+Follow the [quick start](README.md#run-locally) from the repository root. The [node guide](client/docs/content/docs/bittensor/operators.mdx) covers continuous operation and the disposable local chain, which also requires Docker.
 
 | Command | Operation |
 | --- | --- |
 | `uv run alken replay --state .alken/rehearsal` | Run a repeatable two-validator exercise with synthetic prices and separate SQLite stores. |
-| `uv run alken-validator --help` | Inspect the commands for live receipts, market snapshots, certificates, settlement and weights. |
-| `uv run alken-api --help` | Run the customer service and its operator commands. |
-| `make test` | Run public protocol, simulator, market and customer integration tests. |
-| `make verify` | Run Python checks and tests, check documentation types and export the static site. |
-| `pnpm dev` | Run the web client locally. |
-| `pnpm dev:docs` | Run the documentation site locally. |
+| `uv run alken-miner run --help` | Inspect continuous miner options, including custom planners. |
+| `uv run alken-validator run --help` | Inspect the options for receipts, market snapshots, certificates, settlement and weights. |
+| `uv run alken-api --help` | Inspect customer service and operator commands. |
+| `make test` | Run protocol, simulator, market and customer tests. |
+| `make verify` | Run Python lint and tests, type-check the client workspace and build both sites. |
+| `pnpm --filter @alken/web test:customer` | Run the customer browser tests with Chrome, a temporary database and an isolated API. |
+| `pnpm start` | Serve the built web app. The static documentation is in `client/docs/out`. |
 
-The [local-chain exercise](deploy/localnet/) uses a disposable development subnet. The [customer service guide](server/README.md) covers registration, private delivery, optional public enrollment and verified results. Checks cover signed receipts, independent replay, feasible operating plans, separate products, missed and idle schedules, daylight-saving changes, market revisions, delayed producer inputs, private authorization, restart recovery and GB contracted settlement.
+For a [historical replay](client/docs/content/docs/architecture/data.mdx#historical-replay), collect complete operator reports first. To include replay in the customer browser tests, set `ALKEN_REPLAY_ARCHIVE` to an absolute archive path and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy.
+
+**Web configuration.** The web server forwards `/customer` requests to `/v1` at `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`). The session cookie is HTTP-only and scoped to `/customer`. Behind a reverse proxy, set `ALKEN_WEB_ORIGIN` to the exact public HTTPS origin without a trailing slash at build time and runtime. Set `ALKEN_NETWORK_ORIGIN` and `NEXT_PUBLIC_DOCS_URL` at build time to override the public results feed and documentation URL.
+
+**Network chart.** Each point represents one forecast schedule certified by both validators. The win rate counts schedules that beat the historical baseline in their market currency. Ties count in the denominator. A certified scenario without a forecast counts toward coverage only. The browser refreshes the snapshot every minute and shows the last observation time if the feed falls behind.
 
 **Wallet safety.** Wallets live in `~/.bittensor/wallets/`, outside the repo. Keep key files, recovery phrases and local `.env` files out of version control.
 
@@ -1105,3 +1077,5 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 - **Market data:** [ERCOT](https://www.ercot.com), [CAISO](https://www.caiso.com), [PJM Data Miner 2](https://dataminer2.pjm.com), [MISO](https://www.misoenergy.org), [SPP](https://www.spp.org), [NYISO](https://www.nyiso.com), [ISO-NE](https://www.iso-ne.com), [IESO](https://www.ieso.ca), [AEMO (NEM and WEM)](https://www.aemo.com.au), [Elexon BMRS (GB)](https://bmrs.elexon.co.uk)
 - **Bittensor:** [Bittensor documentation](https://docs.learnbittensor.org)
 - **Tools:** [HiGHS](https://highs.dev), [uv](https://docs.astral.sh/uv/), [Fumadocs](https://fumadocs.dev)
+
+The market map uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) outlines from [World Atlas](https://github.com/topojson/world-atlas) and [regional boundaries](https://github.com/nvkelso/natural-earth-vector/tree/master/geojson). Highlights locate participating price hubs and zones within geographic regions. They do not trace each operator’s full service territory. Flags come from [flag-icons](https://github.com/lipis/flag-icons) under the [MIT license](client/web/public/coverage/flags-license.txt).

@@ -5,9 +5,55 @@ description: How an operator supplies the starting conditions, receives a feasib
 
 A schedule is identified by the asset, the market's operating day and the mechanism, either `day-ahead` or `real-time`. A CAISO battery can receive both an hourly plan and a five-minute plan for the same day. Each has its own inputs, delivery record and result.
 
+Alken returns recommendations and modeled results. The operator decides whether to bid or follow a schedule.
+
+## Accounts and teams
+
+The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remote requests. Use `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Account and team management requires a session.
+
+| Request | How to use it |
+| --- | --- |
+| `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account |
+| `POST /v1/auth/login` | Send `email` and `password`. Both signup and login return a 12-hour session `token` |
+| `GET /v1/auth/session` | Read your role and memberships in `organizations` |
+| `POST /v1/auth/switch` | Send the membership’s `org` ID as `organization`. Replace your token with the returned one. Its expiry stays the same |
+| `POST /v1/auth/logout` | End the current session |
+| `GET /v1/team` | List members and roles |
+| `POST /v1/team/accept` | Send the invitation `token` to receive a session for the inviting organization |
+
+Viewers can read customer data. Editors and organization API keys can also manage assets, submit jobs and run replays. Only owners can perform the following actions.
+
+| Request | Owner action |
+| --- | --- |
+| `PUT /v1/organization` | Change the organization’s `name` |
+| `GET, POST /v1/team/invitations` | List invitations or invite an `editor` or `viewer` by `role`. Share the single-use `token` privately. It expires in 24 hours |
+| `DELETE /v1/team/invitations/{id}` | Cancel an invitation |
+| `DELETE /v1/team/{user}` | Remove a member and revoke their sessions for this organization |
+| `GET, POST /v1/keys` | List keys or send a `name` to create one. Save the returned `key` immediately. It appears only once |
+| `DELETE /v1/keys/{id}` | Revoke a key |
+
 ## Register and supply the operating state
 
-Register the template, market, supported location and equipment limits once. Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
+Choose a location and asset type from `GET /v1/markets`. With your session token in `ALKEN_TOKEN`, register a 20 MW battery and save the returned asset ID.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8080/v1/assets \
+  -H "Authorization: Bearer $ALKEN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{
+    "market": "caiso",
+    "location": "TH_NP15_GEN-APND",
+    "template": "storage",
+    "asset": {
+      "power_mw": 20,
+      "energy_mwh": 40,
+      "round_trip_efficiency": "0.86",
+      "wear_cost_per_mwh": 4
+    }
+  }'
+```
+
+Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
 
 The API validates the state against the asset limits and freezes an input revision. A job with missing or invalid required state returns `unavailable`. This applies to the fallback planner too. Synthetic benchmark starting values are only for synthetic assets.
 
@@ -15,7 +61,9 @@ The API validates the state against the asset limits and freezes an input revisi
 
 **Private by default.** The service assigns one authorized, available planner at the public commit deadline T. Only the assigned planner receives the planning inputs. Private jobs and their results stay out of public scenario lists, reveals, scores and weights.
 
-**Public by explicit opt-in.** Give consent for a particular day and mechanism before the list freezes at T − 24 hours. Anyone can inspect the location, equipment, starting state, submissions and scores. Equipment details may identify a site even though names and account IDs are omitted. The operator can withdraw before the freeze. Published rounds remain available for replay. Public delivery uses the balanced policy and the highest qualifying proposal with a verified timely reveal. Public inputs cannot contain private planner settings or contracts.
+**Public by explicit opt-in.** Before T − 24 hours, set `visibility` to `public` and `consent` to `publish-equipment-starting-state-submissions-and-scores` on the dated inputs. Anyone can inspect the location, equipment, starting state, submissions and scores. Equipment details may identify a site even though names and account IDs are omitted. The operator can withdraw before the freeze. Published rounds remain available for replay. Public delivery uses the balanced policy and the highest qualifying proposal with a verified timely reveal. Public inputs cannot contain private planner settings or contracts.
+
+Public enrollment requires the subnet owner’s signer on the service (`serve --owner-wallet NAME --owner-hotkey NAME`). The signed list is available at `GET /v1/customers/{day}/{round-name}` after the freeze.
 
 ## Automatic private selection
 
@@ -23,7 +71,7 @@ The API validates the state against the asset limits and freezes an input revisi
 2. Approve a fixed set once with `PUT /v1/assets/{id}/planner-access/{mechanism}`. Send a `planners` array of the chosen hotkeys. The same path supports `GET` to review access and `DELETE` to clear it.
 3. Request `planner_selection` of `automatic` on a private job or recurrence. The service applies the last approvals saved **before T**. Newly qualified planners need explicit approval. Changes cover automatic jobs that have yet to reach T, including recurring jobs.
 
-For example, a battery operator can submit the following starting state.
+Submit the starting state with `PUT /v1/assets/{id}/inputs/{day}/{mechanism}` before T. Use the market’s local operating date in `YYYY-MM-DD` format. For the battery above, the following request starts the day half charged.
 
 ```json
 {
@@ -92,23 +140,55 @@ The `selection` record preserves the policy and risk settings. For a miner deliv
 
 An immutable `plan_id` identifies the issued schedule or conditional policy. Its delivery record retains the input revision, simulator version, source, original submission reference (public commitment and scenario, private job record, or baseline revision) and the issued actions. Repeated reads and webhooks identify the same plan. Settlement uses this record even if rankings or operator estimates have since changed. Results are labeled **simulated** and compare the plan, baseline and hindsight using the same inputs. A GB benchmark with zero contract volume is labeled as such. A customer-specific GB cashflow additionally needs their contracted volumes and prices.
 
+### Settlement
+
+Use `serve --archive FILE` for automatic private settlement, price history and replay. Producer settlement requires the day’s generation report and 30 complete prior generation days.
+
+The issued plan’s modeled cashflow can arrive before the baseline or hindsight comparison. Read `comparison_status` for each separately. A `pending` comparison retries against the original market revisions. An `unavailable` baseline means the service lacked eligible history. Completed results stay fixed.
+
+### Operator commands
+
+Run `uv run alken-api --db .alken/customers.sqlite COMMAND --help` with the appropriate command. For public jobs, use the validator’s network, subnet ID, round and evidence store. Keep the customer database separate from the validator’s state.
+
+| Command | When to run it |
+| --- | --- |
+| `publish-window` | Before commitment, publish the latest completed score window from the verified journal. Check `GET /v1/leaderboard` for rankings and eligibility. |
+| `observe-public --follow` | During the reveal window, verify the last timely commitment and quorum receipts for public delivery. |
+| `settle-public` | After the checkpoint, reconstruct the archived market inputs and verify the certificate for the selected asset. |
+
+For a manual private import, `settle-private --inputs FILE` reads a JSON object with a source `reference`, interval `prices` and, for producers, available `generation` in MW. For `prepare-baseline`, also include `source_day` and a timezone-aware `published_at`. Order intervals by UTC time across the local operating day, including daylight-saving changes.
+
 ## Endpoints
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET | `/v1/assets` | List assets, optionally filtered by `status` |
 | POST | `/v1/assets` | Register an asset and its equipment limits |
 | GET | `/v1/assets/{id}` | Read the asset and its status |
 | DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| GET | `/v1/jobs` | List jobs by `asset`, `mechanism` and inclusive dates `from` and `to` |
+| GET | `/v1/assets/{id}/jobs` | Review one asset’s history |
+| GET | `/v1/jobs/{job}` | Read the job summary and original inputs |
 | GET | `/v1/planners` | List qualified private planners for the requested risk settings |
 | GET, PUT, DELETE | `/v1/assets/{id}/planner-access/{mechanism}` | Read, replace or clear saved approvals |
 | GET | `/v1/assets/{id}/planner-performance/{mechanism}` | Review the organization’s private planner history for this market, asset template and mechanism |
+| GET | `/v1/recurrences` | Review recurring rules for your organization |
 | PUT, DELETE | `/v1/assets/{id}/recurrences/{mechanism}` | Configure or cancel recurring private jobs |
 | PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and the visibility choice until the applicable cutoff |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Retrieve the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Retrieve settlement status and simulated results for that plan ID |
-| POST | `/v1/webhooks` | Subscribe to notifications carrying the asset, day, mechanism and plan ID |
+| GET | `/v1/events?after={sequence}` | Retrieve events after the last sequence received |
+| POST | `/v1/webhooks` | Subscribe an approved HTTPS `url` to notifications |
 
-Private resources require an authorized customer session or API key. The API returns plans and modeled results. The operator decides whether to bid or follow the schedule.
+Asset and job lists accept `limit` (1–100, default 50) and `offset` (default 0).
+
+**Recurring jobs.** Send a `start` date and expected `inputs`. An optional `end` date is inclusive. Set `weekdays` to ISO day numbers (Monday 1 through Sunday 7) or omit it for every day. Manual inputs take precedence. Submit measurements, GB contracts and public consent separately for each date.
+
+**Webhooks.** Pass a JSON map of customer IDs to allowed HTTPS URLs with `serve --webhook-allowlist FILE`. Save the returned `signing_secret`. Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SHA256 of the `X-Alken-Timestamp` value, a period and the raw body. Deduplicate by `event_id`.
+
+**Private planners.** With a separate [planner credential](/docs/bittensor/operators#private-assignments), renew availability at `PUT /v1/planner/availability` with `available` set to `true` and `lease_seconds` between 1 and 600. Read assignments at `GET /v1/planner/jobs` and return the matching `input_revision` and `proposal` to `PUT /v1/planner/jobs/{job}/proposal`.
+
+### Schedule response
 
 The following excerpt shows the first three hourly intervals. Full responses include one value per interval. Storage uses signed `net_mw` with charging negative, consumers use `load_mw`, and producers use `output_share` and `battery_mw` with the conditional rule.
 
@@ -127,6 +207,20 @@ The following excerpt shows the first three hourly intervals. Full responses inc
 }
 ```
 
+## Market data and replay
+
+| Request | Data |
+| --- | --- |
+| `GET /v1/markets` | Supported locations, mechanisms, intervals, time zones, currencies and asset types |
+| `GET /v1/markets/{market}/calendar/{day}` | Cutoffs, delivery and settlement times in UTC |
+| `GET /v1/markets/{market}/prices/{day}/{mechanism}` | Interval prices, daily statistics and source revision |
+| `GET /v1/markets/{market}/history/{mechanism}` | Daily summaries for up to 31 dates using `from` and `to` |
+| `POST /v1/replay/assets` | Test a registration `spec` with `day`, `mechanism`, operating `inputs` and an optional `usual` schedule |
+| `GET /v1/replay` | Yesterday’s MISO date and supported hubs |
+| `POST /v1/replay` | Compare a load profile at that `location` and `day` using `usual_kw`, `min_kw`, `max_kw` and `step_kw` |
+
+For MISO, send `usual_kw` as an array of 1 steady, 24 hourly or 288 five-minute whole-kW values from midnight UTC−05:00. The planner holds energy constant and limits five-minute changes to `step_kw`. Both schedules use the same real-time prices for comparison. Replays can include market corrections and create no jobs or scores.
+
 ## Payment
 
-The pilot tracks registered MW by asset type. It issues no invoices and makes no token purchases. See [Customers and revenue](/docs/solution/customers).
+`GET /v1/billing/usage` reports active assets, registered MW by asset type and the amount due. The pilot is free. See [Customers and revenue](/docs/solution/customers).
