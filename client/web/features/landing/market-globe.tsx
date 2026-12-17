@@ -20,7 +20,7 @@ function draw(
   canvas: HTMLCanvasElement,
   atlas: Atlas,
   camera: ReturnType<typeof view>,
-  active: string,
+  active: (typeof regions)[number],
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -38,7 +38,7 @@ function draw(
   const r = Math.min(w * (0.405 + zoom * 0.11), h * (0.4 + zoom * 0.22));
   const projection = geoOrthographic()
     .scale(r)
-    .rotate([12 - longitude, 3 + 8 * zoom - latitude])
+    .rotate([5 + 7 * zoom - longitude, 11 * zoom - latitude])
     .translate([0, 0]);
   const [dx, dy] = projection([longitude, latitude])!;
   const x = w * 0.5 - dx;
@@ -91,12 +91,17 @@ function draw(
   ctx.fillStyle = light;
   ctx.fill();
 
+  const [px, py] = projection([active.longitude, active.latitude])!;
+  const highlight = ctx.createRadialGradient(px, py, 0, px, py, Math.max(22, r * 0.14));
+  highlight.addColorStop(0, '#ffffff');
+  highlight.addColorStop(0.45, '#edf4fcbc');
+  highlight.addColorStop(1, '#edf4fc24');
   ctx.beginPath();
-  path(atlas.regions[active]);
-  ctx.fillStyle = '#dbe2ea';
+  path(atlas.regions[active.id]);
+  ctx.fillStyle = highlight;
   ctx.fill();
-  ctx.strokeStyle = 'white';
-  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = '#edf4fc99';
+  ctx.lineWidth = 0.85;
   ctx.stroke();
 
   ctx.beginPath();
@@ -140,7 +145,7 @@ export function MarketGlobe({ index }: { index: number }) {
     let frame = 0;
 
     function paint() {
-      draw(element, earth, camera.current, region.id);
+      draw(element, earth, camera.current, region);
     }
 
     function rotate(now: number) {
@@ -165,7 +170,7 @@ export function MarketGlobe({ index }: { index: number }) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [atlas, index, region.id]);
+  }, [atlas, index, region]);
 
   return (
     <div className="market-globe" aria-hidden="true">

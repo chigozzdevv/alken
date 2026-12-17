@@ -8,7 +8,6 @@ import '@/styles/coverage.css';
 
 // Leave half a step after the final stop before the panel scrolls away.
 const steps = regions.length - 0.5;
-const number = (n: number) => String(n).padStart(2, '0');
 
 function measure(section: HTMLElement) {
   const panel = section.firstElementChild!;
@@ -62,6 +61,22 @@ export function Coverage({ counts }: { counts?: Record<string, number> }) {
           <div className="market-title">
             <h2 id="markets-heading">Market coverage</h2>
             <div className="market-controls">
+              <label className="market-position" title="Choose a market">
+                <span aria-hidden="true">
+                  {index + 1} / {regions.length}
+                </span>
+                <select
+                  aria-label="Choose a market"
+                  value={index}
+                  onChange={(event) => jump(Number(event.target.value))}
+                >
+                  {regions.map((r, i) => (
+                    <option key={r.id} value={i}>
+                      {r.code} · {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
                 disabled={index === 0}
                 onClick={() => jump(index - 1)}
@@ -78,21 +93,6 @@ export function Coverage({ counts }: { counts?: Record<string, number> }) {
               </button>
             </div>
           </div>
-          <div className="market-progress">
-            <span>
-              {number(index + 1)} <span>/ {number(regions.length)}</span>
-            </span>
-            {regions.map((r, i) => (
-              <button
-                key={r.id}
-                aria-label={`Show ${r.code}, ${r.name}`}
-                title={r.name}
-                aria-pressed={index === i}
-                data-past={i < index}
-                onClick={() => jump(i)}
-              />
-            ))}
-          </div>
           <div className="market-stack">
             {regions.slice(0, index + 1).map((r, i) => (
               <button
@@ -108,7 +108,8 @@ export function Coverage({ counts }: { counts?: Record<string, number> }) {
           </div>
           <div className="market-detail" aria-live="polite" aria-atomic="true">
             <div>
-              {region.country} · {region.location}
+              {region.country} ·{' '}
+              <span title={region.location}>{region.priceArea ?? region.location}</span>
             </div>
             <div>
               <span>{region.hourly ? 'Day-ahead and real-time' : 'Real-time'}</span>

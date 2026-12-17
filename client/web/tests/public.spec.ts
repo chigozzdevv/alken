@@ -1,4 +1,18 @@
 import { expect, test } from '@playwright/test';
+import { geoContains } from 'd3-geo';
+import { regions } from '../lib/catalog';
+
+test('market markers sit on land inside their named regions', async ({ request }) => {
+  const response = await request.get('/coverage/earth.json');
+  expect(response.ok()).toBeTruthy();
+  const atlas = await response.json();
+  for (const region of regions) {
+    const point: [number, number] = [region.longitude, region.latitude];
+    expect(geoContains(atlas.regions[region.id], point), region.name).toBe(true);
+    expect(geoContains(atlas.land, point), region.name).toBe(true);
+    expect(geoContains(atlas.lakes, point), region.name).toBe(false);
+  }
+});
 
 test('market selection updates the location and testnet coverage', async ({ page }) => {
   await page.goto('/');
@@ -15,10 +29,11 @@ test('market selection updates the location and testnet coverage', async ({ page
   await nav.getByRole('link', { name: 'Markets' }).click();
   await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(15, 15, 15)');
-  await page.getByRole('button', { name: 'Show IESO, Ontario' }).click();
+  const markets = page.getByRole('combobox', { name: 'Choose a market' });
+  await markets.selectOption({ label: 'IESO · Ontario' });
   await expect(page.getByText('Ontario Zonal Price')).toBeVisible();
   await expect(page.getByText('Day-ahead and real-time')).toBeVisible();
-  await page.getByRole('button', { name: 'Show GB, Great Britain' }).click();
+  await markets.selectOption({ label: 'GB · Great Britain' });
   await expect(page.getByText('30 minutes')).toBeVisible();
   await nav.getByRole('link', { name: 'Network' }).click();
   await expect(page.getByRole('heading', { name: 'Competition status' })).toBeVisible();
@@ -44,7 +59,11 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await expect(label).toContainText('Illinois');
   await page.mouse.wheel(0, -410);
   await expect(visited).toHaveCount(1);
-  await panel.getByRole('button', { name: 'Show WEM, Western Australia' }).click();
+  await panel
+    .getByRole('combobox', { name: 'Choose a market' })
+    .selectOption({ label: 'WEM · Western Australia' });
+  await expect(panel.locator('.market-position span')).toHaveText('6 / 6');
+  await expect(panel.getByText('South West grid (SWIS)')).toBeVisible();
   await expect(visited).toHaveCount(6);
   await expect(label).toContainText('Western Australia');
   await expect(panel.getByRole('button', { name: 'Next market' })).toBeDisabled();
