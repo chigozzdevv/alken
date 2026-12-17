@@ -22,6 +22,8 @@ In another terminal run `pnpm dev` and open [Alken](http://localhost:3000). Use 
 
 Create an account, register an asset and request a schedule. Public participation requires explicit consent. The customer service processes recurring rules and can prepare and settle plans from its archive. A new database has no assigned planners. The public results feed supplies network data only.
 
+Sign in with your email and password. If you belong to multiple organizations, select the organization name in the dashboard header to switch workspaces. The dashboard opens the new organization’s overview and applies your role there. Other open dashboard tabs in the same browser follow the switch.
+
 For a private schedule, **Automatic** applies the approved planners for that asset and product at each cutoff, including recurring schedules. **Choose planners** sets an explicit list for that request. **Baseline only** keeps planning inputs within the customer service. [Qualification](../server/README.md#qualification-and-delivery) checks recent coverage, consistency and losses before selecting one planner. A qualified planner still needs customer approval.
 
 For market prices and **Test a past day**, point `--archive` at a local copy of a populated operator archive. The requested operating day and sufficient prior history must be available. A replay creates no scheduling job.

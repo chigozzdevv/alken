@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
 const upstream = process.env.ALKEN_API_ORIGIN || 'http://127.0.0.1:8080';
 const cookie = 'alken-session';
-const sessionRoutes = new Set(['auth/signup', 'auth/login', 'team/accept']);
+const sessionRoutes = new Set(['auth/signup', 'auth/login', 'auth/switch', 'team/accept']);
 type Context = { params: Promise<{ path: string[] }> };
 
 async function handle(request: NextRequest, context: Context) {
@@ -21,6 +22,15 @@ async function handle(request: NextRequest, context: Context) {
       return NextResponse.json({ error: 'Use the Alken workspace to submit changes.' }, { status: 403 });
     }
   }
+  // A different tab may have replaced the shared cookie since this workspace loaded.
+  const workspace = session && createHash('sha256').update('workspace/' + session).digest('base64url');
+  const expected = request.headers.get('x-alken-workspace');
+  if (expected && expected !== workspace) {
+    return NextResponse.json(
+      { error: 'Your workspace changed. Reload to continue.', code: 'workspace_changed' },
+      { status: 409, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   try {
     const response = await fetch(new URL('/v1/' + route + request.nextUrl.search, upstream), {
       method,
@@ -37,19 +47,18 @@ async function handle(request: NextRequest, context: Context) {
       status: response.status,
       headers: { 'Cache-Control': 'private, no-store' },
     });
+    if (route === 'auth/session' && response.ok && workspace)
+      out.headers.set('X-Alken-Workspace', workspace);
     if (token)
       out.cookies.set(cookie, token, {
         path: '/customer',
         sameSite: 'lax',
         httpOnly: true,
-        maxAge: 43200,
+        expires: new Date(data.expires_at),
         secure:
           request.nextUrl.protocol === 'https:' || process.env.ALKEN_WEB_ORIGIN?.startsWith('https:'),
       });
-    if (
-      (route === 'auth/logout' && response.ok) ||
-      (response.status === 401 && route !== 'auth/login')
-    ) {
+    if (route === 'auth/logout' && response.ok) {
       out.cookies.set(cookie, '', { path: '/customer', maxAge: 0 });
     }
     return out;

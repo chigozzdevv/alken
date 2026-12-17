@@ -3,7 +3,14 @@ import { createContext, useContext } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { Logo } from '../landing/header';
-import { request, useRead, useAction, type Account, type Market } from '@/lib/customer';
+import {
+  request,
+  useRead,
+  useAction,
+  useSessionChanges,
+  type Account,
+  type Market,
+} from '@/lib/customer';
 import { docs } from '@/lib/catalog';
 import {
   LayoutGrid,
@@ -16,6 +23,7 @@ import {
   Settings,
   LogOut,
   ArrowUpRight,
+  ChevronDown,
 } from 'lucide-react';
 
 const tools = [
@@ -59,6 +67,7 @@ export function Waiting({ error, retry }: { error?: string; retry?: () => void }
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  useSessionChanges();
   const session = useRead<Account>('auth/session');
   const catalog = useRead<Market[]>(session.data ? 'markets' : null);
   const action = useAction();
@@ -96,8 +105,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </aside>
         <div className="workspace-body">
           <header>
-            <div>
-              <b>{user.name}</b> · {user.role}
+            <div className="workspace-identity">
+              {user.organizations.length > 1 ? (
+                <label className="organization-switch">
+                  <select
+                    aria-label="Switch organization"
+                    value={user.org}
+                    disabled={action.busy}
+                    onChange={(event) => {
+                      const organization = event.currentTarget.value;
+                      if (organization === user.org) return;
+                      void action.run(async () => {
+                        await request('auth/switch', 'POST', { organization });
+                        location.replace('/dashboard');
+                      });
+                    }}
+                  >
+                    {user.organizations.map((org) => (
+                      <option key={org.org} value={org.org}>
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </label>
+              ) : (
+                <b>{user.name}</b>
+              )}
+              <span>{user.role}</span>
             </div>
             <button
               className="text"

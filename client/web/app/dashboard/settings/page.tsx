@@ -194,7 +194,6 @@ export default function Settings() {
         <p>
           {user.email} · {user.role}
         </p>
-        <small>{user.org}</small>
         {owner && (
           <form
             className="filters"
@@ -216,17 +215,6 @@ export default function Settings() {
             </button>
             <Feedback state={action} />
           </form>
-        )}
-        {user.organizations.length > 1 && (
-          <details>
-            <summary>Other memberships</summary>
-            <p>Log in with the organization ID to switch workspaces.</p>
-            {user.organizations.map((org) => (
-              <p key={org.org}>
-                {org.name} · {org.org}
-              </p>
-            ))}
-          </details>
         )}
       </section>
       <Team owner={owner} />

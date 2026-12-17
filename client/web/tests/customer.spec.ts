@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
-async function signup(page: Page) {
+async function signup(page: Page, organization = 'Local test') {
   const email = randomUUID() + '@example.invalid';
   const password = randomUUID();
   await page.goto('/signup');
-  await page.getByLabel('Organization').fill('Local test');
+  await page.getByLabel('Organization').fill(organization);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   const signed = page.waitForResponse((r) => r.url().endsWith('/customer/auth/signup'));
@@ -225,6 +225,79 @@ test('a sign-out revokes access and another account has no access to the asset',
   await page.waitForURL('**/login');
   await signup(page);
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
+});
+
+test('sign in with email and switch organizations by name without mixing access', async ({ page }) => {
+  const switcher = page.getByRole('combobox', { name: 'Switch organization' });
+  const logOut = page.getByRole('button', { name: 'Log out' });
+  const addAsset = page.getByRole('link', { name: 'Add asset' });
+  const invited = 'North Valley Energy';
+  const home = 'Lakeview Storage';
+  await signup(page, invited);
+  await expect(switcher).toHaveCount(0);
+  await battery(page, 'North battery');
+  const asset = new URL(page.url()).pathname.split('/').pop();
+  await page.goto('/dashboard/settings');
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  const code = await page.locator('.notice code').innerText();
+  await logOut.click();
+  await page.waitForURL('**/login');
+  const { email, password } = await signup(page, home);
+  await page.goto('/dashboard/settings');
+  await page.getByLabel('Invitation code').fill(code);
+  await page.getByRole('button', { name: 'Join organization' }).click();
+  await expect(switcher.locator('option:checked')).toHaveText(invited);
+  await expect(addAsset).toHaveCount(0);
+  await logOut.click();
+  await page.waitForURL('**/login');
+  await expect(page.locator('form input')).toHaveCount(2);
+  await expect(page.getByText(/organization/i)).toHaveCount(0);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(switcher.locator('option:checked')).toHaveText(home);
+  await expect(addAsset).toBeVisible();
+  const otherTab = await page.context().newPage();
+  await otherTab.goto('/dashboard/settings');
+  await expect(otherTab.getByLabel('Organization name')).toHaveValue(home);
+  await expect(otherTab.locator('main')).not.toContainText(/org_|organization ID/i);
+  const session = await page.request.get('/customer/auth/session');
+  const oldScope = session.headers()['x-alken-workspace'];
+  expect(oldScope).toBeTruthy();
+  await switcher.selectOption({ label: invited });
+  await expect(page.locator('.workspace-identity span')).toHaveText('viewer');
+  await expect(addAsset).toHaveCount(0);
+  await expect(otherTab.locator('.workspace-identity span')).toHaveText('viewer');
+  await expect(otherTab.getByLabel('Organization name')).toHaveCount(0);
+  await otherTab.close();
+  await page.goto('/dashboard/assets');
+  await expect(page.getByText('North battery')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(switcher).toBeInViewport();
+  await switcher.selectOption({ label: home });
+  await expect(addAsset).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
+  const stale = await page.request.put('/customer/organization', {
+    headers: {
+      origin: new URL(page.url()).origin,
+      'x-alken-client': 'web',
+      'x-alken-workspace': oldScope,
+    },
+    data: { name: 'Wrong workspace' },
+  });
+  expect(stale.status()).toBe(409);
+  await page.reload();
+  await expect(switcher.locator('option:checked')).toHaveText(home);
+  const target = await switcher.getByRole('option', { name: invited }).getAttribute('value');
+  const switched = await page.request.post('/customer/auth/switch', {
+    headers: { origin: new URL(page.url()).origin, 'x-alken-client': 'web' },
+    data: { organization: target },
+  });
+  expect(switched.status()).toBe(200);
+  expect(await switched.json()).not.toHaveProperty('token');
+  expect(switched.headers()['set-cookie']).toContain('HttpOnly');
 });
 
 test('historical prices and replay use the same CAISO revision and create no job', async ({

@@ -79,6 +79,27 @@ export function dayAt(timeZone: string, offset: number) {
   return localDay.toISOString().slice(0, 10);
 }
 
+let workspace: string | null = null;
+const sessions =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel('alken-session')
+    : null;
+
+export function useSessionChanges() {
+  useEffect(() => {
+    const reset = () => location.replace('/dashboard');
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    sessions?.addEventListener('message', reset);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      sessions?.removeEventListener('message', reset);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, []);
+}
+
 export async function request<T>(
   path: string,
   method = 'GET',
@@ -89,15 +110,24 @@ export async function request<T>(
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
-    headers: { 'Content-Type': 'application/json', 'X-Alken-Client': 'web' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Alken-Client': 'web',
+      ...(workspace ? { 'X-Alken-Workspace': workspace } : {}),
+    },
     cache: 'no-store',
   });
   const payload = await response.json();
   if (!response.ok) {
+    if (payload.code === 'workspace_changed') location.replace('/dashboard');
     if (response.status === 401 && location.pathname.startsWith('/dashboard'))
       location.replace('/login');
     throw new Error(payload.error || 'Request failed');
   }
+  if (path === 'auth/session' && !signal?.aborted)
+    workspace = response.headers.get('X-Alken-Workspace');
+  if (method === 'POST' && (path.startsWith('auth/') || path === 'team/accept'))
+    sessions?.postMessage('changed');
   return payload;
 }
 

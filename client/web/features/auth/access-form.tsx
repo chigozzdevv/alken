@@ -17,7 +17,6 @@ export function AccessForm({ signup = false }: { signup?: boolean }) {
           onSubmit={(event) => {
             event.preventDefault();
             const data = Object.fromEntries(new FormData(event.currentTarget));
-            if (!signup && !data.organization) delete data.organization;
             void action.run(async () => {
               await request(signup ? 'auth/signup' : 'auth/login', 'POST', data);
               location.replace('/dashboard');
@@ -52,15 +51,6 @@ export function AccessForm({ signup = false }: { signup?: boolean }) {
             />
             {signup && <small>Use at least 12 characters.</small>}
           </label>
-          {!signup && (
-            <details>
-              <summary>Choose an organization</summary>
-              <label>
-                Organization ID
-                <input name="organization" />
-              </label>
-            </details>
-          )}
           {action.error && <p role="alert">{action.error}</p>}
           <button className="btn" disabled={action.busy}>
             {action.busy ? 'Please wait…' : signup ? 'Create account' : 'Log in'}

@@ -144,11 +144,59 @@ summary {
   flex-wrap: wrap;
 }
 .workspace-body header {
+  flex-wrap: nowrap;
   padding: 10px 5%;
   min-height: 73px;
   background: white;
   border-bottom: 1px solid var(--line);
   font-size: 14px;
+}
+.workspace-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.workspace-identity span {
+  flex-shrink: 0;
+  color: var(--dim);
+  text-transform: capitalize;
+}
+.workspace-identity b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.organization-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-left: -8px;
+}
+.organization-switch select {
+  appearance: none;
+  field-sizing: content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 30px 0 8px;
+  font-weight: 560;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.organization-switch select:hover {
+  background: #f3f3f3;
+}
+.organization-switch svg {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+.workspace-body header .text {
+  flex-shrink: 0;
 }
 .workspace-body main {
   padding: 50px 0 96px;
