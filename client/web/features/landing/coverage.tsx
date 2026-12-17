@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpRight } from 'lucide-react';
-import { network, regions } from '@/lib/catalog';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { regions } from '@/lib/catalog';
 import { MarketGlobe } from './market-globe';
 import '@/styles/coverage.css';
 
@@ -16,11 +16,9 @@ function measure(section: HTMLElement) {
   return { top, distance };
 }
 
-export function Coverage({ counts }: { counts?: Record<string, number> }) {
+export function Coverage() {
   const section = useRef<HTMLElement>(null);
   const [index, setIndex] = useState(0);
-  const region = regions[index];
-  const count = counts?.[region.id];
 
   useEffect(() => {
     const element = section.current!;
@@ -93,33 +91,16 @@ export function Coverage({ counts }: { counts?: Record<string, number> }) {
               </button>
             </div>
           </div>
-          <div className="market-stack">
+          <div className="market-stack" aria-live="polite" aria-relevant="additions text">
             {regions.slice(0, index + 1).map((r, i) => (
               <button
                 key={r.id}
                 onClick={() => jump(i)}
                 aria-current={i === index ? 'step' : undefined}
               >
-                <img src={'/coverage/' + r.flag + '.svg'} alt={r.country} />
-                <span>{r.name}</span>
-                <span>{r.code}</span>
+                {r.name}
               </button>
             ))}
-          </div>
-          <div className="market-detail" aria-live="polite" aria-atomic="true">
-            <div>
-              {region.country} ·{' '}
-              <span title={region.location}>{region.priceArea ?? region.location}</span>
-            </div>
-            <div>
-              <span>{region.hourly ? 'Day-ahead and real-time' : 'Real-time'}</span>
-              {' · '}
-              <span>{region.id === 'gb' ? 30 : 5} minutes</span>
-            </div>
-            <a href={network + '#coverage'}>
-              {count === undefined ? 'View network coverage' : count + ' matched scenarios'}
-              <ArrowUpRight size={16} />
-            </a>
           </div>
         </div>
       </div>

@@ -11,13 +11,8 @@ import { Evidence, type Evaluation } from '@/features/landing/evaluation';
 import { Figures } from '@/features/landing/figures';
 import '@/styles/landing.css';
 
-type Snapshot = {
-  evaluations: Evaluation[];
-  scores: { markets: Record<string, number> };
-};
-
 export default function Home() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     async function retrieve() {
@@ -28,12 +23,12 @@ export default function Home() {
         });
         if (!response.ok) throw new Error('Snapshot unavailable');
         const data = await response.json();
-        if (data.netuid !== 713 || !Array.isArray(data.evaluations) || !data.scores?.markets) {
+        if (data.netuid !== 713 || !Array.isArray(data.evaluations)) {
           throw new Error('Invalid snapshot');
         }
-        setSnapshot(data);
+        setEvaluations(data.evaluations);
       } catch {
-        if (!controller.signal.aborted) setSnapshot(null);
+        if (!controller.signal.aborted) setEvaluations([]);
       }
     }
     void retrieve();
@@ -48,7 +43,7 @@ export default function Home() {
       <Header overlay />
       <main id="main">
         <Hero />
-        <Coverage counts={snapshot?.scores.markets} />
+        <Coverage />
       </main>
       <Footer>
         <div id="competition" className="how">
@@ -56,8 +51,8 @@ export default function Home() {
             <div>
               <h2>How schedules compete</h2>
               <p>
-                Miners submit schedules before prices are known. Validators check equipment limits and
-                compare each plan with a historical baseline once the market publishes prices.
+                Miners submit schedules before prices are known. Validators check equipment limits
+                and compare each plan with a historical baseline once the market publishes prices.
               </p>
 
               <div className="actions">
@@ -69,7 +64,7 @@ export default function Home() {
                 </a>
               </div>
             </div>
-            <Evidence rows={snapshot?.evaluations ?? []} />
+            <Evidence rows={evaluations} />
           </div>
           <Figures />
         </div>

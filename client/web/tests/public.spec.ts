@@ -31,10 +31,17 @@ test('market selection updates the location and testnet coverage', async ({ page
   await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(15, 15, 15)');
   const markets = page.getByRole('combobox', { name: 'Choose a market' });
   await markets.selectOption({ label: 'IESO · Ontario' });
+  const pin = page.locator('.map-label summary');
+  await expect(pin).toHaveText('IESO');
+  await expect(page.locator('.map-details')).toBeHidden();
+  await pin.press('Enter');
   await expect(page.getByText('Ontario Zonal Price')).toBeVisible();
   await expect(page.getByText('Day-ahead and real-time')).toBeVisible();
   await markets.selectOption({ label: 'GB · Great Britain' });
-  await expect(page.getByText('30 minutes')).toBeVisible();
+  await expect(pin).toHaveText('GB');
+  await expect(page.locator('.map-details')).toBeHidden();
+  await pin.click();
+  await expect(page.getByText('30-minute intervals')).toBeVisible();
   await nav.getByRole('link', { name: 'Network' }).click();
   await expect(page.getByRole('heading', { name: 'Competition status' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute(
@@ -50,22 +57,28 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await page.goto('/#markets');
   const panel = page.locator('.coverage-panel');
   const visited = panel.locator('.market-stack button');
-  const label = panel.locator('.map-label');
+  const label = panel.locator('.map-label summary');
   await expect(label).toBeInViewport();
   await expect(visited).toHaveCount(1);
-  await expect(label).toContainText('California');
+  await expect(label).toHaveText('CAISO');
+  await expect(visited).toHaveText(['California']);
   await page.mouse.wheel(0, 410);
   await expect(visited).toHaveCount(2);
-  await expect(label).toContainText('Illinois');
+  await expect(label).toHaveText('MISO');
+  await expect(visited).toHaveText(['California', 'Illinois']);
   await page.mouse.wheel(0, -410);
   await expect(visited).toHaveCount(1);
   await panel
     .getByRole('combobox', { name: 'Choose a market' })
     .selectOption({ label: 'WEM · Western Australia' });
   await expect(panel.locator('.market-position span')).toHaveText('6 / 6');
+  await expect(visited).toHaveText(regions.map((r) => r.name));
+  await expect(panel.locator('img')).toHaveCount(1);
+  await expect(panel).not.toContainText(/matched scenarios/i);
+  await expect(label).toHaveText('WEM');
+  await expect(panel.getByText('South West grid (SWIS)')).toBeHidden();
+  await label.click();
   await expect(panel.getByText('South West grid (SWIS)')).toBeVisible();
-  await expect(visited).toHaveCount(6);
-  await expect(label).toContainText('Western Australia');
   await expect(panel.getByRole('button', { name: 'Next market' })).toBeDisabled();
   await page.mouse.wheel(0, 800);
   await expect(page.getByRole('heading', { name: 'How schedules compete' })).toBeInViewport();
@@ -75,7 +88,8 @@ test('the small-screen globe keeps the label, list and navigation in view', asyn
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/#markets');
   const next = page.getByRole('button', { name: 'Next market' });
-  const label = page.locator('.map-label');
+  const label = page.locator('.map-label summary');
+  const current = page.locator('.market-stack [aria-current]');
   await expect(label).toBeInViewport();
   const start = await next.boundingBox();
   for (const name of [
@@ -86,9 +100,11 @@ test('the small-screen globe keeps the label, list and navigation in view', asyn
     'Western Australia',
   ]) {
     await next.click();
-    await expect(label).toContainText(name);
+    await expect(current).toHaveText(name);
     await expect(label).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('.market-detail a')).toBeInViewport({ ratio: 1 });
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await label.click();
+    await expect(page.locator('.map-details')).toBeInViewport({ ratio: 1 });
     expect(await next.boundingBox()).toEqual(start);
   }
   await expect(page.locator('.market-stack button')).toHaveCount(6);
@@ -96,7 +112,7 @@ test('the small-screen globe keeps the label, list and navigation in view', asyn
     .locator('.market-stack')
     .getByRole('button', { name: /Ontario/ })
     .click();
-  await expect(label).toContainText('Ontario');
+  await expect(current).toHaveText('Ontario');
   await expect(page.locator('.market-stack button')).toHaveCount(3);
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
 });

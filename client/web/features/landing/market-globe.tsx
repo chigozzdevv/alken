@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { geoGraticule, geoOrthographic, geoPath, type GeoGeometryObjects } from 'd3-geo';
+import { Plus } from 'lucide-react';
 import { regions } from '@/lib/catalog';
 
 type Atlas = {
@@ -173,17 +174,22 @@ export function MarketGlobe({ index }: { index: number }) {
   }, [atlas, index, region]);
 
   return (
-    <div className="market-globe" aria-hidden="true">
-      <canvas ref={canvas} />
+    <div className="market-globe">
+      <canvas ref={canvas} aria-hidden="true" />
       {atlas && (
         <div className="map-point">
-          <div className="map-label">
-            <b>
+          <details className="map-label" key={region.id}>
+            <summary aria-label={`${region.code} market details, ${region.country}`}>
               <img src={'/coverage/' + region.flag + '.svg'} alt="" />
               {region.code}
-            </b>
-            {region.name}
-          </div>
+              <Plus size={15} aria-hidden="true" />
+            </summary>
+            <div className="map-details">
+              <strong>{region.priceArea ?? region.location}</strong>
+              <span>{region.hourly ? 'Day-ahead and real-time' : 'Real-time'}</span>
+              <span>{region.id === 'gb' ? 30 : 5}-minute intervals</span>
+            </div>
+          </details>
         </div>
       )}
       {unavailable && <span>Map unavailable</span>}
