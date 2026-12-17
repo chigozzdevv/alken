@@ -201,6 +201,67 @@ test('How Alken works follows one testnet battery from limits through settlement
   await expect(panel.getByRole('heading')).toHaveText('Battery storage');
 });
 
+test('the walkthrough loops every eight seconds while in view and respects reduced motion', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const walkthrough = page.locator('#how-it-works');
+  const selected = walkthrough.getByRole('tab', { selected: true });
+  const panel = walkthrough.getByRole('tabpanel');
+  await expect(walkthrough).not.toBeInViewport();
+  await page.clock.fastForward(9000);
+  await expect(selected).toHaveAccessibleName('Connect your assets');
+
+  await walkthrough.scrollIntoViewIfNeeded();
+  await expect(panel).toHaveAttribute('aria-live', 'off');
+  await page.clock.fastForward(6000);
+  await expect(selected).toHaveAccessibleName('Connect your assets');
+  await page.clock.fastForward(2100);
+  await expect(selected).toHaveAccessibleName('Get your schedule');
+  await page.clock.fastForward(8000);
+  await expect(selected).toHaveAccessibleName('Measure performance');
+  await page.clock.fastForward(8000);
+  await expect(selected).toHaveAccessibleName('Connect your assets');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(panel).toHaveAttribute('aria-live', 'polite');
+  await expect(walkthrough.locator('.workflow-view')).toHaveCSS('animation-name', 'none');
+  await page.clock.fastForward(9000);
+  await expect(selected).toHaveAccessibleName('Connect your assets');
+});
+
+test('hover and manual chart exploration pause the walkthrough', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#how-it-works');
+  const walkthrough = page.locator('#how-it-works');
+  const selected = walkthrough.getByRole('tab', { selected: true });
+  const panel = walkthrough.getByRole('tabpanel');
+  await expect(panel).toHaveAttribute('aria-live', 'off');
+  await selected.hover();
+  await expect(panel).toHaveAttribute('aria-live', 'polite');
+  await page.clock.fastForward(9000);
+  await expect(selected).toHaveAccessibleName('Connect your assets');
+  await page.mouse.move(1, 1);
+  await expect(panel).toHaveAttribute('aria-live', 'off');
+  await page.clock.fastForward(8100);
+  await expect(selected).toHaveAccessibleName('Get your schedule');
+
+  const slider = walkthrough.getByRole('slider');
+  await slider.press('ArrowRight');
+  await page.clock.fastForward(9000);
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveValue('1');
+  await walkthrough.getByRole('tab', { name: 'Measure performance' }).click();
+  await page.mouse.move(1, 1);
+  await page.clock.fastForward(9000);
+  await expect(selected).toHaveAccessibleName('Measure performance');
+  await selected.blur();
+  await expect(panel).toHaveAttribute('aria-live', 'off');
+});
+
 test('the walkthrough matches the public battery evaluation', async ({ request }) => {
   test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
   const response = await request.get('/network/status.json');

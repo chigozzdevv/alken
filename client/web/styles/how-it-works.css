@@ -60,15 +60,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-#workflow-instruction {
+.workflow-instruction {
   grid-column: 2;
-  margin-top: 14px;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
   max-width: 43ch;
   color: #c0c0c0;
   font:
     400 clamp(16px, 1.16vw, 19px)/1.6 Inter,
     sans-serif;
   letter-spacing: normal;
+}
+
+.workflow-instruction > span {
+  overflow: hidden;
+}
+
+.workflow-instruction > span::before {
+  content: '';
+  display: block;
+  height: 14px;
+}
+
+.workflow-instruction[aria-hidden='false'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
 
 .workflow-example {
@@ -179,8 +196,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .workflow-view,
-  #workflow-instruction {
+  .workflow-instruction {
+    transition:
+      grid-template-rows 320ms ease,
+      opacity 240ms ease;
+  }
+  .workflow-view {
     animation: enter 320ms ease-out;
   }
 }
@@ -203,7 +224,7 @@
   .workflow-example {
     grid-column: 1;
   }
-  #workflow-instruction {
+  .workflow-instruction {
     max-width: 60ch;
   }
   .workflow [role='tab'] {
@@ -230,10 +251,12 @@
   .workflow [role='tab'] span:first-child {
     font-size: 12px;
   }
-  #workflow-instruction {
-    margin-top: 10px;
+  .workflow-instruction {
     font-size: 15px;
     line-height: 1.5;
+  }
+  .workflow-instruction > span::before {
+    height: 10px;
   }
   .workflow-example {
     --pad: 5vw;

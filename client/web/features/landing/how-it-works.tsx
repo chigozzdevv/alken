@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AssetDetails } from '@/features/assets/asset-details';
 import { Chart } from '@/features/schedules/chart';
 import { ProfitComparison } from '@/features/schedules/profit-comparison';
@@ -88,8 +88,43 @@ const steps = [
 
 export function HowItWorks() {
   const [index, setIndex] = useState(0);
+  const [canRotate, setCanRotate] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [engaged, setEngaged] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLButtonElement[]>([]);
   const { View } = steps[index];
+  const playing = canRotate && !hovered && !engaged;
+
+  useEffect(() => {
+    const element = content.current!;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const threshold = 0.4;
+    let inView = false;
+    const update = () => setCanRotate(inView && !document.hidden && !reduced.matches);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        inView = entry.intersectionRatio >= threshold;
+        if (!inView && !element.matches(':focus-within')) setEngaged(false);
+        update();
+      },
+      { threshold },
+    );
+    observer.observe(element);
+    document.addEventListener('visibilitychange', update);
+    reduced.addEventListener('change', update);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
+      reduced.removeEventListener('change', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => setIndex((i) => (i + 1) % steps.length), 8000);
+    return () => window.clearInterval(timer);
+  }, [playing]);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
     const count = steps.length;
@@ -107,7 +142,18 @@ export function HowItWorks() {
 
   return (
     <section className="workflow" id="how-it-works" aria-labelledby="workflow-title">
-      <div className="wrap">
+      <div
+        ref={content}
+        className="wrap"
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'touch' && !hovered) setHovered(true);
+        }}
+        onPointerLeave={() => setHovered(false)}
+        onFocus={() => setEngaged(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setEngaged(false);
+        }}
+      >
         <div className="workflow-guide">
           <h2 id="workflow-title">How Alken works</h2>
           <div role="tablist" aria-label="How Alken works" aria-orientation="vertical">
@@ -123,14 +169,19 @@ export function HowItWorks() {
                 aria-controls="workflow-example"
                 aria-selected={i === index}
                 aria-label={title}
-                aria-describedby={i === index ? 'workflow-instruction' : undefined}
+                aria-describedby={i === index ? `workflow-instruction-${i}` : undefined}
                 tabIndex={i === index ? 0 : -1}
-                onClick={() => setIndex(i)}
+                onClick={() => {
+                  setEngaged(true);
+                  setIndex(i);
+                }}
                 onKeyDown={navigate}
               >
                 <span aria-hidden>0{i + 1}</span>
                 <span>{title}</span>
-                {i === index && <span id="workflow-instruction">{text}</span>}
+                <span className="workflow-instruction" aria-hidden={i !== index}>
+                  <span id={`workflow-instruction-${i}`}>{text}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -138,13 +189,18 @@ export function HowItWorks() {
         <div
           className="workflow-example app-frame"
           role="tabpanel"
+          aria-live={playing ? 'off' : 'polite'}
           id="workflow-example"
           aria-labelledby={`workflow-step-${index}`}
         >
           <div className="workflow-source">
             {region?.code} · {region?.priceArea}
           </div>
-          <div className="workflow-view" key={index}>
+          <div
+            className="workflow-view"
+            key={index}
+            onPointerDown={View === Schedule ? () => setEngaged(true) : undefined}
+          >
             <time dateTime={day}>{operatingDay}</time>
             <View />
           </div>
