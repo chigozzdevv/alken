@@ -103,8 +103,6 @@ export function AssetForm() {
           void action.run(() => register(data));
         }}
       >
-        <h2>Site details</h2>
-        <p>Your asset stays private. Publishing an operating day requires separate consent.</p>
         <label>
           Asset name
           <input required name="name" maxLength={100} />

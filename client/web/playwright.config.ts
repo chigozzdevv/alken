@@ -1,9 +1,15 @@
 import { defineConfig } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const isolated = process.env.ALKEN_TEST_CUSTOMER === '1';
 const port = Number(process.env.ALKEN_TEST_PORT || (isolated ? 3328 : 3210));
 const baseURL = 'http://127.0.0.1:' + port;
 const apiPort = 8438;
+if (isolated && !process.env.TEST_WORKER_INDEX)
+  process.env.ALKEN_TEST_MAILBOX = join(tmpdir(), 'alken-mail-' + randomUUID() + '.jsonl');
+
 export default defineConfig({
   testDir: './tests',
   workers: 1,
@@ -14,6 +20,7 @@ export default defineConfig({
     ? [
         {
           command: '../../.venv/bin/python ../../server/tests/browser_api.py ' + apiPort,
+          env: { ALKEN_WEB_ORIGIN: baseURL },
           port: apiPort,
           gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
         },

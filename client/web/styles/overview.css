@@ -9,6 +9,7 @@
   min-width: 0;
   padding: clamp(18px, 2.4vw, 30px);
 }
+.workspace .market-glance h1,
 .overview-grid h2,
 .activity h2 {
   font-size: 21px;
@@ -20,12 +21,12 @@
   width: auto;
   min-height: 40px;
   font-size: 14px;
-  padding: 8px 10px;
+  padding-block: 8px;
   max-width: 100%;
   border: 1px solid var(--line);
   line-height: 1.4;
   border-radius: 6px;
-  background: white;
+  background-color: white;
   cursor: pointer;
 }
 .market-glance dl {
@@ -87,16 +88,6 @@
   }
 }
 @media (max-width: 600px) {
-  .workspace .overview-title {
-    gap: 10px;
-  }
-  .overview-title .actions {
-    gap: 8px;
-  }
-  .workspace .overview-title .btn {
-    font-size: 13px;
-    padding-inline: 12px;
-  }
   .workspace .market-glance select {
     width: 100%;
     min-height: 44px;

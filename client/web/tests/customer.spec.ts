@@ -16,12 +16,15 @@ async function signup(page: Page, organization = 'Local test') {
   expect(
     (await page.context().cookies()).some((c) => c.name === 'alken-session' && c.httpOnly),
   ).toBeTruthy();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   return { email, password };
 }
 
 async function battery(page: Page, name = 'Battery A') {
+  await page.getByRole('link', { name: 'View equipment' }).click();
   await page.getByRole('link', { name: 'Add asset' }).click();
+  await expect(page.getByRole('heading', { name: 'Site details' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Market', exact: true })).toHaveCSS('padding-right', '40px');
   await page.getByLabel('Asset name').fill(name);
   await page.getByLabel('Battery power').fill('20');
   await page.getByLabel('Energy capacity').fill('40');
@@ -219,7 +222,7 @@ test('a sign-out revokes access and another account has no access to the asset',
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(200);
   await page.getByRole('button', { name: 'Log out' }).click();
   await page.waitForURL('**/login');
@@ -247,6 +250,8 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.getByLabel('Invitation code').fill(code);
   await page.getByRole('button', { name: 'Join organization' }).click();
   await expect(switcher.locator('option:checked')).toHaveText(invited);
+  await page.goto('/dashboard/assets');
+  await expect(page.getByText('North battery')).toBeVisible();
   await expect(addAsset).toHaveCount(0);
   await logOut.click();
   await page.waitForURL('**/login');
@@ -256,6 +261,7 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(switcher.locator('option:checked')).toHaveText(home);
+  await page.getByRole('link', { name: 'View equipment' }).click();
   await expect(addAsset).toBeVisible();
   const otherTab = await page.context().newPage();
   await otherTab.goto('/dashboard/settings');
@@ -275,8 +281,9 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(switcher).toBeInViewport();
   await switcher.selectOption({ label: home });
-  await expect(addAsset).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(switcher.locator('option:checked')).toHaveText(home);
+  await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
   const stale = await page.request.put('/customer/organization', {
@@ -312,13 +319,19 @@ test('historical prices and replay use the same CAISO revision and create no job
   await expect(page.getByLabel('Planner selection')).toHaveCount(0);
   await expect(page.getByLabel('Risk preference')).toHaveCount(0);
   await page.getByLabel('Starting battery energy').fill('20');
+  const replay = page.waitForResponse((r) => r.url().endsWith('/customer/replay/assets'));
   await page.getByRole('button', { name: 'Run replay' }).click();
   await expect(page.getByText(/Modeled outcome/)).toBeVisible({ timeout: 35000 });
-  const digest = await page.getByText(/Price revision/).innerText();
+  const digest = (await (await replay).json()).source_manifest.price.digest;
+  expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  await expect(page.locator('main')).not.toContainText(digest);
   expect(await (await page.request.get('/customer/jobs')).json()).toEqual([]);
   await page.getByRole('link', { name: 'Market prices' }).click();
   await expect(page.getByRole('heading', { name: 'Market prices' })).toBeVisible();
   await page.getByLabel('Product').selectOption('day-ahead');
   await page.getByLabel('Operating day').fill(day!);
-  await expect(page.getByText(digest)).toBeVisible();
+  const report = await page.request.get('/customer/markets/caiso/prices/' + day + '/day-ahead');
+  expect((await report.json()).source.digest).toBe(digest);
+  await expect(page.getByRole('slider')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(digest);
 });

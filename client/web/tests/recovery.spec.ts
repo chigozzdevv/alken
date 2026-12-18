@@ -1,44 +1,61 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 
 test.skip(process.env.ALKEN_TEST_CUSTOMER !== '1', 'Requires the isolated customer service');
 
-async function signup(page: Page) {
+const mailbox = process.env.ALKEN_TEST_MAILBOX!;
+test.afterAll(() => {
+  if (mailbox) rmSync(mailbox, { force: true });
+});
+
+async function signup(page: Page, name?: string) {
   const email = randomUUID() + '@example.invalid';
-  const password = randomUUID();
   await page.goto('/signup');
+  if (name) await page.getByLabel('Full name').fill(name);
   await page.getByLabel('Organization').fill('Test plant');
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password').fill(randomUUID());
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  const code = await readCode(page);
-  expect(page.url()).not.toContain(code);
-  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
-    code,
-  );
-  return { email, password, code };
+  await page.waitForURL('**/dashboard');
+  return email;
 }
 
-async function readCode(page: Page) {
-  const panel = page.getByRole('region', { name: 'Account recovery' });
-  await expect(panel.locator('code')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Show code' }).click();
-  return panel.locator('code').innerText();
+async function deliveredLink(email: string) {
+  let link = '';
+  await expect.poll(() => {
+    if (!existsSync(mailbox)) return false;
+    for (const line of readFileSync(mailbox, 'utf8').split('\n').slice(0, -1)) {
+      const message = JSON.parse(line);
+      if (message.to === email) link = message.url;
+    }
+    return !!link;
+  }, { timeout: 10000 }).toBe(true);
+  return link;
 }
 
-test('reset signs out the account and issues a new code once', async ({ page }) => {
+async function openLink(page: Page, link: string) {
+  const url = new URL(link);
+  expect(url.origin).toBe(new URL(page.url()).origin);
+  const token = new URLSearchParams(url.hash.slice(1)).get('token')!;
+  await page.goto(link);
+  await expect(page.getByLabel('New password')).toBeVisible();
+  await expect(page).toHaveURL(url.origin + '/recover');
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
+  expect(await page.content()).not.toContain(token);
+}
+
+test('the email link changes the password once and signs out the account', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { email, code } = await signup(page);
-  await page.getByRole('button', { name: 'Dismiss recovery code' }).click();
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Account recovery' })).toHaveCount(0);
+  const email = await signup(page);
   await page.goto('/login');
   await page.getByRole('link', { name: 'Forgot password?' }).click();
-  const password = randomUUID();
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Recovery code').fill(code);
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  const link = await deliveredLink(email);
+  await openLink(page, link);
+  const password = randomUUID();
   await page.getByLabel('New password').fill(password);
   await page.getByLabel('Confirm password').fill(randomUUID());
   const reset = page.getByRole('button', { name: 'Reset password' });
@@ -48,41 +65,44 @@ test('reset signs out the account and issues a new code once', async ({ page }) 
   await reset.click();
   await expect(page.getByRole('heading', { name: 'Password updated' })).toBeVisible();
   expect((await page.request.get('/customer/auth/session')).status()).toBe(401);
-  expect(await readCode(page)).not.toBe(code);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('link', { name: 'Log in' }).click();
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Account recovery' })).toHaveCount(0);
+  await page.waitForURL('**/dashboard');
+  await openLink(page, link);
+  await page.getByLabel('New password').fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await reset.click();
+  await expect(page.locator('main').getByRole('alert')).toContainText('invalid or has expired');
+  await page.getByRole('link', { name: 'Request a new link' }).click();
+  await expect(page.getByLabel('Email')).toBeVisible();
 });
 
-test('a replacement requires the current password and invalidates the original code', async ({
+test('the profile name appears in navigation and Settings sends an email reset link', async ({
   page,
 }) => {
-  const { email, password, code } = await signup(page);
-  await page.getByRole('link', { name: 'Settings' }).click();
-  const current = page.getByLabel('Current password');
-  const generate = page.getByRole('button', { name: 'Create recovery code' });
-  await current.fill(randomUUID());
-  await generate.click();
-  await expect(page.locator('main').getByRole('alert')).toContainText('invalid credentials');
-  await current.fill(password);
-  await generate.click();
-  const replacement = await readCode(page);
-  expect(replacement).not.toBe(code);
-  await page.getByRole('button', { name: 'Log out' }).click();
-  await page.getByRole('link', { name: 'Forgot password?' }).click();
-  const next = randomUUID();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Recovery code').fill(code);
-  await page.getByLabel('New password').fill(next);
-  await page.getByLabel('Confirm password').fill(next);
-  const submit = page.getByRole('button', { name: 'Reset password' });
-  await submit.click();
-  await expect(page.locator('main').getByRole('alert')).toContainText('Invalid email or recovery code.');
-  await page.getByLabel('Recovery code').fill(replacement);
-  await submit.click();
-  await expect(page.getByRole('heading', { name: 'Password updated' })).toBeVisible();
+  const email = await signup(page, 'Amina Adams');
+  const header = page.locator('.workspace-body header');
+  await expect(header).toContainText('Amina Adams');
+  await page.goto('/dashboard/settings');
+  const name = page.getByLabel('Full name');
+  await expect(name).toHaveValue('Amina Adams');
+  await name.fill('Amina Bello');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(header).toContainText('Amina Bello');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByText(/Check your email for a password reset link/)).toBeVisible();
+  await openLink(page, await deliveredLink(email));
+});
+
+test('incomplete links and unknown email addresses can return to login', async ({ page }) => {
+  await page.goto('/recover#token=truncated');
+  await expect(page.locator('main').getByRole('alert')).toContainText('incomplete');
+  await page.getByLabel('Email').fill(randomUUID() + '@example.invalid');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to login' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
 });

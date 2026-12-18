@@ -19,7 +19,7 @@ export function MarketOverview({ initialMarket }: { initialMarket?: string }) {
   return (
     <section className="panel market-glance">
       <div className="split">
-        <h2>Electricity prices</h2>
+        <h1>Electricity prices</h1>
         <select aria-label="Overview market" value={market.market} onChange={(e) => select(e.target.value)}>
           {markets.map(({ market }) => (
             <option key={market} value={market}>

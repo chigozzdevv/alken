@@ -1,37 +1,20 @@
 'use client';
 import Link from 'next/link';
-import { ArrowRight, CalendarPlus, Plus } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useRead, type Usage, type Job } from '@/lib/customer';
 import { useWorkspace, Waiting } from '@/features/workspace/shell';
-import { SignupRecovery } from '@/features/auth/recovery';
 import { MarketOverview } from '@/features/workspace/market-overview';
 import { JobList } from '@/features/schedules/history';
 import { PerformanceSummary } from '@/features/schedules/profit-comparison';
 import '@/styles/overview.css';
 
 export default function Overview() {
-  const { canEdit, user } = useWorkspace();
+  const { canEdit } = useWorkspace();
   const usage = useRead<Usage>('billing/usage');
   const recent = useRead<Job[]>('jobs?limit=6');
   const active = usage.data?.active_assets;
   return (
     <>
-      <div className="split overview-title">
-        <h1>Overview</h1>
-        {canEdit && (
-          <div className="actions">
-            <Link className={active ? 'btn secondary' : 'btn'} href="/dashboard/assets/new">
-              <Plus size={16} /> Add asset
-            </Link>
-            {!!active && (
-              <Link className="btn" href="/dashboard/schedules/new">
-                <CalendarPlus size={16} /> Request schedule
-              </Link>
-            )}
-          </div>
-        )}
-      </div>
-      <SignupRecovery organization={user.org} />
       <div className="overview-grid">
         <MarketOverview initialMarket={recent.data?.[0]?.market} />
         <section className="panel portfolio">
@@ -74,9 +57,14 @@ export default function Overview() {
       <section className="panel activity">
         <div className="split">
           <h2>Recent schedules</h2>
-          <Link className="text" href="/dashboard/schedules">
-            All schedules <ArrowRight size={15} />
-          </Link>
+          <div className="actions">
+            {!!active && canEdit && (
+              <Link className="text" href="/dashboard/schedules/new">Request schedule</Link>
+            )}
+            <Link className="text" href="/dashboard/schedules">
+              All schedules <ArrowRight size={15} />
+            </Link>
+          </div>
         </div>
         {!recent.data ? (
           <Waiting error={recent.error} retry={recent.refresh} />
@@ -85,7 +73,7 @@ export default function Overview() {
         ) : (
           <p>
             {active === 0 && canEdit
-              ? 'Add a battery, flexible load or renewable plant to request your first schedule.'
+              ? 'Register equipment in Assets to request your first schedule.'
               : 'No schedules yet.'}
           </p>
         )}

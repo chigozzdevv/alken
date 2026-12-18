@@ -261,7 +261,6 @@ function OperatingDay({ asset, test }: { asset: Asset; test: boolean }) {
             <summary>Comparison schedule</summary>
             <Plan plan={report.comparison_plan} minutes={report.interval_minutes} start={report.start} timeZone={market.timezone} />
           </details>
-          <small>Price revision {report.source_manifest.price.digest}</small>
         </section>
       )}
     </>

@@ -1,13 +1,67 @@
 'use client';
 
 import { useState } from 'react';
-import { RecoverySettings } from '@/features/auth/recovery';
+import { sendResetLink } from '@/features/auth/recovery';
 import { useAction, useRead, request, type Usage } from '@/lib/customer';
 import { Feedback, Waiting, useWorkspace } from '@/features/workspace/shell';
 
 type Member = { email: string; role: string; user: string };
 type Invitation = { id: string; role: string; expires: number };
 type Key = { id: string; name: string };
+
+function Profile() {
+  const { user } = useWorkspace();
+  const profile = useAction();
+  const password = useAction();
+  return (
+    <section className="panel stack" id="profile">
+      <h2>Profile</h2>
+      <p>{user.email}</p>
+      <form
+        className="filters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const name = new FormData(event.currentTarget).get('display_name');
+          void profile.run(async () => {
+            await request('auth/profile', 'POST', { display_name: name });
+            location.reload();
+          });
+        }}
+      >
+        <label>
+          Full name
+          <input
+            required
+            name="display_name"
+            autoComplete="name"
+            maxLength={80}
+            defaultValue={user.display_name ?? ''}
+          />
+        </label>
+        <button className="btn secondary" disabled={profile.busy}>
+          Save profile
+        </button>
+      </form>
+      <Feedback state={profile} />
+      <div className="row">
+        <b>Password</b>
+        <button
+          className="text"
+          disabled={password.busy || !!password.notice}
+          onClick={() =>
+            void password.run(async () => {
+              await sendResetLink(user.email);
+              return 'Check your email for a password reset link. It expires in 30 minutes.';
+            })
+          }
+        >
+          {password.busy ? 'Sending…' : 'Send reset link'}
+        </button>
+      </div>
+      <Feedback state={password} />
+    </section>
+  );
+}
 
 function ApiKeys() {
   const keys = useRead<Key[]>('keys');
@@ -190,11 +244,10 @@ export default function Settings() {
   return (
     <>
       <h1>Settings</h1>
+      <Profile />
       <section className="panel stack">
         <h2>Organization</h2>
-        <p>
-          {user.email} · {user.role}
-        </p>
+        <p>{user.name} · {user.role}</p>
         {owner && (
           <form
             className="filters"
@@ -218,7 +271,6 @@ export default function Settings() {
           </form>
         )}
       </section>
-      <RecoverySettings />
       <Team owner={owner} />
       {owner && <ApiKeys />}
       <section className="panel stack">

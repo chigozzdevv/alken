@@ -1,8 +1,6 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { Logo } from '../landing/header';
-import { rememberSignup } from './recovery';
 import { request, useAction } from '@/lib/customer';
 import '@/styles/workspace.css';
 
@@ -19,7 +17,6 @@ export function AccessLayout({ children }: { children: React.ReactNode }) {
 
 export function AccessForm({ signup = false }: { signup?: boolean }) {
   const action = useAction();
-  const router = useRouter();
   return (
     <AccessLayout>
       <form
@@ -28,14 +25,10 @@ export function AccessForm({ signup = false }: { signup?: boolean }) {
         onSubmit={(event) => {
           event.preventDefault();
           const data = Object.fromEntries(new FormData(event.currentTarget));
+          if (signup && !String(data.display_name).trim()) delete data.display_name;
           void action.run(async () => {
-            if (signup) {
-              rememberSignup(await request('auth/signup', 'POST', data));
-              router.replace('/dashboard');
-            } else {
-              await request('auth/login', 'POST', data);
-              location.replace('/dashboard');
-            }
+            await request(signup ? 'auth/signup' : 'auth/login', 'POST', data);
+            location.replace('/dashboard');
           });
         }}
       >
@@ -46,10 +39,16 @@ export function AccessForm({ signup = false }: { signup?: boolean }) {
             : 'Log in to manage your assets and schedules.'}
         </p>
         {signup && (
-          <label>
-            Organization
-            <input required name="organization" autoComplete="organization" maxLength={80} />
-          </label>
+          <>
+            <label>
+              Full name (optional)
+              <input name="display_name" autoComplete="name" maxLength={80} />
+            </label>
+            <label>
+              Organization
+              <input required name="organization" autoComplete="organization" maxLength={80} />
+            </label>
+          </>
         )}
         <label>
           Email

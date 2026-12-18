@@ -23,7 +23,9 @@ import {
   Settings,
   LogOut,
   ArrowUpRight,
-  ChevronDown,
+  Building2,
+  UserRound,
+  BookOpen,
   Menu,
   X,
 } from 'lucide-react';
@@ -83,6 +85,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <Waiting error={session.error || catalog.error} retry={() => location.reload()} />
       </main>
     );
+  const profileName = user.display_name || user.email;
   const canEdit = user.role !== 'viewer';
   return (
     <Workspace.Provider value={{ user, markets, canEdit }}>
@@ -106,22 +109,41 @@ export function Shell({ children }: { children: React.ReactNode }) {
               const href = '/dashboard' + (slug ? '/' + slug : '');
               const selected = path === href || (!!slug && path.startsWith(href + '/'));
               return (
-                <Link key={href} href={href} onClick={() => showMenu(false)} aria-current={selected ? 'page' : undefined}>
+                <Link
+                  key={href}
+                  href={href}
+                  className={slug === 'notifications' ? 'workspace-tools' : undefined}
+                  onClick={() => showMenu(false)}
+                  aria-current={selected ? 'page' : undefined}
+                >
                   <Icon size={18} />
                   {title}
                 </Link>
               );
             })}
+            <a href={docs} target="_blank" rel="noopener noreferrer">
+              <BookOpen size={18} /> Documentation <ArrowUpRight size={15} />
+            </a>
+            <button
+              className="workspace-logout"
+              disabled={action.busy}
+              onClick={() =>
+                action.run(async () => {
+                  await request('auth/logout', 'POST');
+                  location.replace('/login');
+                })
+              }
+            >
+              <LogOut size={18} /> Log out
+            </button>
           </nav>
-          <a href={docs} target="_blank" rel="noopener">
-            Documentation <ArrowUpRight size={16} />
-          </a>
         </aside>
         <div className="workspace-body">
           <header>
             <div className="workspace-identity">
-              {user.organizations.length > 1 ? (
-                <label className="organization-switch">
+              <div className="organization-switch">
+                <Building2 size={17} aria-hidden />
+                {user.organizations.length > 1 ? (
                   <select
                     aria-label="Switch organization"
                     value={user.org}
@@ -141,25 +163,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       </option>
                     ))}
                   </select>
-                  <ChevronDown size={16} aria-hidden="true" />
-                </label>
-              ) : (
-                <b>{user.name}</b>
-              )}
-              <span>{user.role}</span>
+                ) : (
+                  <b title={user.name}>{user.name}</b>
+                )}
+              </div>
+              <Link
+                className="workspace-profile"
+                href="/dashboard/settings#profile"
+                title={user.email}
+              >
+                <UserRound aria-hidden size={36} />
+                <div>
+                  <b>{profileName}</b>
+                  <span>{user.role}</span>
+                </div>
+              </Link>
             </div>
-            <button
-              className="text"
-              disabled={action.busy}
-              onClick={() =>
-                action.run(async () => {
-                  await request('auth/logout', 'POST');
-                  location.replace('/login');
-                })
-              }
-            >
-              Log out <LogOut size={16} />
-            </button>
           </header>
           <main id="main" className="stack">
             <Feedback state={action} />

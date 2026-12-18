@@ -98,12 +98,6 @@ export function History({ results = false }: { results?: boolean }) {
           </Link>
         )}
       </div>
-      {results && (
-        <p>
-          Each comparison uses the same starting state and published prices for both schedules.
-          These are modeled outcomes. Actual bills and earnings can differ.
-        </p>
-      )}
       <section className="panel stack">
         <form
           className="filters"

@@ -66,7 +66,7 @@ test('inspect a real archived day by keyboard and read each price on mobile', as
   const data = await page.request.get('/customer/markets/caiso/prices/' + day + '/day-ahead');
   expect(data.ok()).toBe(true);
   const report = await data.json();
-  await expect(page.getByText('Price revision ' + report.source.digest)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(report.source.digest);
   const slider = page.getByRole('slider', { name: /Wholesale price · USD\/MWh/ });
   await slider.press('End');
   await expect(slider).toHaveValue(String(report.prices.length - 1));

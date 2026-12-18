@@ -4,13 +4,21 @@ import { randomUUID } from 'node:crypto';
 test('overview separates portfolio outcomes from published market data', async ({ page }) => {
   test.skip(process.env.ALKEN_TEST_CUSTOMER !== '1', 'Uses an isolated workspace');
   await page.goto('/signup');
+  await page.getByLabel('Full name').fill('Amina Bello');
   await page.getByLabel('Organization').fill('North Energy');
   await page.getByLabel('Email').fill(randomUUID() + '@example.invalid');
   await page.getByLabel('Password').fill(randomUUID());
   await page.getByRole('button', { name: 'Create account' }).click();
-  await page.getByRole('button', { name: 'Dismiss recovery code' }).click();
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Add asset' })).toBeVisible();
+  const sidebar = page.getByRole('navigation', { name: 'Workspace' });
+  await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Add asset' })).toHaveCount(0);
+  await expect(page.getByText('Save your recovery code')).toHaveCount(0);
+  await expect(page.locator('.workspace-body header')).toContainText('North Energy');
+  await expect(page.locator('.workspace-profile')).toContainText('Amina Bello');
+  await expect(page.getByLabel('Overview market')).toHaveCSS('padding-right', '40px');
   await expect(page.getByRole('combobox', { name: 'Overview market' })).toHaveValue('caiso');
   await expect(page.getByRole('link', { name: 'Explore prices' })).toBeVisible();
   await expect(page.locator('.market-glance')).not.toContainText('Loading…');
@@ -18,11 +26,15 @@ test('overview separates portfolio outcomes from published market data', async (
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole('heading', { name: 'Recent schedules' })).toBeVisible();
+    await expect(page.locator('.workspace-profile')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (process.env.ALKEN_OVERVIEW_SHOTS) {
       await page.screenshot({ path: process.env.ALKEN_OVERVIEW_SHOTS + '/' + width + '.png', fullPage: true });
     }
   }
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(sidebar.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('link', { name: 'Explore prices' }).click();
   await expect(page.getByLabel('Product')).toHaveValue('day-ahead');
   if (report) await expect(page.getByLabel('Operating day')).toHaveValue(report);

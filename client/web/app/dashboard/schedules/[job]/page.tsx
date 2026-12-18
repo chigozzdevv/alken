@@ -20,7 +20,6 @@ type Profit = {
 };
 type Result = {
   plan_id: string;
-  source_revision: string;
   result: Profit;
   baseline: Profit | null;
   hindsight: Profit | null;
@@ -76,7 +75,6 @@ function Settlement({ row, result }: { row: Job; result: Result }) {
           <div><dt>Modeled profit</dt><dd><b>{money(issued.profit, row.currency)}</b></dd></div>
         </dl>
       </details>
-      <small>Source revision {result.source_revision}</small>
     </>
   );
 }

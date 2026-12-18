@@ -67,7 +67,6 @@ export function MarketAnalysis({ data, timeZone }: Props) {
         clock={clock}
         columns={[{ values, label: currency + '/MWh', format: (value) => String(value) }]}
       />
-      <small>Price revision {data.source.digest}</small>
     </>
   );
 }

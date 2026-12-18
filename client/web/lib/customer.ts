@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Kind } from './catalog';
 
 export type Account = {
+  display_name: string | null;
   email: string;
   name: string;
   org: string;
@@ -60,7 +61,6 @@ export type Replay = {
   comparison: { profit: string };
   interval_minutes: number;
   start: string;
-  source_manifest: { price: { digest: string } };
 };
 export type PriceDay = {
   minimum: string;
@@ -127,7 +127,11 @@ export async function request<T>(
   }
   if (path === 'auth/session' && !signal?.aborted)
     workspace = response.headers.get('X-Alken-Workspace');
-  if (method === 'POST' && (path.startsWith('auth/') || path === 'team/accept'))
+  if (
+    method === 'POST' &&
+    path !== 'auth/forgot-password' &&
+    (path.startsWith('auth/') || path === 'team/accept')
+  )
     sessions?.postMessage('changed');
   return payload;
 }
