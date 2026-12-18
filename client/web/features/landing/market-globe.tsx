@@ -1,21 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { geoGraticule, geoOrthographic, geoPath, type GeoGeometryObjects } from 'd3-geo';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { preload } from 'react-dom';
+import { geoPath } from 'd3-geo';
 import { Plus } from 'lucide-react';
 import { regions } from '@/lib/catalog';
+import { globeProjection, grid, view, type Atlas } from './globe-geometry';
 
-type Atlas = {
-  land: GeoGeometryObjects;
-  lakes: GeoGeometryObjects;
-  borders: GeoGeometryObjects;
-  regions: Record<string, GeoGeometryObjects>;
-};
-
-const grid = geoGraticule().step([15, 15])();
-
-function view(index: number) {
-  const { longitude, latitude } = regions[index];
-  return { longitude, latitude, zoom: 1 - index / (regions.length - 1) };
-}
+export type GlobeAssets = { children: ReactNode; flags: Record<string, string> };
+const atlasUrl = '/coverage/earth.json';
 
 function draw(
   canvas: HTMLCanvasElement,
@@ -24,9 +15,9 @@ function draw(
   active: (typeof regions)[number],
 ) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
   const { clientWidth: w, clientHeight: h } = canvas;
-  if (!w || !h) return;
+  if (!w || !h) return false;
   const ratio = Math.min(window.devicePixelRatio, 2);
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
     canvas.width = Math.round(w * ratio);
@@ -35,16 +26,10 @@ function draw(
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const { longitude, latitude, zoom } = camera;
+  const { zoom } = camera;
   const r = Math.min(w * (0.405 + zoom * 0.11), h * (0.4 + zoom * 0.22));
-  const projection = geoOrthographic()
-    .scale(r)
-    .rotate([5 + 7 * zoom - longitude, 11 * zoom - latitude])
-    .translate([0, 0]);
-  const [dx, dy] = projection([longitude, latitude])!;
-  const x = w * 0.5 - dx;
-  const y = h * 0.5 - dy;
-  projection.translate([x, y]);
+  const projection = globeProjection(camera, r, w / 2, h / 2);
+  const [x, y] = projection.translate();
   const path = geoPath(projection, ctx);
 
   const halo = ctx.createRadialGradient(x, y, r - 1, x, y, r * 1.14);
@@ -109,9 +94,11 @@ function draw(
   path(atlas.lakes);
   ctx.fillStyle = '#14171a';
   ctx.fill();
+  return true;
 }
 
-export function MarketGlobe({ index }: { index: number }) {
+export function MarketGlobe({ index, children, flags }: GlobeAssets & { index: number }) {
+  preload(atlasUrl, { as: 'fetch', crossOrigin: 'anonymous' });
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef(view(index));
   const [atlas, setAtlas] = useState<Atlas>();
@@ -120,7 +107,7 @@ export function MarketGlobe({ index }: { index: number }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/coverage/earth.json', { signal: controller.signal })
+    fetch(atlasUrl, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
@@ -141,12 +128,14 @@ export function MarketGlobe({ index }: { index: number }) {
     const delta = ((end.longitude - start.longitude + 540) % 360) - 180;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const duration =
-      delta === 0 && start.latitude === end.latitude ? 0 : Math.min(850, 390 + Math.abs(delta) * 4);
+      delta === 0 && start.latitude === end.latitude ? 0 : Math.min(550, 250 + Math.abs(delta) * 3);
     const begin = performance.now();
     let frame = 0;
 
     function paint() {
-      draw(element, earth, camera.current, region);
+      if (draw(element, earth, camera.current, region) && !element.dataset.painted) {
+        element.dataset.painted = 'true';
+      }
     }
 
     function rotate(now: number) {
@@ -158,13 +147,20 @@ export function MarketGlobe({ index }: { index: number }) {
         zoom: start.zoom + (end.zoom - start.zoom) * k,
       };
       paint();
-      element.dataset.moving = String(t < 1);
+      if (t === 0 || t === 1) element.dataset.moving = String(t < 1);
       if (t < 1) frame = requestAnimationFrame(rotate);
     }
 
     rotate(begin);
     const observer = new ResizeObserver(() => {
-      if (element.dataset.moving !== 'true') paint();
+      const ratio = Math.min(window.devicePixelRatio, 2);
+      if (element.dataset.moving === 'true') return;
+      if (
+        element.width !== Math.round(element.clientWidth * ratio) ||
+        element.height !== Math.round(element.clientHeight * ratio)
+      ) {
+        paint();
+      }
     });
     observer.observe(element);
     return () => {
@@ -176,11 +172,12 @@ export function MarketGlobe({ index }: { index: number }) {
   return (
     <div className="market-globe">
       <canvas ref={canvas} aria-hidden="true" />
-      {atlas && (
+      {(!unavailable || index === 0) && children}
+      {(atlas || index === 0) && (
         <div className="map-point">
           <details className="map-label" key={region.id}>
             <summary aria-label={`${region.code} market details, ${region.country}`}>
-              <img src={'/coverage/' + region.flag + '.svg'} alt="" />
+              <img src={flags[region.flag]} alt="" />
               {region.code}
               <Plus size={15} aria-hidden="true" />
             </summary>
@@ -192,7 +189,7 @@ export function MarketGlobe({ index }: { index: number }) {
           </details>
         </div>
       )}
-      {unavailable && <span>Map unavailable</span>}
+      {unavailable && index !== 0 && <span>Map unavailable</span>}
     </div>
   );
 }

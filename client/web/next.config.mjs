@@ -5,6 +5,14 @@ export default {
   devIndicators: false,
   env: { ALKEN_NETWORK_ORIGIN: network },
   transpilePackages: ['@alken/ui'],
+  async headers() {
+    return [
+      {
+        source: '/coverage/earth.json',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }],
+      },
+    ];
+  },
   async rewrites() {
     return [{ source: '/network/status.json', destination: network + '/status.json' }];
   },

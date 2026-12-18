@@ -26,7 +26,7 @@
   isolation: isolate;
   container-type: size;
 }
-.market-globe canvas {
+.market-globe :is(canvas, .globe-preview) {
   position: absolute;
   width: 100%;
   height: 100%;
@@ -35,14 +35,31 @@
     linear-gradient(transparent, #000 7% 90%, transparent);
   mask-composite: intersect;
 }
+.globe-preview {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.globe-preview svg {
+  position: absolute;
+  width: min(103cqw, 124cqh);
+  overflow: visible;
+}
+.globe-preview path {
+  vector-effect: non-scaling-stroke;
+}
+.market-globe canvas[data-painted] + .globe-preview,
+.globe-preview:not(:has(+ .map-point)) .preview-region {
+  display: none;
+}
 .map-point {
   --leader: clamp(29px, 4.22vw, 77px);
   position: absolute;
   left: 50%;
   top: 50%;
-  transition: opacity 220ms;
+  transition: opacity 120ms;
 }
-.market-globe canvas[data-moving='true'] + .map-point {
+.market-globe canvas[data-moving='true'] ~ .map-point {
   opacity: 0;
   transition: none;
   pointer-events: none;
@@ -199,7 +216,7 @@
   .market-globe {
     grid-row: 2;
   }
-  .market-globe canvas {
+  .market-globe :is(canvas, .globe-preview) {
     mask-image: linear-gradient(transparent, #000 7% 90%, transparent);
   }
   .market-title {

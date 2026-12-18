@@ -16,6 +16,67 @@ test('market markers sit on land inside their named regions', async ({ request }
   }
 });
 
+test('the first market and flag are visible before JavaScript starts', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, javaScriptEnabled: false });
+  try {
+    await page.goto('/#markets');
+    await expect(page.locator('.globe-preview svg')).toBeInViewport();
+    const label = page.locator('.map-label summary');
+    await expect(label).toHaveText('CAISO');
+    await expect(label.locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+    await label.click();
+    await expect(page.locator('.map-details')).toContainText('NP15 trading hub');
+    await expect(page.locator('.map-details')).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
+test('the globe stays visible while its interactive geography loads', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/coverage/earth.json', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const preview = page.locator('.globe-preview');
+  const label = page.locator('.map-label summary');
+  try {
+    await page.goto('/#markets', { waitUntil: 'domcontentloaded' });
+    await expect(preview).toBeInViewport();
+    await expect(label).toHaveText('CAISO');
+    await page.mouse.wheel(0, 410);
+    await expect(page.locator('.market-stack [aria-current]')).toHaveText('Illinois');
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('.preview-region')).toBeHidden();
+    await expect(label).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator('.market-globe canvas')).toHaveAttribute('data-painted', 'true');
+  await expect(preview).toBeHidden();
+  await expect(label).toHaveText('MISO');
+});
+
+test('a failed map request leaves the first market usable without misplacing later pins', async ({
+  page,
+}) => {
+  await page.route('**/coverage/earth.json', (route) => route.abort());
+  await page.goto('/#markets');
+  const label = page.locator('.map-label summary');
+  await expect(page.locator('.globe-preview .preview-region')).toBeVisible();
+  await label.click();
+  await expect(page.locator('.map-details')).toBeVisible();
+  const current = page.locator('.market-stack [aria-current]');
+  await current.press('End');
+  await expect(page.getByText('Map unavailable')).toBeVisible();
+  await expect(label).toHaveCount(0);
+  await current.press('Home');
+  await expect(label).toHaveText('CAISO');
+  await expect(page.locator('.globe-preview')).toBeVisible();
+});
+
 test('place names support keyboard navigation and market details', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Data Centers');

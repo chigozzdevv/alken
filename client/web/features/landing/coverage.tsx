@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { regions } from '@/lib/catalog';
-import { MarketGlobe } from './market-globe';
+import { MarketGlobe, type GlobeAssets } from './market-globe';
 import '@/styles/coverage.css';
 
 // Leave half a step after the final stop before the panel scrolls away.
@@ -15,7 +15,7 @@ function measure(section: HTMLElement) {
   return { top, distance };
 }
 
-export function Coverage() {
+export function Coverage(assets: GlobeAssets) {
   const section = useRef<HTMLElement>(null);
   const [index, setIndex] = useState(0);
   const focusNext = useRef(false);
@@ -72,7 +72,7 @@ export function Coverage() {
       style={{ '--steps': steps, '--visited': index + 1 } as CSSProperties}
     >
       <div className="coverage-panel">
-        <MarketGlobe index={index} />
+        <MarketGlobe index={index} {...assets} />
         <div className="market-guide">
           <a className="skip" href="#solutions">
             Skip market tour

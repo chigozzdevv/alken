@@ -3,7 +3,7 @@ import { Hero } from '@/features/landing/hero';
 import { Header } from '@/features/landing/header';
 import { Footer, GetStarted } from '@/features/landing/footer';
 import { Faq } from '@/features/landing/faq';
-import { Coverage } from '@/features/landing/coverage';
+import { CoverageSection } from '@/features/landing/coverage-section';
 import { Solutions } from '@/features/landing/solutions';
 import { HowItWorks } from '@/features/landing/how-it-works';
 import { NetworkPerformance } from '@/features/landing/network-performance';
@@ -31,7 +31,7 @@ export default async function Home() {
       <Header overlay />
       <main id="main">
         <Hero />
-        <Coverage />
+        <CoverageSection />
         <Solutions />
         <HowItWorks />
         <NetworkPerformance initial={performance} />
