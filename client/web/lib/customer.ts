@@ -28,6 +28,7 @@ export type Spec = {
 export type Asset = Spec & { id: string; status: 'active' | 'stopped' };
 export type Job = {
   job: string;
+  start: string;
   asset: string;
   market: string;
   template: Kind;

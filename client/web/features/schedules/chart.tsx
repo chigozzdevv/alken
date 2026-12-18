@@ -1,6 +1,8 @@
 'use client';
 import type { IntervalPlan } from '@/lib/customer';
 import { useState } from 'react';
+import { intervalClock, type Clock } from './intervals';
+import '@/styles/analytics.css';
 
 type ChartProps = {
   values: number[];
@@ -60,56 +62,149 @@ export function Chart({ values, label, unit, describe }: ChartProps) {
   );
 }
 
-const labels: Record<string, string> = {
-  net_mw: 'Battery discharge (+) / charge (−)',
-  battery_mw: 'Battery discharge (+) / charge (−)',
-  load_mw: 'Load',
-  output_share: 'Generation share',
-  generation_share: 'Generation share',
+type TimedProps = {
+  values: number[];
+  label: string;
+  clock: Clock;
+  format: (value: number) => string;
 };
-export function Plan({ plan, minutes }: { plan: IntervalPlan; minutes: number }) {
-  const rows = Object.entries(plan).filter(
-    (entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].length > 0,
-  );
+
+const axis = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 3 });
+
+export function IntervalChart({ values, label, clock, format }: TimedProps) {
+  const [selected, select] = useState(0);
+  const count = values.length;
+  if (!count || !values.every(Number.isFinite)) return <p>Interval data unavailable.</p>;
+  const index = Math.min(selected, count - 1);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const x = (i: number) => (1000 * i) / count;
+  const y = (v: number) => (high === low ? 100 : 188 - (176 * (v - low)) / (high - low));
+  const path = values.map((v, i) => (i ? 'V' : 'M0 ') + y(v) + 'H' + x(i + 1)).join('');
+  const baseline = y(Math.max(low, Math.min(high, 0)));
+  const reading = clock.range(index) + ' · ' + format(values[index]);
+  const pick = (pointer: React.PointerEvent<SVGSVGElement>) => {
+    const box = pointer.currentTarget.getBoundingClientRect();
+    const next = Math.floor(((pointer.clientX - box.left) / box.width) * count);
+    select(Math.max(0, Math.min(count - 1, next)));
+  };
   return (
-    <>
-      {rows.map(([name, values]) => (
-        <Chart
-          key={name}
-          label={labels[name] || name.replaceAll('_', ' ')}
-          unit={name.endsWith('_mw') ? 'MW' : 'share'}
-          values={values.map(Number)}
-        />
-      ))}
-      {rows.length > 0 && (
-        <details>
-          <summary>
-            {rows[0][1].length} intervals · {minutes} minutes each
-          </summary>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Interval</th>
-                  {rows.map(([field]) => (
-                    <th key={field}>{field}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows[0][1].map((_, i) => (
-                  <tr key={i}>
-                    <td>{i + 1}</td>
-                    {rows.map(([name, v]) => (
-                      <td key={name}>{v[i]}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <div className="interval-chart">
+      <div className="split">
+        <b>{label}</b>
+        <output>{reading}</output>
+      </div>
+      <div className="interval-plot">
+        <div className="interval-scale" aria-hidden>
+          {high === low ? (
+            <span>{axis.format(low)}</span>
+          ) : (
+            [high, (low + high) / 2, low].map((v) => <span key={v}>{axis.format(v)}</span>)
+          )}
+        </div>
+        <div>
+          <svg
+            viewBox="0 0 1000 200"
+            preserveAspectRatio="none"
+            aria-hidden
+            onPointerDown={pick}
+            onPointerMove={pick}
+          >
+            {[12, 100, 188].map((v) => <path key={v} d={'M0 ' + v + 'H1000'} stroke="var(--line)" />)}
+            <path d={path + 'V' + baseline + 'H0Z'} fill="currentColor" fillOpacity=".065" />
+            {low < 0 && high > 0 && <path d={'M0 ' + y(0) + 'H1000'} stroke="#737e90" strokeDasharray="5 5" />}
+            <path d={path} stroke="currentColor" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            <path d={'M' + x(index + 0.5) + ' 0V200'} stroke="currentColor" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <div className="interval-axis" aria-hidden>
+            {[0, 1, 2, 3, 4].map((tick) => (
+              <span key={tick}>{clock.tick(Math.round((tick * count) / 4))}</span>
+            ))}
           </div>
-        </details>
-      )}
-    </>
+          <input
+            type="range"
+            min={0}
+            max={count - 1}
+            value={index}
+            aria-label={label + ' interval'}
+            aria-valuetext={reading}
+            onChange={(e) => select(+e.target.value)}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Column = { label: string; values: number[]; format: (value: number) => string };
+
+export function IntervalDetails({ columns, minutes, clock }: {
+  columns: Column[];
+  minutes: number;
+  clock?: Clock;
+}) {
+  const count = columns[0].values.length;
+  return (
+    <details className="interval-details">
+      <summary>{count} intervals · {minutes} minutes each</summary>
+      <div className="scroll" tabIndex={0} role="region" aria-label="Interval details">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{clock ? 'Start · ' + clock.zone : 'Interval'}</th>
+              {columns.map(({ label }) => <th key={label} scope="col">{label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {columns[0].values.map((_, i) => (
+              <tr key={i}>
+                <th scope="row">{clock ? clock.local(i) : i + 1}</th>
+                {columns.map(({ label, values, format }) => <td key={label}>{format(values[i])}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+type PlanProps = {
+  plan: IntervalPlan;
+  minutes: number;
+  start?: string;
+  timeZone?: string;
+};
+
+const battery = (mw: number) =>
+  mw === 0 ? 'Idle' : (mw < 0 ? 'Charge ' : 'Discharge ') + axis.format(Math.abs(mw)) + ' MW';
+
+export function Plan({ plan, minutes, start, timeZone }: PlanProps) {
+  const clock = start && timeZone ? intervalClock(start, minutes, timeZone) : undefined;
+  const columns: Column[] = [];
+  const power = plan.net_mw ?? plan.battery_mw;
+  if (Array.isArray(power)) {
+    columns.push({ label: 'Battery power (MW)', values: power.map(Number), format: battery });
+  }
+  if (Array.isArray(plan.load_mw)) {
+    columns.push({ label: 'Load (MW)', values: plan.load_mw.map(Number), format: (v) => axis.format(v) + ' MW' });
+  }
+  if (Array.isArray(plan.output_share)) {
+    columns.push({
+      label: 'Generation share (%)',
+      values: plan.output_share.map((v) => Number(v) * 100),
+      format: (v) => axis.format(v) + '%',
+    });
+  }
+  const count = columns[0]?.values.length;
+  if (!count || columns.some(({ values }) => values.length !== count || !values.every(Number.isFinite))) {
+    return <p role="alert">Complete schedule data unavailable.</p>;
+  }
+  return (
+    <div className="stack">
+      {clock && <small>Market time · {clock.zone}</small>}
+      {clock && columns.map((column) => <IntervalChart key={column.label} {...column} clock={clock} />)}
+      <IntervalDetails columns={columns} minutes={minutes} clock={clock} />
+    </div>
   );
 }

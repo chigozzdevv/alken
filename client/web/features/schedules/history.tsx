@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { money, products, templates } from '@/lib/catalog';
 import { request, useRead, useAction, type Job, type Rule } from '@/lib/customer';
 import { Feedback, Waiting, useWorkspace } from '../workspace/shell';
+import { BaselineChange, PerformanceSummary } from './profit-comparison';
 
 export function JobList({ rows, results = false }: { rows: Job[]; results?: boolean }) {
   if (!rows.length) return <p>No schedules found.</p>;
@@ -20,7 +21,15 @@ export function JobList({ rows, results = false }: { rows: Job[]; results?: bool
               {templates[row.template]} · {products[row.mechanism]}
             </p>
           </div>
-          <div>{results ? money(row.profit, row.currency) : row.visibility}</div>
+          {results && row.settlement === 'settled' && (
+            <>
+              <div>
+                Modeled profit <b>{row.profit == null ? 'Unavailable' : money(row.profit, row.currency)}</b>
+              </div>
+              <BaselineChange row={row} />
+            </>
+          )}
+          {!results && <div>{row.visibility}</div>}
           <span>{results ? row.settlement : row.delivery} →</span>
         </Link>
       ))}
@@ -76,7 +85,9 @@ export function History({ results = false }: { results?: boolean }) {
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const { canEdit } = useWorkspace();
-  const { data, error, refresh } = useRead<Job[]>('jobs?limit=25&offset=' + offset + query);
+  const { data, error, refresh } = useRead<Job[]>('jobs?limit=26&offset=' + offset + query);
+  const rows = data?.slice(0, 25);
+  const next = data?.length === 26;
   return (
     <>
       <div className="split">
@@ -89,8 +100,8 @@ export function History({ results = false }: { results?: boolean }) {
       </div>
       {results && (
         <p>
-          Modeled profit uses the issued plan and observed market prices. Pending comparisons appear
-          after settlement.
+          Each comparison uses the same starting state and published prices for both schedules.
+          These are modeled outcomes. Actual bills and earnings can differ.
         </p>
       )}
       <section className="panel stack">
@@ -128,19 +139,22 @@ export function History({ results = false }: { results?: boolean }) {
           </label>
           <button className="btn secondary">Filter</button>
         </form>
-        {data ? <JobList rows={data} results={results} /> : <Waiting error={error} retry={refresh} />}
-        <div className="actions">
-          {offset > 0 && (
-            <button className="text" onClick={() => setOffset(offset - 25)}>
-              Previous
-            </button>
-          )}
-          {data?.length === 25 && (
-            <button className="text" onClick={() => setOffset(offset + 25)}>
-              Next
-            </button>
-          )}
-        </div>
+        {results && rows && rows.length > 0 && <PerformanceSummary rows={rows} />}
+        {rows ? <JobList rows={rows} results={results} /> : <Waiting error={error} retry={refresh} />}
+        {(offset > 0 || next) && (
+          <div className="actions">
+            {offset > 0 && (
+              <button className="text" onClick={() => setOffset(offset - 25)}>
+                Previous
+              </button>
+            )}
+            {next && (
+              <button className="text" onClick={() => setOffset(offset + 25)}>
+                Next
+              </button>
+            )}
+          </div>
+        )}
       </section>
       {!results && <Recurring />}
     </>

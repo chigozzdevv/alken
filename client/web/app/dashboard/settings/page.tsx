@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { RecoverySettings } from '@/features/auth/recovery';
 import { useAction, useRead, request, type Usage } from '@/lib/customer';
 import { Feedback, Waiting, useWorkspace } from '@/features/workspace/shell';
 
@@ -217,6 +218,7 @@ export default function Settings() {
           </form>
         )}
       </section>
+      <RecoverySettings />
       <Team owner={owner} />
       {owner && <ApiKeys />}
       <section className="panel stack">

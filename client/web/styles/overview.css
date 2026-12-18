@@ -1,0 +1,115 @@
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(246px, 1fr);
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.overview-grid .panel,
+.workspace .activity {
+  min-width: 0;
+  padding: clamp(18px, 2.4vw, 30px);
+}
+.overview-grid h2,
+.activity h2 {
+  font-size: 21px;
+}
+.market-glance .split {
+  gap: 6px 14px;
+}
+.workspace .market-glance select {
+  width: auto;
+  min-height: 40px;
+  font-size: 14px;
+  padding: 8px 10px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  line-height: 1.4;
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+.market-glance dl {
+  display: flex;
+  gap: 12px clamp(20px, 3vw, 42px);
+  flex-wrap: wrap;
+  margin-block: 22px;
+}
+.overview-grid dt {
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+.overview-grid dd {
+  font-size: clamp(16px, 1.5vw, 22px);
+  line-height: 1.25;
+  font-weight: 540;
+  letter-spacing: -0.04em;
+}
+.market-glance .interval-plot {
+  --plot-height: 165px;
+}
+.market-glance > .text {
+  margin-top: 8px;
+}
+.portfolio dl > div {
+  margin-top: 20px;
+}
+.portfolio dd {
+  font-size: 30px;
+}
+.portfolio dd span {
+  color: var(--dim);
+  font-size: 17px;
+}
+.portfolio-outcome {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 22px;
+}
+.portfolio-outcome > p,
+.activity > p {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.activity > .split {
+  margin-bottom: 10px;
+}
+.activity .row:last-child {
+  padding-bottom: 2px;
+}
+@media (max-width: 1100px) {
+  .overview-grid {
+    grid-template-columns: 1fr;
+  }
+  .portfolio dl {
+    display: flex;
+    gap: 10vw;
+  }
+}
+@media (max-width: 600px) {
+  .workspace .overview-title {
+    gap: 10px;
+  }
+  .overview-title .actions {
+    gap: 8px;
+  }
+  .workspace .overview-title .btn {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+  .workspace .market-glance select {
+    width: 100%;
+    min-height: 44px;
+    margin: 4px 0;
+  }
+  .market-glance dl {
+    margin-block: 16px;
+    gap: 12px 18px;
+  }
+  .overview-grid dd {
+    font-size: 15px;
+  }
+  .portfolio dd {
+    font-size: 24px;
+  }
+}

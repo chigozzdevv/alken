@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { Logo } from '../landing/header';
@@ -24,6 +24,8 @@ import {
   LogOut,
   ArrowUpRight,
   ChevronDown,
+  Menu,
+  X,
 } from 'lucide-react';
 
 const tools = [
@@ -72,6 +74,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const catalog = useRead<Market[]>(session.data ? 'markets' : null);
   const action = useAction();
   const path = usePathname();
+  const [menuOpen, showMenu] = useState(false);
   const user = session.data;
   const markets = catalog.data;
   if (!user || !markets)
@@ -85,14 +88,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <Workspace.Provider value={{ user, markets, canEdit }}>
       <div className="workspace">
         <aside>
-          <Logo />
-          <nav aria-label="Workspace">
+          <div className="workspace-brand">
+            <Logo />
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="workspace-nav"
+              onClick={() => showMenu(!menuOpen)}
+            >
+              {menuOpen ? <X size={19} /> : <Menu size={19} />}
+              {menuOpen ? 'Close' : 'Menu'}
+            </button>
+          </div>
+          <nav id="workspace-nav" aria-label="Workspace" data-open={menuOpen}>
             {tools.map(([slug, title, Icon]) => {
               if (!canEdit && slug === 'replay') return null;
               const href = '/dashboard' + (slug ? '/' + slug : '');
               const selected = path === href || (!!slug && path.startsWith(href + '/'));
               return (
-                <Link key={href} href={href} aria-current={selected ? 'page' : undefined}>
+                <Link key={href} href={href} onClick={() => showMenu(false)} aria-current={selected ? 'page' : undefined}>
                   <Icon size={18} />
                   {title}
                 </Link>
