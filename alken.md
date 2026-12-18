@@ -874,7 +874,9 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 **Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
 
-The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
+The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. The workspace groups totals by currency and excludes incomplete comparisons.
+
+Save the one-time recovery code at signup. A signed-in user can replace it in Settings by confirming their password. Resetting a password consumes the code, ends all of that user's sessions and issues a new code. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
 
 ### 25. Development workflow
 
@@ -894,6 +896,10 @@ Follow the [quick start](README.md#run-locally) from the repository root. The [n
 For a [historical replay](client/docs/content/docs/architecture/data.mdx#historical-replay), collect complete operator reports first. To include replay in the customer browser tests, set `ALKEN_REPLAY_ARCHIVE` to an absolute archive path and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy.
 
 **Web configuration.** The web server forwards `/customer` requests to `/v1` at `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`). The session cookie is HTTP-only and scoped to `/customer`. Behind a reverse proxy, set `ALKEN_WEB_ORIGIN` to the exact public HTTPS origin without a trailing slash at build time and runtime. Set `ALKEN_NETWORK_ORIGIN` and `NEXT_PUBLIC_DOCS_URL` at build time to override the public results feed and documentation URL.
+
+The [container deployment](deploy/web/compose.yaml) uses a private Docker network shared with the HTTPS proxy and public results service. `ALKEN_API_SOCKET` selects a Unix socket connected to the registry on loopback. The proxy overwrites `X-Real-IP` before the web server forwards the address for authentication limits. Keep the registry and socket private.
+
+**Private delivery verification.** Run `python -m deploy.testnet.verify_delivery --db /path/to/registry.sqlite --job JOB_ID` on the registry host. The verifier checks the recorded inputs and delivered plan, then recalculates the modeled result using the exact market revisions in the settlement. It reads the adjacent `markets.sqlite` by default. Exit codes are 0 for a verified settlement, 1 while waiting for delivery or settlement, and 2 for an unavailable or inconsistent record.
 
 **Network chart.** Each point represents one forecast schedule certified by both validators. The win rate counts schedules that beat the historical baseline in their market currency. Ties count in the denominator. A certified scenario without a forecast counts toward coverage only. The browser refreshes the snapshot every minute and shows the last observation time if the feed falls behind.
 

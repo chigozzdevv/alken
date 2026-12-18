@@ -2,7 +2,7 @@
 
 Alken is a Bittensor subnet for electricity scheduling. Miners commit schedules for batteries, renewable plants with storage and flexible loads before market prices are known. Validators check operating limits and use published prices to [score each plan’s gain or loss](alken.md#12-scoring) against a historical baseline.
 
-[Documentation](https://aiken-hq.web.app/docs) · [Protocol and economics](alken.md) · [Live leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) · [Testnet data](https://alken.144-91-113-54.sslip.io/status.json)
+[Customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) · [Documentation](https://aiken-hq.web.app/docs) · [Protocol and economics](alken.md) · [Live leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) · [Testnet data](https://alken.144-91-113-54.sslip.io/status.json)
 
 ## Run locally
 

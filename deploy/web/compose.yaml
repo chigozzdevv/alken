@@ -1,0 +1,32 @@
+services:
+  workspace:
+    image: alken-workspace:${RELEASE:?set release}
+    container_name: alken-workspace
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.85
+    mem_limit: 640m
+    pids_limit: 128
+    group_add:
+      - "${WEB_GID:?set alken-web group id}"
+    tmpfs:
+      - /tmp:size=16m
+      - /app/client/web/.next/cache:uid=1000,gid=1000,size=64m
+    environment:
+      ALKEN_WEB_ORIGIN: ${ALKEN_WEB_ORIGIN:?set HTTPS origin}
+      ALKEN_API_SOCKET: /run/alken-workspace/registry.sock
+    volumes:
+      - /run/alken-workspace:/run/alken-workspace:ro
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/customer/auth/session').then(r=>process.exit(r.status===401?0:1))"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 15s
+networks:
+  edge:
+    external: true
+    name: alken-edge

@@ -1,6 +1,7 @@
 const network = process.env.ALKEN_NETWORK_ORIGIN || 'https://alken.144-91-113-54.sslip.io';
 
 export default {
+  ...(process.env.ALKEN_STANDALONE === '1' && { output: 'standalone' }),
   devIndicators: false,
   env: { ALKEN_NETWORK_ORIGIN: network },
   transpilePackages: ['@alken/ui'],

@@ -1,0 +1,13 @@
+[Unit]
+Description=Connect the workspace socket to Alken's loopback registry
+After=alken-registry.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8780
+DynamicUser=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+IPAddressDeny=any
+IPAddressAllow=localhost

@@ -15,11 +15,15 @@ The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remot
 | --- | --- |
 | `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account |
 | `POST /v1/auth/login` | Send `email` and `password`. Both signup and login return a 12-hour session `token` |
+| `POST /v1/auth/recovery-code` | Send the current `password` with a valid session to replace the saved recovery code |
+| `POST /v1/auth/reset-password` | Send `email`, `code` and a new `password` to reset access and revoke all sessions for that user |
 | `GET /v1/auth/session` | Read your role and memberships in `organizations` |
 | `POST /v1/auth/switch` | Send the membership’s `org` ID as `organization`. Replace your token with the returned one. Its expiry stays the same |
 | `POST /v1/auth/logout` | End the current session |
 | `GET /v1/team` | List members and roles |
 | `POST /v1/team/accept` | Send the invitation `token` to receive a session for the inviting organization |
+
+Signup and password resets return a single-use `recovery_code`. Store it in a password manager. The [workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows it once. If you lose the code while you still know your password, generate a replacement in Settings. Use [Forgot password](https://alken-app.144-91-113-54.sslip.io/recover) to redeem a saved code.
 
 Viewers can read customer data. Editors and organization API keys can also manage assets, submit jobs and run replays. Only owners can perform the following actions.
 
@@ -214,6 +218,7 @@ The following excerpt shows the first three hourly intervals. Full responses inc
 | `GET /v1/markets` | Supported locations, mechanisms, intervals, time zones, currencies and asset types |
 | `GET /v1/markets/{market}/calendar/{day}` | Cutoffs, delivery and settlement times in UTC |
 | `GET /v1/markets/{market}/prices/{day}/{mechanism}` | Interval prices, daily statistics and source revision |
+| `GET /v1/markets/{market}/latest/{mechanism}` | The most recent complete report for today or the preceding seven operating days, with its date and revision |
 | `GET /v1/markets/{market}/history/{mechanism}` | Daily summaries for up to 31 dates using `from` and `to` |
 | `POST /v1/replay/assets` | Test a registration `spec` with `day`, `mechanism`, operating `inputs` and an optional `usual` schedule |
 | `GET /v1/replay` | Yesterday’s MISO date and supported hubs |

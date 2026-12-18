@@ -1,0 +1,11 @@
+[Unit]
+Description=Alken workspace connection to the local registry
+
+[Socket]
+ListenStream=/run/alken-workspace/registry.sock
+SocketMode=0660
+SocketGroup=alken-web
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

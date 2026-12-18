@@ -1,0 +1,14 @@
+alken-app.144-91-113-54.sslip.io {
+	encode zstd gzip
+	request_body {
+		max_size 512000
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Content-Security-Policy "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
+	}
+	reverse_proxy alken-workspace:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
