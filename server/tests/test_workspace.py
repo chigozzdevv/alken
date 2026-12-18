@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from alken.markets import Archive, normalized
 from alken.protocol import canonical
 from alken.rounds import for_market, intervals
-from alken_api import CustomerService, accounts
+from alken_api import CustomerService, accounts, reset_mail
 from alken_api.http import _client_address, application
 from alken_api.recurrence import schedule_pending
 from alken_api.replay import LoadReplay
@@ -38,7 +38,7 @@ class Workspace(unittest.TestCase):
         self.now = for_market(DAY, "caiso", DA).seed_at - timedelta(hours=2)
         self.service = CustomerService(self.path / "registry.sqlite", clock=lambda: self.now)
         self.archive = Archive(self.path / "market.sqlite")
-        self.app = application(self.service, replay=LoadReplay(self.archive))
+        self.app = application(self.service, replay=LoadReplay(self.archive), reset_enabled=True)
         self.key = self.service.issue_key("customer", "customer-a")
         self.foreign = self.service.issue_key("customer", "customer-b")
         self.asset = self.call("POST", "assets", {**SPEC, "name": "Battery"}, expected=201)["id"]
@@ -108,64 +108,95 @@ class Workspace(unittest.TestCase):
         for value in [token, key["key"], "a test password"]:
             self.assertNotIn(value, dump)
 
-    def test_recovery_replaces_code_and_revokes_sessions_across_organizations(self):
+    def request_link(self, email):
+        sent = []
+        self.call("POST", "auth/forgot-password", {"email": email}, token="", expected=202)
+        reset_mail.send_next(self.service, lambda to, token: sent.append((to, token)))
+        self.assertEqual(len(sent), 1)
+        recipient, token = sent[0]
+        self.assertEqual(recipient, email.casefold())
+        return {"token": token, "password": "a new password"}
+
+    def test_reset_revokes_all_memberships_sessions_and_queued_links(self):
         email = "member@example.com"
         original = {"email": email, "password": "a test password"}
         signup = self.call("POST", "auth/signup", original | {"organization": "Wind"}, expected=201)
+        self.assertNotIn("recovery_code", signup)
         member = signup["token"]
+        self.call("POST", "auth/recovery-code", {"password": "a test password"}, member, 404)
         owner = self.signup("owner@example.com")
         invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
         viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
-        code = signup["recovery_code"]
+        reset = self.request_link(email.upper())
         with self.service.store.connection() as db:
-            dump = " ".join(db.iterdump())
-        self.assertNotIn(code.replace("-", ""), dump)
-        self.assertNotIn(code, dump)
-        self.assertNotIn("recovery_code", self.call("GET", "auth/session", token=member))
-        reset = {"email": email.upper(), "password": "a new password", "code": code}
+            self.assertNotIn(reset["token"], " ".join(db.iterdump()))
         self.call("POST", "auth/reset-password", reset | {"password": "short"}, expected=422)
+        self.call("POST", "auth/forgot-password", {"email": email}, expected=202)
         reply = self.call("POST", "auth/reset-password", reset, token="")
-        self.assertNotIn("token", reply)
-        self.assertNotEqual(reply["recovery_code"], code)
+        self.assertEqual(reply, {"ok": True})
+        reset_mail.send_next(self.service, lambda *_: self.fail("queued reset survived"))
         for token in (member, viewer):
             self.call("GET", "auth/session", token=token, expected=401)
         self.call("GET", "auth/session", token=owner)
-        self.call("POST", "auth/reset-password", reset, expected=401)
+        self.call("POST", "auth/reset-password", reset, expected=400)
         self.call("POST", "auth/login", original, expected=401)
         updated = original | {"password": reset["password"]}
         login = self.call("POST", "auth/login", updated)
-        self.assertNotIn("recovery_code", login)
         self.call("GET", "auth/session", token=login["token"])
-        self.call("POST", "auth/reset-password", reset | {"code": reply["recovery_code"]})
 
-    def test_replace_recovery_code_requires_session_and_password(self):
+    def test_request_does_not_disclose_accounts_or_send_to_unknown_email(self):
         email = "existing@example.com"
-        token = self.signup(email)
-        with self.service.store.connection(write=True) as db:
-            db.execute("DELETE FROM recovery_codes")
-        path = "auth/recovery-code"
-        proof = {"password": "a test password"}
-        self.call("POST", path, proof, self.key, 401)
-        self.call("POST", path, {"password": "wrong password"}, token, 403)
-        previous = self.call("POST", path, proof, token)["recovery_code"]
-        code = self.call("POST", path, proof, token)["recovery_code"]
-        self.assertNotEqual(previous, code)
-        self.call("POST", path, {"password": "wrong password"}, token, 403)
-        path = "auth/reset-password"
-        reset = {"email": email, "password": "a new password", "code": previous}
-        invalid = self.call("POST", path, reset, expected=401)
-        unknown = reset | {"email": "unknown@example.com", "code": code}
-        self.assertEqual(invalid, self.call("POST", path, unknown, expected=401))
-        self.call("POST", path, reset | {"code": code})
+        self.signup(email)
+        addresses = (email, "unknown@example.com")
+        for address in addresses:
+            reply = self.call("POST", "auth/forgot-password", {"email": address}, expected=202)
+            self.assertEqual(reply, {"ok": True})
+        self.signup(addresses[1])
+        sent = []
+        for _ in addresses:
+            reset_mail.send_next(self.service, lambda to, _: sent.append(to))
+        self.assertEqual(sent, [email])
+        self.app = application(self.service)
+        for address in addresses:
+            self.call("POST", "auth/forgot-password", {"email": address}, expected=503)
+
+    def test_reset_links_expire_and_newly_delivered_links_supersede_older_ones(self):
+        email = "member@example.com"
+        self.signup(email)
+        older = self.request_link(email)
+        newer = self.request_link(email)
+        invalid = self.call("POST", "auth/reset-password", older, expected=400)
+        self.now += timedelta(minutes=30)
+        self.assertEqual(invalid, self.call("POST", "auth/reset-password", newer, expected=400))
+        legacy = {"code": "old-code", "password": "a new password", "email": email}
+        self.call("POST", "auth/reset-password", legacy, expected=422)
+
+    def test_delivery_failure_keeps_existing_link_and_redacts_mail_errors(self):
+        email = "member@example.com"
+        self.signup(email)
+        older = self.request_link(email)
+        self.call("POST", "auth/forgot-password", {"email": email}, expected=202)
+        failed = []
+
+        def fail(to, token):
+            failed.append(token)
+            raise OSError(to + token)
+
+        with self.assertLogs(reset_mail.__name__, "WARNING") as log:
+            reset_mail.send_next(self.service, fail)
+        self.assertNotIn(email, str(log.output))
+        self.assertNotIn(failed[0], str(log.output))
+        self.call("POST", "auth/reset-password", older | {"token": failed[0]}, expected=400)
+        self.call("POST", "auth/reset-password", older)
 
     def test_login_cannot_finish_with_stale_password_after_reset(self):
         login = {"email": "member@example.com", "password": "a test password"}
-        signup = self.call("POST", "auth/signup", login | {"organization": "Plant"}, expected=201)
+        self.signup(login["email"])
+        reset = self.request_link(login["email"])
         derive = accounts._derive_password
 
         def reset_during_login(*args):
             result = derive(*args)
-            reset = login | {"password": "a new password", "code": signup["recovery_code"]}
             self.call("POST", "auth/reset-password", reset)
             return result
 
@@ -180,12 +211,43 @@ class Workspace(unittest.TestCase):
         self.assertEqual(_client_address(forwarded | {"REMOTE_ADDR": remote}), remote)
         local = {"REMOTE_ADDR": "127.0.0.1", "HTTP_X_ALKEN_ADDRESS": "not-an-address"}
         self.assertEqual(_client_address(local), "127.0.0.1")
-        invalid = {"email": "test@example.com", "password": "too short", "code": "wrong"}
-        self.signup(invalid["email"])
+        target = {"email": "test@example.com"}
+        self.signup(target["email"])
+        for _ in range(3):
+            self.call("POST", "auth/forgot-password", target, expected=202)
+        self.call("POST", "auth/forgot-password", target, expected=429)
+        invalid = {"password": "too short", "token": "x" * 43}
         for _ in range(10):
             self.call("POST", "auth/reset-password", invalid, expected=422)
         self.call("POST", "auth/reset-password", invalid, expected=429)
-        self.call("POST", "auth/login", {"email": invalid["email"], "password": "a test password"})
+        self.call("POST", "auth/login", target | {"password": "a test password"})
+
+    def test_profile_name_belongs_to_the_user_across_memberships(self):
+        owner = self.signup("owner@example.com")
+        self.assertIsNone(self.call("GET", "auth/session", token=owner)["display_name"])
+        data = {
+            "email": "member@example.com",
+            "password": "a test password",
+            "organization": "Wind",
+        }
+        self.call("POST", "auth/signup", data | {"display_name": " "}, expected=422)
+        member = self.call("POST", "auth/signup", data | {"display_name": " Ada "}, expected=201)[
+            "token"
+        ]
+        self.assertEqual(self.call("GET", "auth/session", token=member)["display_name"], "Ada")
+        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
+        for name in ("", "too\nlong", "X" * 81, None):
+            self.call("POST", "auth/profile", {"display_name": name}, viewer, 422)
+        change = {"display_name": "Ada A."}
+        self.call("POST", "auth/profile", change, "", 401)
+        self.call("POST", "auth/profile", change | {"user": "someone-else"}, viewer, 422)
+        self.assertEqual(self.call("POST", "auth/profile", change, viewer), change)
+        for token, org in ((member, "Wind"), (viewer, "Plant")):
+            session = self.call("GET", "auth/session", token=token)
+            self.assertEqual(session["display_name"], "Ada A.")
+            self.assertEqual(session["name"], org)
+        self.assertIsNone(self.call("GET", "auth/session", token=owner)["display_name"])
 
     def test_invitation_is_single_use_and_access_ends_on_removal(self):
         owner = self.signup("owner@example.com")

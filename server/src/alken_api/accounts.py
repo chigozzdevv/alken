@@ -17,9 +17,16 @@ CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY, name TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS users(
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt BLOB NOT NULL, password BLOB NOT NULL
 );
-CREATE TABLE IF NOT EXISTS recovery_codes(
-    user TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, digest TEXT NOT NULL
+DROP TABLE IF EXISTS recovery_codes;
+CREATE TABLE IF NOT EXISTS user_profiles(
+    user TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, display_name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS password_resets(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT UNIQUE, expires REAL NOT NULL, next_at REAL, attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS pending_resets ON password_resets(next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS reset_expiry ON password_resets(expires);
 CREATE TABLE IF NOT EXISTS members(
     org TEXT REFERENCES organizations(id), user TEXT REFERENCES users(id),
     role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')), PRIMARY KEY(org,user)
@@ -76,17 +83,17 @@ def _new_session(db, user, org, now, *, expires=None):
     return {"token": token, "organization": org, "expires_at": datetime.fromtimestamp(expires, UTC)}
 
 
-def _limit(service, address, email, *, bucket="email"):
+def _limit(service, address, email, *, bucket="email", maximum=10):
     now = service.now()
     with service.store.connection(write=True) as db:
         db.execute("DELETE FROM auth_limits WHERE until<=?", (now,))
-        for value, maximum in (("ip/" + address, 60), (bucket + "/" + email, 10)):
+        for value, limit in (("ip/" + address, 60), (bucket + "/" + email, maximum)):
             row = db.execute(
                 """INSERT INTO auth_limits VALUES(?,1,?)
                 ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts""",
                 (fingerprint(value), now + 300),
             ).fetchone()
-            if row[0] > maximum:
+            if row[0] > limit:
                 raise APIError(429, "too many attempts, try again later")
 
 
@@ -106,62 +113,76 @@ def _derive_password(service, email, password):
     return _hash(password, row["salt"] if row else bytes(16))
 
 
-def _verified_user(db, email, derived, status=401):
+def _verified_user(db, email, derived):
     # A reset may have committed while scrypt was running outside the write transaction.
     row = db.execute("SELECT id,password FROM users WHERE email=?", (email,)).fetchone()
     if not row or not hmac.compare_digest(row["password"], derived):
-        raise APIError(status, "invalid credentials")
+        raise APIError(401, "invalid credentials")
     return row["id"]
 
 
-def _issue_code(db, user):
-    secret = secrets.token_hex(20)
-    db.execute(
-        """INSERT INTO recovery_codes VALUES(?,?)
-        ON CONFLICT(user) DO UPDATE SET digest=excluded.digest""",
-        (user, fingerprint("recovery/" + secret)),
-    )
-    return {"recovery_code": "-".join(secret[i : i + 8] for i in range(0, len(secret), 8))}
-
-
-def replace_code(service, token, data, address):
-    fields(data, {"password"})
-    with service.store.connection() as db:
-        email = session(db, token, service.now())["email"]
-    _limit(service, address, email)
-    derived = _derive_password(service, email, data["password"])
+def request_reset(service, data, address, *, enabled):
+    fields(data, {"email"})
+    email = _email(data["email"])
+    _limit(service, address, email, bucket="forgot", maximum=3)
+    if not enabled:
+        raise APIError(503, "Password reset emails are temporarily unavailable.")
+    now = service.now()
     with service.store.connection(write=True) as db:
-        actor = session(db, token, service.now())
-        user = _verified_user(db, actor["email"], derived, status=403)
-        return _issue_code(db, user)
+        if db.execute(
+            "SELECT 1 FROM password_resets WHERE next_at IS NOT NULL LIMIT 1 OFFSET 255"
+        ).fetchone():
+            raise APIError(503, "Password reset emails are temporarily unavailable.")
+        # Queue the same write for unknown addresses, without storing the submitted email.
+        db.execute(
+            """INSERT INTO password_resets(user,expires,next_at)
+            VALUES((SELECT id FROM users WHERE email=?),?,?)""",
+            (email, now + 1800, now),
+        )
+    return {"ok": True}
 
 
 def reset_password(service, data, address):
-    fields(data, {"email", "code", "password"})
-    email = _email(data["email"])
-    _limit(service, address, email, bucket="reset")
-    code = data["code"]
-    if not isinstance(code, str) or len(code) > 100:
-        raise APIError(401, "Invalid email or recovery code.")
-    digest = fingerprint("recovery/" + code.strip().replace("-", "").lower())
+    fields(data, {"token", "password"})
+    token = data["token"]
+    invalid = "This reset link is invalid or has expired. Request a new link."
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise APIError(400, invalid)
+    digest = fingerprint("reset/" + token)
+    _limit(service, address, digest, bucket="reset")
     salt = secrets.token_bytes(16)
     derived = _hash(data["password"], salt)
     with service.store.connection(write=True) as db:
         row = db.execute(
-            """DELETE FROM recovery_codes
-            WHERE user=(SELECT id FROM users WHERE email=?) AND digest=? RETURNING user""",
-            (email, digest),
+            "SELECT user FROM password_resets WHERE digest=? AND expires>?",
+            (digest, service.now()),
         ).fetchone()
         if not row:
-            raise APIError(401, "Invalid email or recovery code.")
+            raise APIError(400, invalid)
         user = row["user"]
+        db.execute("DELETE FROM password_resets WHERE user=?", (user,))
         db.execute("UPDATE users SET salt=?,password=? WHERE id=?", (salt, derived, user))
         db.execute("DELETE FROM sessions WHERE user=?", (user,))
-        return _issue_code(db, user)
+    return {"ok": True}
+
+
+def _set_profile(db, user, name):
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.isprintable():
+        raise ValueError("display name must be 1 to 80 printable characters")
+    db.execute(
+        """INSERT INTO user_profiles VALUES(?,?)
+        ON CONFLICT(user) DO UPDATE SET display_name=excluded.display_name""",
+        (user, name.strip()),
+    )
+    return {"display_name": name.strip()}
 
 
 def authenticate(service, action, data, address):
-    fields(data, {"email", "password"}, {"organization"})
+    fields(
+        data,
+        {"email", "password"},
+        {"organization", "display_name"} if action == "signup" else {"organization"},
+    )
     email = _email(data["email"])
     _limit(service, address, email)
     if action == "signup":
@@ -176,7 +197,9 @@ def authenticate(service, action, data, address):
                 raise APIError(409, "account already exists") from exc
             db.execute("INSERT INTO organizations VALUES(?,?)", (org, name))
             db.execute("INSERT INTO members VALUES(?,?,'owner')", (org, user))
-            return _new_session(db, user, org, service.now()) | _issue_code(db, user)
+            if "display_name" in data:
+                _set_profile(db, user, data["display_name"])
+            return _new_session(db, user, org, service.now())
     derived = _derive_password(service, email, data["password"])
     org = data.get("organization")
     if org is not None:
@@ -195,9 +218,10 @@ def authenticate(service, action, data, address):
 
 def session(db, token, now):
     row = db.execute(
-        """SELECT s.user,s.org,m.role,u.email,o.name FROM sessions s
+        """SELECT s.user,s.org,m.role,u.email,o.name,p.display_name FROM sessions s
         JOIN members m ON m.org=s.org AND m.user=s.user JOIN users u ON s.user=u.id
-        JOIN organizations o ON o.id=s.org WHERE s.digest=? AND s.expires>?""",
+        JOIN organizations o ON o.id=s.org LEFT JOIN user_profiles p ON p.user=s.user
+        WHERE s.digest=? AND s.expires>?""",
         (fingerprint(token), now),
     ).fetchone()
     if not row:
@@ -251,6 +275,9 @@ def manage(service, token, method, path, data):
                 user,
             )
             return 200, actor
+        if method == "POST" and path == ["auth", "profile"]:
+            fields(data, {"display_name"})
+            return 200, _set_profile(db, user, data["display_name"])
         if method == "POST" and path == ["auth", "switch"]:
             fields(data, {"organization"})
             target = label(data["organization"])

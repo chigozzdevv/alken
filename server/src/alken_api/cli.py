@@ -13,7 +13,7 @@ from wsgiref.simple_server import WSGIServer, make_server
 from alken.chain.evidence import Pending
 from alken.markets import Archive
 
-from . import operator
+from . import operator, reset_mail
 from .archive import prepare_pending, retry_comparisons, settle_pending
 from .http import application
 from .recurrence import schedule_pending
@@ -36,7 +36,7 @@ def periodic(stop, seconds, task, *args):
         stop.wait(seconds)
 
 
-def main(argv=None):
+def main(argv=None, *, sender_factory=reset_mail.smtp_sender):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="alken-customer.sqlite", help="customer database path")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -108,9 +108,14 @@ def main(argv=None):
         parser.exit(1, str(error) + "\n")
     stop = threading.Event()
     archive = Archive(args.archive) if args.archive else None
-    app = application(service, replay=LoadReplay(archive) if archive else None)
+    sender = sender_factory()
+    app = application(
+        service, replay=LoadReplay(archive) if archive else None, reset_enabled=sender is not None
+    )
     with make_server(args.host, args.port, app, server_class=ConcurrentServer) as server:
         tasks = [(1, service.advance), (1, send_next, service), (30, schedule_pending, service)]
+        if sender:
+            tasks.append((1, reset_mail.send_next, service, sender))
         if archive:
             tasks.extend(
                 [

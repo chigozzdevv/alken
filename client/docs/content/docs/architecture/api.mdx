@@ -9,21 +9,24 @@ Alken returns recommendations and modeled results. The operator decides whether 
 
 ## Accounts and teams
 
-The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remote requests. Use `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Account and team management requires a session.
+The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remote requests. Use `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Signup, login and password resets work without a session. Profile and team management require a session.
 
 | Request | How to use it |
 | --- | --- |
-| `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account |
+| `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account. Optionally include `display_name` (1–80 printable characters) |
 | `POST /v1/auth/login` | Send `email` and `password`. Both signup and login return a 12-hour session `token` |
-| `POST /v1/auth/recovery-code` | Send the current `password` with a valid session to replace the saved recovery code |
-| `POST /v1/auth/reset-password` | Send `email`, `code` and a new `password` to reset access and revoke all sessions for that user |
-| `GET /v1/auth/session` | Read your role and memberships in `organizations` |
+| `POST /v1/auth/forgot-password` | Send `email` to request a reset link. Accepted requests return `202` whether or not the account exists |
+| `POST /v1/auth/reset-password` | Send the reset link’s `token` and a new `password` (12–256 characters) in the JSON body |
+| `GET /v1/auth/session` | Read your `display_name` (null if unset), role and memberships in `organizations` |
+| `POST /v1/auth/profile` | Send `display_name` to update your full name across organizations |
 | `POST /v1/auth/switch` | Send the membership’s `org` ID as `organization`. Replace your token with the returned one. Its expiry stays the same |
 | `POST /v1/auth/logout` | End the current session |
 | `GET /v1/team` | List members and roles |
 | `POST /v1/team/accept` | Send the invitation `token` to receive a session for the inviting organization |
 
-Signup and password resets return a single-use `recovery_code`. Store it in a password manager. The [workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows it once. If you lose the code while you still know your password, generate a replacement in Settings. Use [Forgot password](https://alken-app.144-91-113-54.sslip.io/recover) to redeem a saved code.
+Choose [Forgot password](https://alken-app.144-91-113-54.sslip.io/recover) or **Settings → Profile → Send reset link**. The newest email link works once and expires 30 minutes after the request. The workspace reads the token from the URL fragment and removes it from the address bar. Changing the password revokes all sessions and reset links for that user. Log in again with the new password.
+
+An invalid, expired or used link returns `400`. Wait before retrying a rate-limited request (`429`). If email delivery is unconfigured or the queue is full, the request returns `503`.
 
 Viewers can read customer data. Editors and organization API keys can also manage assets, submit jobs and run replays. Only owners can perform the following actions.
 

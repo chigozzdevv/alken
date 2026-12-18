@@ -834,6 +834,10 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/v1/auth/signup` | Create an owner account with `email`, `password`, `organization` and optional `display_name` |
+| POST | `/v1/auth/profile` | Update the signed-in user’s `display_name` |
+| POST | `/v1/auth/forgot-password` | Request a single-use reset link by `email` |
+| POST | `/v1/auth/reset-password` | Set a new `password` using the reset link’s `token` |
 | POST | `/v1/assets` | Register equipment limits and supported location |
 | GET | `/v1/assets/{id}` | Read the asset and its status |
 | DELETE | `/v1/assets/{id}` | Stop future scheduling |
@@ -876,7 +880,7 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. The workspace groups totals by currency and excludes incomplete comparisons.
 
-Save the one-time recovery code at signup. A signed-in user can replace it in Settings by confirming their password. Resetting a password consumes the code, ends all of that user's sessions and issues a new code. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
+In **Settings → Profile**, you can edit your full name or request a password reset email. If you’re signed out, choose **Forgot password?** on the login page. Open the most recent link within 30 minutes and set a new password. This signs you out on every device and invalidates all outstanding reset links. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
 
 ### 25. Development workflow
 
@@ -896,6 +900,10 @@ Follow the [quick start](README.md#run-locally) from the repository root. The [n
 For a [historical replay](client/docs/content/docs/architecture/data.mdx#historical-replay), collect complete operator reports first. To include replay in the customer browser tests, set `ALKEN_REPLAY_ARCHIVE` to an absolute archive path and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy.
 
 **Web configuration.** The web server forwards `/customer` requests to `/v1` at `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`). The session cookie is HTTP-only and scoped to `/customer`. Behind a reverse proxy, set `ALKEN_WEB_ORIGIN` to the exact public HTTPS origin without a trailing slash at build time and runtime. Set `ALKEN_NETWORK_ORIGIN` and `NEXT_PUBLIC_DOCS_URL` at build time to override the public results feed and documentation URL.
+
+**Password reset email.** Set the same `ALKEN_WEB_ORIGIN` on the customer API. Configure `ALKEN_SMTP_HOST`, `ALKEN_SMTP_FROM` (a verified sender address), `ALKEN_SMTP_USER` and `ALKEN_SMTP_PASSWORD` before starting `alken-api serve`. The default `ALKEN_SMTP_PORT` is `587` with STARTTLS. Port `465` uses implicit TLS. Keep credentials in the API service’s secret store.
+
+For [Resend over SMTP](https://resend.com/docs/send-with-smtp), set `ALKEN_SMTP_HOST=smtp.resend.com`, `ALKEN_SMTP_USER=resend` and `ALKEN_SMTP_PASSWORD` to a sending API key. Use an address on your verified domain for `ALKEN_SMTP_FROM`.
 
 The [container deployment](deploy/web/compose.yaml) uses a private Docker network shared with the HTTPS proxy and public results service. `ALKEN_API_SOCKET` selects a Unix socket connected to the registry on loopback. The proxy overwrites `X-Real-IP` before the web server forwards the address for authentication limits. Keep the registry and socket private.
 

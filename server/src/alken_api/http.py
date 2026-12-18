@@ -91,7 +91,7 @@ def _market_route(path, replay, now, query):
             raise APIError(404, "route not found")
 
 
-def application(service, *, replay=None):
+def application(service, *, replay=None, reset_enabled=False):
     def route(env):
         method = env["REQUEST_METHOD"]
         path = env["PATH_INFO"].split("/")
@@ -113,8 +113,10 @@ def application(service, *, replay=None):
             if rest[1] in ("signup", "login"):
                 response = accounts.authenticate(service, rest[1], _body(env), address)
                 return (201 if rest[1] == "signup" else 200), response
-            if rest[1] == "recovery-code":
-                return 200, accounts.replace_code(service, token, _body(env), address)
+            if rest[1] == "forgot-password":
+                return 202, accounts.request_reset(
+                    service, _body(env), address, enabled=reset_enabled
+                )
             if rest[1] == "reset-password":
                 return 200, accounts.reset_password(service, _body(env), address)
         if rest and rest[0] in ("team", "auth", "organization", "keys"):

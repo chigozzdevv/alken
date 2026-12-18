@@ -1,5 +1,6 @@
 """Run the customer browser tests against an isolated instance of the API."""
 
+import json
 import os
 import sqlite3
 import sys
@@ -29,7 +30,15 @@ def serve(directory, port):
         with sqlite3.connect(source + "?mode=ro", uri=True) as src, sqlite3.connect(archive) as dst:
             src.backup(dst)
         args.extend(["--archive", str(archive)])
-    main(args)
+    mailbox = os.getenv("ALKEN_TEST_MAILBOX")
+    origin = os.getenv("ALKEN_WEB_ORIGIN", "http://127.0.0.1:3328")
+
+    def capture(email, token):
+        fd = os.open(mailbox, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a", encoding="utf8") as out:
+            out.write(json.dumps({"to": email, "url": f"{origin}/recover#token={token}"}) + "\n")
+
+    main(args, sender_factory=lambda: capture if mailbox else None)
 
 
 if __name__ == "__main__":
