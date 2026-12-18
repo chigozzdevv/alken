@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from urllib.parse import parse_qs
 
-from alken.rounds import as_day
+from alken.rounds import as_day, intervals
 
 from .errors import APIError
 
@@ -57,6 +57,7 @@ def _job(row):
         "job": row["id"],
         "asset": row["asset"],
         "day": row["day"],
+        "start": intervals(row["day"], scenario["market"], row["mechanism"])[0],
         "mechanism": row["mechanism"],
         "market": scenario["market"],
         "template": scenario["template"],

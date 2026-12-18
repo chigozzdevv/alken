@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from alken.evaluation import read_series
 from alken.markets.history import editions
@@ -111,6 +112,18 @@ def prices_for_day(archive, market, day, mechanism, now):
             "Contains BMRS data © Elexon Limited copyright and database right 2026."
         )
     return result
+
+
+def latest_prices(archive, market, mechanism, now):
+    today = now.astimezone(ZoneInfo(MARKETS[market].timezone)).date()
+    for offset in range(8):
+        day = (today - timedelta(days=offset)).isoformat()
+        try:
+            return prices_for_day(archive, market, day, mechanism, now)
+        except APIError as exc:
+            if exc.status != 503:
+                raise
+    raise APIError(503, "No complete price report in the past week.")
 
 
 def calendar(market, day):

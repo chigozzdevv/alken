@@ -7,13 +7,14 @@ import unittest
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from alken.markets import Archive, normalized
 from alken.protocol import canonical
 from alken.rounds import for_market, intervals
-from alken_api import CustomerService
-from alken_api.http import application
+from alken_api import CustomerService, accounts
+from alken_api.http import _client_address, application
 from alken_api.recurrence import schedule_pending
 from alken_api.replay import LoadReplay
 from ranking_helpers import qualified
@@ -106,6 +107,85 @@ class Workspace(unittest.TestCase):
             dump = " ".join(db.iterdump())
         for value in [token, key["key"], "a test password"]:
             self.assertNotIn(value, dump)
+
+    def test_recovery_replaces_code_and_revokes_sessions_across_organizations(self):
+        email = "member@example.com"
+        original = {"email": email, "password": "a test password"}
+        signup = self.call("POST", "auth/signup", original | {"organization": "Wind"}, expected=201)
+        member = signup["token"]
+        owner = self.signup("owner@example.com")
+        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
+        code = signup["recovery_code"]
+        with self.service.store.connection() as db:
+            dump = " ".join(db.iterdump())
+        self.assertNotIn(code.replace("-", ""), dump)
+        self.assertNotIn(code, dump)
+        self.assertNotIn("recovery_code", self.call("GET", "auth/session", token=member))
+        reset = {"email": email.upper(), "password": "a new password", "code": code}
+        self.call("POST", "auth/reset-password", reset | {"password": "short"}, expected=422)
+        reply = self.call("POST", "auth/reset-password", reset, token="")
+        self.assertNotIn("token", reply)
+        self.assertNotEqual(reply["recovery_code"], code)
+        for token in (member, viewer):
+            self.call("GET", "auth/session", token=token, expected=401)
+        self.call("GET", "auth/session", token=owner)
+        self.call("POST", "auth/reset-password", reset, expected=401)
+        self.call("POST", "auth/login", original, expected=401)
+        updated = original | {"password": reset["password"]}
+        login = self.call("POST", "auth/login", updated)
+        self.assertNotIn("recovery_code", login)
+        self.call("GET", "auth/session", token=login["token"])
+        self.call("POST", "auth/reset-password", reset | {"code": reply["recovery_code"]})
+
+    def test_replace_recovery_code_requires_session_and_password(self):
+        email = "existing@example.com"
+        token = self.signup(email)
+        with self.service.store.connection(write=True) as db:
+            db.execute("DELETE FROM recovery_codes")
+        path = "auth/recovery-code"
+        proof = {"password": "a test password"}
+        self.call("POST", path, proof, self.key, 401)
+        self.call("POST", path, {"password": "wrong password"}, token, 403)
+        previous = self.call("POST", path, proof, token)["recovery_code"]
+        code = self.call("POST", path, proof, token)["recovery_code"]
+        self.assertNotEqual(previous, code)
+        self.call("POST", path, {"password": "wrong password"}, token, 403)
+        path = "auth/reset-password"
+        reset = {"email": email, "password": "a new password", "code": previous}
+        invalid = self.call("POST", path, reset, expected=401)
+        unknown = reset | {"email": "unknown@example.com", "code": code}
+        self.assertEqual(invalid, self.call("POST", path, unknown, expected=401))
+        self.call("POST", path, reset | {"code": code})
+
+    def test_login_cannot_finish_with_stale_password_after_reset(self):
+        login = {"email": "member@example.com", "password": "a test password"}
+        signup = self.call("POST", "auth/signup", login | {"organization": "Plant"}, expected=201)
+        derive = accounts._derive_password
+
+        def reset_during_login(*args):
+            result = derive(*args)
+            reset = login | {"password": "a new password", "code": signup["recovery_code"]}
+            self.call("POST", "auth/reset-password", reset)
+            return result
+
+        with patch.object(accounts, "_derive_password", side_effect=reset_during_login):
+            self.call("POST", "auth/login", login, expected=401)
+        self.call("POST", "auth/login", login | {"password": "a new password"})
+
+    def test_reset_throttles_requests_and_trusts_only_local_proxy(self):
+        forwarded = {"HTTP_X_ALKEN_ADDRESS": "203.0.113.9"}
+        self.assertEqual(_client_address(forwarded | {"REMOTE_ADDR": "::1"}), "203.0.113.9")
+        remote = "198.51.100.2"
+        self.assertEqual(_client_address(forwarded | {"REMOTE_ADDR": remote}), remote)
+        local = {"REMOTE_ADDR": "127.0.0.1", "HTTP_X_ALKEN_ADDRESS": "not-an-address"}
+        self.assertEqual(_client_address(local), "127.0.0.1")
+        invalid = {"email": "test@example.com", "password": "too short", "code": "wrong"}
+        self.signup(invalid["email"])
+        for _ in range(10):
+            self.call("POST", "auth/reset-password", invalid, expected=422)
+        self.call("POST", "auth/reset-password", invalid, expected=429)
+        self.call("POST", "auth/login", {"email": invalid["email"], "password": "a test password"})
 
     def test_invitation_is_single_use_and_access_ends_on_removal(self):
         owner = self.signup("owner@example.com")
@@ -250,12 +330,14 @@ class Workspace(unittest.TestCase):
         self.assertEqual(len(self.call("GET", "markets")), 6)
         query = f"markets/caiso/prices/{DAY}/day-ahead"
         self.call("GET", query, expected=503)
+        self.call("GET", "markets/caiso/latest/day-ahead", expected=503)
         self.call("GET", f"markets/gb/prices/{DAY}/day-ahead", expected=422)
         payload = {"day": DAY, "mechanism": DA, "inputs": INPUT, "spec": SPEC}
         self.call("POST", "replay/assets", payload, expected=409)
         self.now += timedelta(days=5)
         revised = self.report(DAY)
         prices = self.call("GET", query)
+        self.assertEqual(self.call("GET", "markets/caiso/latest/day-ahead"), prices)
         self.assertEqual(prices["negative_intervals"], 4)
         self.assertEqual(prices["source"]["digest"], revised)
         self.report("2026-12-22")

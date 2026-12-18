@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY, name TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS users(
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt BLOB NOT NULL, password BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recovery_codes(
+    user TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, digest TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members(
     org TEXT REFERENCES organizations(id), user TEXT REFERENCES users(id),
     role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')), PRIMARY KEY(org,user)
@@ -73,11 +76,11 @@ def _new_session(db, user, org, now, *, expires=None):
     return {"token": token, "organization": org, "expires_at": datetime.fromtimestamp(expires, UTC)}
 
 
-def _limit(service, address, email):
+def _limit(service, address, email, *, bucket="email"):
     now = service.now()
     with service.store.connection(write=True) as db:
         db.execute("DELETE FROM auth_limits WHERE until<=?", (now,))
-        for value, maximum in (("ip/" + address, 60), ("email/" + email, 10)):
+        for value, maximum in (("ip/" + address, 60), (bucket + "/" + email, 10)):
             row = db.execute(
                 """INSERT INTO auth_limits VALUES(?,1,?)
                 ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts""",
@@ -87,16 +90,79 @@ def _limit(service, address, email):
                 raise APIError(429, "too many attempts, try again later")
 
 
-def authenticate(service, action, data, address):
-    fields(data, {"email", "password"}, {"organization"})
-    email = data["email"]
+def _email(email):
     if (
         not isinstance(email, str)
         or len(email) > 240
         or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
     ):
         raise ValueError("valid email required")
-    email = email.casefold()
+    return email.casefold()
+
+
+def _derive_password(service, email, password):
+    with service.store.connection() as db:
+        row = db.execute("SELECT salt FROM users WHERE email=?", (email,)).fetchone()
+    return _hash(password, row["salt"] if row else bytes(16))
+
+
+def _verified_user(db, email, derived, status=401):
+    # A reset may have committed while scrypt was running outside the write transaction.
+    row = db.execute("SELECT id,password FROM users WHERE email=?", (email,)).fetchone()
+    if not row or not hmac.compare_digest(row["password"], derived):
+        raise APIError(status, "invalid credentials")
+    return row["id"]
+
+
+def _issue_code(db, user):
+    secret = secrets.token_hex(20)
+    db.execute(
+        """INSERT INTO recovery_codes VALUES(?,?)
+        ON CONFLICT(user) DO UPDATE SET digest=excluded.digest""",
+        (user, fingerprint("recovery/" + secret)),
+    )
+    return {"recovery_code": "-".join(secret[i : i + 8] for i in range(0, len(secret), 8))}
+
+
+def replace_code(service, token, data, address):
+    fields(data, {"password"})
+    with service.store.connection() as db:
+        email = session(db, token, service.now())["email"]
+    _limit(service, address, email)
+    derived = _derive_password(service, email, data["password"])
+    with service.store.connection(write=True) as db:
+        actor = session(db, token, service.now())
+        user = _verified_user(db, actor["email"], derived, status=403)
+        return _issue_code(db, user)
+
+
+def reset_password(service, data, address):
+    fields(data, {"email", "code", "password"})
+    email = _email(data["email"])
+    _limit(service, address, email, bucket="reset")
+    code = data["code"]
+    if not isinstance(code, str) or len(code) > 100:
+        raise APIError(401, "Invalid email or recovery code.")
+    digest = fingerprint("recovery/" + code.strip().replace("-", "").lower())
+    salt = secrets.token_bytes(16)
+    derived = _hash(data["password"], salt)
+    with service.store.connection(write=True) as db:
+        row = db.execute(
+            """DELETE FROM recovery_codes
+            WHERE user=(SELECT id FROM users WHERE email=?) AND digest=? RETURNING user""",
+            (email, digest),
+        ).fetchone()
+        if not row:
+            raise APIError(401, "Invalid email or recovery code.")
+        user = row["user"]
+        db.execute("UPDATE users SET salt=?,password=? WHERE id=?", (salt, derived, user))
+        db.execute("DELETE FROM sessions WHERE user=?", (user,))
+        return _issue_code(db, user)
+
+
+def authenticate(service, action, data, address):
+    fields(data, {"email", "password"}, {"organization"})
+    email = _email(data["email"])
     _limit(service, address, email)
     if action == "signup":
         name = label(data.get("organization"))
@@ -110,24 +176,21 @@ def authenticate(service, action, data, address):
                 raise APIError(409, "account already exists") from exc
             db.execute("INSERT INTO organizations VALUES(?,?)", (org, name))
             db.execute("INSERT INTO members VALUES(?,?,'owner')", (org, user))
-            return _new_session(db, user, org, service.now())
-    with service.store.connection() as db:
-        row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
-    derived = _hash(data["password"], row["salt"] if row else bytes(16))
-    if not row or not hmac.compare_digest(row["password"], derived):
-        raise APIError(401, "invalid credentials")
+            return _new_session(db, user, org, service.now()) | _issue_code(db, user)
+    derived = _derive_password(service, email, data["password"])
     org = data.get("organization")
     if org is not None:
         org = label(org)
     with service.store.connection(write=True) as db:
+        user = _verified_user(db, email, derived)
         selected = db.execute(
             """SELECT org FROM members WHERE user=? AND (? IS NULL OR org=?)
             ORDER BY role='owner' DESC,org LIMIT 1""",
-            (row["id"], org, org),
+            (user, org, org),
         ).fetchone()
         if not selected:
             raise APIError(403, "organization unavailable")
-        return _new_session(db, row["id"], selected["org"], service.now())
+        return _new_session(db, user, selected["org"], service.now())
 
 
 def session(db, token, now):

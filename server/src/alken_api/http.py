@@ -3,15 +3,28 @@
 import json
 import logging
 from http import HTTPStatus
+from ipaddress import ip_address
 from urllib.parse import parse_qs
 
 from . import access, accounts, portfolio, recurrence
 from . import replay as replay_api
 from .backtest import replay_asset
-from .markets import calendar, catalog, price_history, prices_for_day
+from .markets import calendar, catalog, latest_prices, price_history, prices_for_day
 from .service import APIError
 from .store import encode
 from .validation import RISK_SETTINGS
+
+
+def _client_address(env):
+    peer = env.get("REMOTE_ADDR", "local")
+    forwarded = env.get("HTTP_X_ALKEN_ADDRESS")
+    if forwarded:
+        try:
+            if ip_address(peer).is_loopback:
+                return str(ip_address(forwarded))
+        except ValueError:
+            pass
+    return peer
 
 
 def _object(pairs):
@@ -65,6 +78,8 @@ def _market_route(path, replay, now, query):
             raise APIError(503, "market archive unavailable")
         case ["markets", market, "prices", day, mechanism]:
             return prices_for_day(replay.archive, market, day, mechanism, now)
+        case ["markets", market, "latest", mechanism]:
+            return latest_prices(replay.archive, market, mechanism, now)
         case ["markets", market, "history", mechanism]:
             options = parse_qs(query, strict_parsing=True, max_num_fields=2)
             if set(options) != {"from", "to"}:
@@ -89,15 +104,19 @@ def application(service, *, replay=None):
             return 200, service.leaderboard()
         if method == "GET" and len(rest) == 3 and rest[0] == "customers":
             return 200, service.public_assets("/".join(rest[1:]))
-        if method == "POST" and rest in (["auth", "signup"], ["auth", "login"]):
-            response = accounts.authenticate(
-                service, rest[1], _body(env), env.get("REMOTE_ADDR", "local")
-            )
-            return (201 if rest[1] == "signup" else 200), response
         token = env.get("HTTP_X_API_KEY")
         auth = env.get("HTTP_AUTHORIZATION", "")
         if auth.startswith("Bearer "):
             token = auth[7:]
+        if method == "POST" and len(rest) == 2 and rest[0] == "auth":
+            address = _client_address(env)
+            if rest[1] in ("signup", "login"):
+                response = accounts.authenticate(service, rest[1], _body(env), address)
+                return (201 if rest[1] == "signup" else 200), response
+            if rest[1] == "recovery-code":
+                return 200, accounts.replace_code(service, token, _body(env), address)
+            if rest[1] == "reset-password":
+                return 200, accounts.reset_password(service, _body(env), address)
         if rest and rest[0] in ("team", "auth", "organization", "keys"):
             data = _body(env) if method in ("PUT", "POST") and rest != ["auth", "logout"] else {}
             return accounts.manage(service, token, method, rest, data)
