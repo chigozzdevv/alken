@@ -10,7 +10,7 @@
   --line: #e3e3e3;
   --paper: #fafafa;
   --deep: #303030;
-  --nav: 70px;
+  --nav: 62px;
   --w: min(89.6%, 1560px);
   color-scheme: light;
 }
@@ -187,13 +187,15 @@ button:active,
 }
 .bar {
   height: 100%;
-  gap: 26px;
+  gap: 21px;
 }
 .bar nav {
   flex: 1;
-  gap: clamp(22px, 2.2vw, 40px);
+  gap: clamp(20px, 1.8vw, 30px);
 }
-.bar nav a:first-child,
+.bar nav a:first-child {
+  margin-left: clamp(14px, 2.4vw, 42px);
+}
 .bar .login {
   margin-left: auto;
 }
@@ -205,8 +207,8 @@ button:active,
   letter-spacing: -0.015em;
 }
 .bar .signup {
-  padding-inline: 20px;
-  border-block: 2px solid transparent;
+  padding-inline: 17px;
+  border-block: 4px solid transparent;
   background-clip: padding-box;
   border-radius: 7px;
 }
@@ -244,7 +246,7 @@ small {
 }
 @media (max-width: 860px) {
   :root {
-    --nav: 60px;
+    --nav: 56px;
   }
   .bar {
     gap: 15px;
@@ -255,7 +257,6 @@ small {
   .bar .signup {
     margin-left: auto;
     padding-inline: 16px;
-    border-block-width: 4px;
   }
   .menu {
     display: grid;
