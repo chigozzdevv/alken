@@ -10,6 +10,7 @@ test('overview separates portfolio outcomes from published market data', async (
   await page.getByLabel('Password').fill(randomUUID());
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
+  await expect(page).toHaveTitle('Overview · Alken');
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
   await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveAttribute(
     'aria-current',
@@ -49,6 +50,7 @@ test('overview separates portfolio outcomes from published market data', async (
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeFocused();
   await page.getByRole('link', { name: 'Explore prices' }).click();
   await expect(page.getByLabel('Product')).toHaveValue('day-ahead');
+  await expect(page).toHaveTitle('Market prices · Alken');
   if (report) await expect(page.getByLabel('Operating day')).toHaveValue(report);
   expect((await page.request.get('/customer/customers/2026-12-16/day-ahead-1')).status()).toBe(404);
   expect((await page.request.get('/customer/planner/jobs')).status()).toBe(404);

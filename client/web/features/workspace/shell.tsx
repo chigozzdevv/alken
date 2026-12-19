@@ -95,13 +95,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('keydown', close);
   }, [menuOpen]);
   useEffect(() => {
-    const section = path.split('/')[2] ?? '';
-    const title = path.endsWith('/new')
-      ? section === 'assets'
-        ? 'Add equipment'
-        : 'Request a schedule'
-      : (tools.find(([slug]) => slug === section)?.[1] ?? 'Workspace');
-    document.title = title + ' · Alken';
     showMenu(false);
   }, [path]);
   const user = session.data;

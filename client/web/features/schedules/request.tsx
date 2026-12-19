@@ -381,14 +381,14 @@ function OperatingDay({
                   <p>
                     Input deadline · {marketTime(cutoff, zone)} · {timeLeft(cutoff, now)}
                     {zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
-                      <small>
-                        {' '}
-                        ({marketTime(cutoff, Intl.DateTimeFormat().resolvedOptions().timeZone)} your
-                        time)
-                      </small>
+                      <>
+                        <br />
+                        Your time ·{' '}
+                        {marketTime(cutoff, Intl.DateTimeFormat().resolvedOptions().timeZone)}
+                      </>
                     )}
                     <br />
-                    Delivery · {marketTime(slot.delivery_at, zone)}
+                    Schedule expected · {marketTime(slot.delivery_at, zone)}
                   </p>
                 )}
                 {previous && (

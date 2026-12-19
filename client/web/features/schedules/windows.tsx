@@ -44,6 +44,7 @@ export function exportPlan(
     ['requested_battery_mw', plan.battery_mw],
     ['output_share', plan.output_share],
     ['modeled_battery_mw', applied?.battery_mw],
+    ['modeled_generation_mw', applied?.generation_mw],
     ['modeled_export_mw', applied?.export_mw],
   ].filter((entry): entry is [string, string[]] => Array.isArray(entry[1]));
   if (!series.length) return '';

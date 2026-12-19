@@ -196,6 +196,7 @@ export function IntervalDetails({
 }
 
 type PlanProps = {
+  showZone?: boolean;
   applied?: IntervalPlan;
   plan: IntervalPlan;
   minutes: number;
@@ -206,7 +207,7 @@ type PlanProps = {
 const battery = (mw: number) =>
   mw === 0 ? 'Idle' : (mw < 0 ? 'Charge ' : 'Discharge ') + axis.format(Math.abs(mw)) + ' MW';
 
-export function Plan({ plan, minutes, start, timeZone, applied }: PlanProps) {
+export function Plan({ plan, minutes, start, timeZone, applied, showZone = true }: PlanProps) {
   const clock = start && timeZone ? intervalClock(start, minutes, timeZone) : undefined;
   const columns: Column[] = [];
   const power = plan.net_mw ?? plan.battery_mw;
@@ -239,6 +240,12 @@ export function Plan({ plan, minutes, start, timeZone, applied }: PlanProps) {
       format: (v) => axis.format(v) + '%',
     });
   }
+  const requested = plan.battery_mw;
+  const modeled = applied?.battery_mw;
+  const changes =
+    Array.isArray(requested) && Array.isArray(modeled)
+      ? requested.filter((value, i) => Number(value) !== Number(modeled[i])).length
+      : 0;
   const count = columns[0]?.values.length;
   if (
     !count ||
@@ -251,10 +258,16 @@ export function Plan({ plan, minutes, start, timeZone, applied }: PlanProps) {
       {Array.isArray(plan.output_share) && (
         <p>
           Battery requests depend on available generation, stored energy and grid limits.
-          {applied?.battery_mw && ' The modeled power is what the result calculation used.'}
+          {modeled &&
+            (changes
+              ? ' The model adjusted ' +
+                changes +
+                (changes === 1 ? ' interval' : ' intervals') +
+                ' to stay within these limits. Results use the modeled power.'
+              : ' The model used the requested power in every interval.')}
         </p>
       )}
-      {clock && <small>Market time · {clock.zone}</small>}
+      {clock && showZone && <small>Market time · {clock.zone}</small>}
       {clock &&
         columns.map((column) => <IntervalChart key={column.label} {...column} clock={clock} />)}
       <IntervalDetails columns={columns} minutes={minutes} clock={clock} />
