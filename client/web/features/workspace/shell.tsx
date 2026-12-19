@@ -23,7 +23,6 @@ import {
   Settings,
   LogOut,
   ArrowUpRight,
-  Building2,
   UserRound,
   BookOpen,
   Menu,
@@ -140,45 +139,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </aside>
         <div className="workspace-body">
           <header>
-            <div className="workspace-identity">
-              <div className="organization-switch">
-                <Building2 size={17} aria-hidden />
-                {user.organizations.length > 1 ? (
-                  <select
-                    aria-label="Switch organization"
-                    value={user.org}
-                    disabled={action.busy}
-                    onChange={(event) => {
-                      const organization = event.currentTarget.value;
-                      if (organization === user.org) return;
-                      void action.run(async () => {
-                        await request('auth/switch', 'POST', { organization });
-                        location.replace('/dashboard');
-                      });
-                    }}
-                  >
-                    {user.organizations.map((org) => (
-                      <option key={org.org} value={org.org}>
-                        {org.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <b title={user.name}>{user.name}</b>
-                )}
+            <Link
+              className="workspace-profile"
+              href="/dashboard/settings#profile"
+              title={user.email}
+            >
+              <UserRound aria-hidden size={36} />
+              <div>
+                <b>{profileName}</b>
+                <span>{user.role}</span>
               </div>
-              <Link
-                className="workspace-profile"
-                href="/dashboard/settings#profile"
-                title={user.email}
-              >
-                <UserRound aria-hidden size={36} />
-                <div>
-                  <b>{profileName}</b>
-                  <span>{user.role}</span>
-                </div>
-              </Link>
-            </div>
+            </Link>
           </header>
           <main id="main" className="stack">
             <Feedback state={action} />

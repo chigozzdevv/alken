@@ -249,6 +249,10 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.goto('/dashboard/settings');
   await page.getByLabel('Invitation code').fill(code);
   await page.getByRole('button', { name: 'Join organization' }).click();
+  await page.waitForURL('**/dashboard');
+  await expect(page.locator('.workspace-profile span')).toHaveText('viewer');
+  await expect(switcher).toHaveCount(0);
+  await page.goto('/dashboard/settings');
   await expect(switcher.locator('option:checked')).toHaveText(invited);
   await page.goto('/dashboard/assets');
   await expect(page.getByText('North battery')).toBeVisible();
@@ -260,7 +264,7 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(switcher.locator('option:checked')).toHaveText(home);
+  await expect(switcher).toHaveCount(0);
   await page.getByRole('link', { name: 'View equipment' }).click();
   await expect(addAsset).toBeVisible();
   const otherTab = await page.context().newPage();
@@ -270,19 +274,22 @@ test('sign in with email and switch organizations by name without mixing access'
   const session = await page.request.get('/customer/auth/session');
   const oldScope = session.headers()['x-alken-workspace'];
   expect(oldScope).toBeTruthy();
+  await page.goto('/dashboard/settings');
   await switcher.selectOption({ label: invited });
-  await expect(page.locator('.workspace-identity span')).toHaveText('viewer');
+  await expect(page.locator('.workspace-profile span')).toHaveText('viewer');
   await expect(addAsset).toHaveCount(0);
-  await expect(otherTab.locator('.workspace-identity span')).toHaveText('viewer');
+  await expect(otherTab.locator('.workspace-profile span')).toHaveText('viewer');
   await expect(otherTab.getByLabel('Organization name')).toHaveCount(0);
   await otherTab.close();
   await page.goto('/dashboard/assets');
   await expect(page.getByText('North battery')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/settings');
+  await switcher.scrollIntoViewIfNeeded();
   await expect(switcher).toBeInViewport();
   await switcher.selectOption({ label: home });
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(switcher.locator('option:checked')).toHaveText(home);
+  await expect(switcher).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
@@ -295,7 +302,7 @@ test('sign in with email and switch organizations by name without mixing access'
     data: { name: 'Wrong workspace' },
   });
   expect(stale.status()).toBe(409);
-  await page.reload();
+  await page.goto('/dashboard/settings');
   await expect(switcher.locator('option:checked')).toHaveText(home);
   const target = await switcher.getByRole('option', { name: invited }).getAttribute('value');
   const switched = await page.request.post('/customer/auth/switch', {

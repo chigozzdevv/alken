@@ -187,44 +187,19 @@ summary {
   border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
-.workspace-identity,
-.organization-switch,
 .workspace-profile {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 10px;
+  min-height: 44px;
+  max-width: 32ch;
 }
-.workspace-identity {
-  gap: 20px;
-  max-width: 100%;
-}
-.workspace-identity b {
+.workspace-profile b {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.workspace-identity svg {
-  flex-shrink: 0;
-  color: var(--dim);
-}
-.organization-switch {
-  max-width: 30ch;
-}
-.organization-switch select {
-  field-sizing: content;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  padding-left: 8px;
-  font-weight: 550;
-  border: 0;
-  border-radius: 5px;
-  background-color: transparent;
-}
-.organization-switch select:hover {
-  background-color: #f3f3f3;
 }
 .workspace select:not([multiple]) {
   appearance: none;
@@ -242,17 +217,8 @@ summary {
     padding-right: 10px;
   }
 }
-.workspace-profile {
-  min-height: 44px;
-  max-width: 32ch;
-}
-.workspace-profile::before {
-  content: '';
-  height: 26px;
-  border-left: 1px solid var(--line);
-  margin-right: 10px;
-}
 .workspace-profile svg {
+  flex-shrink: 0;
   background: #edeff2;
   padding: 8px;
   border-radius: 50%;
@@ -495,22 +461,9 @@ th {
     gap: 5px;
     min-height: 60px;
   }
-  .workspace-identity {
-    font-size: 13px;
-    gap: 10px;
-  }
-  .organization-switch {
-    flex-shrink: 0;
-    max-width: 44%;
-  }
-  .organization-switch svg {
-    display: none;
-  }
   .workspace-profile {
+    font-size: 13px;
     gap: 7px;
-  }
-  .workspace-profile::before {
-    margin-right: 3px;
   }
   .workspace-profile svg {
     width: 32px;

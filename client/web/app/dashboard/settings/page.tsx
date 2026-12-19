@@ -248,6 +248,30 @@ export default function Settings() {
       <section className="panel stack">
         <h2>Organization</h2>
         <p>{user.name} · {user.role}</p>
+        {user.organizations.length > 1 && (
+          <label>
+            Switch organization
+            <select
+              aria-label="Switch organization"
+              value={user.org}
+              disabled={action.busy}
+              onChange={(event) => {
+                const organization = event.currentTarget.value;
+                if (organization === user.org) return;
+                void action.run(async () => {
+                  await request('auth/switch', 'POST', { organization });
+                  location.replace('/dashboard');
+                });
+              }}
+            >
+              {user.organizations.map((org) => (
+                <option key={org.org} value={org.org}>
+                  {org.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {owner && (
           <form
             className="filters"
@@ -267,9 +291,9 @@ export default function Settings() {
             <button disabled={action.busy} className="btn secondary">
               Save name
             </button>
-            <Feedback state={action} />
           </form>
         )}
+        <Feedback state={action} />
       </section>
       <Team owner={owner} />
       {owner && <ApiKeys />}

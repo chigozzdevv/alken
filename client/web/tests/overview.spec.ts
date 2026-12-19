@@ -16,7 +16,7 @@ test('overview separates portfolio outcomes from published market data', async (
   await expect(page.getByRole('heading', { name: 'Overview' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Add asset' })).toHaveCount(0);
   await expect(page.getByText('Save your recovery code')).toHaveCount(0);
-  await expect(page.locator('.workspace-body header')).toContainText('North Energy');
+  await expect(page.locator('.workspace-body header')).not.toContainText('North Energy');
   await expect(page.locator('.workspace-profile')).toContainText('Amina Bello');
   await expect(page.getByLabel('Overview market')).toHaveCSS('padding-right', '40px');
   await expect(page.getByRole('combobox', { name: 'Overview market' })).toHaveValue('caiso');
