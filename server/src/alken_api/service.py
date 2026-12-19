@@ -50,17 +50,20 @@ class CustomerService(Assets, Delivery, Proposals, Rankings, Settlement):
             )
         return token
 
-    def authenticate(self, token):
+    def authenticate(self, token, *, include_scope=False):
         if not isinstance(token, str) or not 1 <= len(token) <= 256:
             raise APIError(401, "API key required")
         with self.store.connection() as db:
             row = db.execute(
-                "SELECT role,subject FROM credentials WHERE digest=?",
-                (fingerprint(token),),
+                """SELECT c.role,c.subject,coalesce(p.scope,'manage') AS scope
+                FROM credentials c LEFT JOIN access_keys k ON c.digest=k.digest
+                LEFT JOIN key_permissions p ON p.id=k.id
+                WHERE c.digest=? AND (p.expires IS NULL OR p.expires>?)""",
+                (fingerprint(token), self.now()),
             ).fetchone()
         if row is None:
             raise APIError(401, "invalid API key")
-        return tuple(row)
+        return tuple(row) if include_scope else (row["role"], row["subject"])
 
     def subscribe(self, owner, url):
         if not isinstance(url, str) or url not in approved_callbacks(self, owner):
@@ -71,6 +74,7 @@ class CustomerService(Assets, Delivery, Proposals, Rankings, Settlement):
             existing = db.execute(
                 "SELECT id FROM webhooks WHERE owner=? AND url=?", (owner, url)
             ).fetchone()
+            db.execute("DELETE FROM webhook_requests WHERE owner=? AND url=?", (owner, url))
             if existing:
                 return {"id": existing[0]}
             sub_id = "wh_" + uuid4().hex

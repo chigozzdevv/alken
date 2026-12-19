@@ -5,6 +5,8 @@ import hmac
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .errors import APIError
+
 
 def callback_host(url):
     if not isinstance(url, str) or any(
@@ -85,3 +87,26 @@ def send_next(service, sender=post):
             (int(bool(sent)), service.now() + delay, *key),
         )
     return True
+
+
+def approval(service, owner, method, body):
+    with service.store.connection(write=method != "GET") as db:
+        if method == "POST":
+            url = body.get("url")
+            if not callback_host(url) or len(url) > 1024 or "?" in url:
+                raise APIError(422, "Use an HTTPS endpoint without passwords or query parameters.")
+            if url in approved_callbacks(service, owner):
+                raise APIError(409, "This address is already approved. Register your webhook.")
+            db.execute(
+                "INSERT OR REPLACE INTO webhook_requests VALUES(?,?,?)",
+                (owner, url, service.now()),
+            )
+        elif method == "DELETE":
+            db.execute("DELETE FROM webhook_requests WHERE owner=?", (owner,))
+        elif method != "GET":
+            raise APIError(405, "Method not allowed.")
+        row = db.execute("SELECT url FROM webhook_requests WHERE owner=?", (owner,)).fetchone()
+    if not row:
+        return 200, {"status": "none"}
+    approved = row[0] in approved_callbacks(service, owner)
+    return 200, {"status": "approved" if approved else "pending", "host": callback_host(row[0])}

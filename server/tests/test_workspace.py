@@ -30,6 +30,21 @@ FACTORY = {
 }
 
 
+def invite_member(test, email, role="viewer", owner=None):
+    invitation = test.call(
+        "POST", "team/invitations", {"email": email, "role": role}, token=owner, expected=201
+    )
+    test.assertNotIn("token", invitation)
+    sent = []
+    reset_mail.send_invitation(
+        test.service, lambda to, token, *, kind: sent.append((to, token, kind))
+    )
+    test.assertEqual(len(sent), 1)
+    to, token, kind = sent[0]
+    test.assertEqual((to, kind), (email.casefold(), "invite"))
+    return {**invitation, "token": token}
+
+
 class Workspace(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -93,7 +108,7 @@ class Workspace(unittest.TestCase):
         ]
         self.call("PUT", "organization", {"name": "Site"}, token)
         self.assertEqual(self.call("GET", "auth/session", token=token)["name"], "Site")
-        key = self.call("POST", "keys", {"name": "integration"}, token, 201)
+        key = self.call("POST", "keys", {"name": "integration", "scope": "manage"}, token, 201)
         self.call("GET", "keys", token=key["key"], expected=401)
         self.assertNotIn("key", self.call("GET", "keys", token=token)[0])
         self.call("POST", "assets", SPEC, key["key"], 201)
@@ -125,7 +140,7 @@ class Workspace(unittest.TestCase):
         member = signup["token"]
         self.call("POST", "auth/recovery-code", {"password": "a test password"}, member, 404)
         owner = self.signup("owner@example.com")
-        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        invite = invite_member(self, "member@example.com", owner=owner)
         viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
         reset = self.request_link(email.upper())
         with self.service.store.connection() as db:
@@ -235,7 +250,7 @@ class Workspace(unittest.TestCase):
             "token"
         ]
         self.assertEqual(self.call("GET", "auth/session", token=member)["display_name"], "Ada")
-        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        invite = invite_member(self, "member@example.com", owner=owner)
         viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
         for name in ("", "too\nlong", "X" * 81, None):
             self.call("POST", "auth/profile", {"display_name": name}, viewer, 422)
@@ -252,7 +267,7 @@ class Workspace(unittest.TestCase):
     def test_invitation_is_single_use_and_access_ends_on_removal(self):
         owner = self.signup("owner@example.com")
         viewer = self.signup("viewer@example.com")
-        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        invite = invite_member(self, "viewer@example.com", owner=owner)
         accepted = self.call("POST", "team/accept", {"token": invite["token"]}, viewer)["token"]
         self.call("POST", "team/accept", {"token": invite["token"]}, viewer, 404)
         self.call("POST", "assets", SPEC, owner, 201)
@@ -271,12 +286,12 @@ class Workspace(unittest.TestCase):
         equipment = self.call("POST", "assets", SPEC, owner, 201)["id"]
         member = self.signup("member@example.com")
         home = self.call("GET", "auth/session", token=member)
-        invite = self.call("POST", "team/invitations", {"role": "viewer"}, owner, 201)
+        invite = invite_member(self, "member@example.com", owner=owner)
         joined = self.call("POST", "team/accept", {"token": invite["token"]}, member)
         login = self.call(
             "POST", "auth/login", {"email": home["email"], "password": "a test password"}
         )
-        self.assertEqual(login["organization"], home["org"])
+        self.assertEqual(login["organization"], joined["organization"])
         session = self.call("GET", "auth/session", token=login["token"])
         self.assertEqual([m["name"] for m in session["organizations"]], ["alpha", "Plant"])
 
@@ -338,7 +353,11 @@ class Workspace(unittest.TestCase):
         self.assertEqual(len(self.call("GET", "jobs")), 2)
         self.call("PUT", self.rule, rule, self.foreign, 404)
         override = {**INPUT, "start_energy_mwh": 10}
-        manual = self.call("PUT", f"assets/{self.asset}/inputs/{DAY}/{DA}", override)
+        path = f"assets/{self.asset}/inputs/{DAY}/{DA}"
+        self.call("PUT", path, override, expected=409)
+        previous = self.call("GET", path)["current"]
+        self.assertTrue(previous["recurring"])
+        manual = self.call("PUT", path, {**override, "expected_revision": previous["revision"]})
         self.now += timedelta(days=1)
         service = CustomerService(self.service.store.path, clock=lambda: self.now)
         schedule_pending(service)
@@ -364,7 +383,12 @@ class Workspace(unittest.TestCase):
             {"inputs": INPUT, "start": DAY, "weekdays": [self.now.date().isoweekday()]},
             expected=200,
         )
-        self.call("PUT", self.rule, {"inputs": INPUT, "start": DAY})
+        previous = self.call("GET", "recurrences")[0]
+        self.call(
+            "PUT",
+            self.rule,
+            {"inputs": INPUT, "start": DAY, "expected_revision": previous["revision"]},
+        )
         self.now = for_market(DAY, "caiso", DA).commit_at
         self.call("DELETE", f"assets/{self.asset}")
         self.assertEqual(self.call("GET", "recurrences"), [])
@@ -449,11 +473,14 @@ class Workspace(unittest.TestCase):
                     for original in report["sources"]:
                         self.assertTrue(self.archive.read(original["sha256"]))
                     for kind in market["templates"]:
-                        spec = dict(
-                            market=name, location=location, template=kind, asset=assets[kind]
-                        )
+                        spec = {
+                            "market": name,
+                            "location": location,
+                            "template": kind,
+                            "asset": assets[kind],
+                        }
                         inputs = load if kind == "consumer" else INPUT
-                        data = dict(spec=spec, day=day, mechanism=product, inputs=inputs)
+                        data = {"spec": spec, "day": day, "mechanism": product, "inputs": inputs}
                         with self.subTest(template=kind):
                             self.check_replay(data, prices)
         self.assertEqual(self.call("GET", "jobs"), [])
@@ -535,7 +562,7 @@ class Workspace(unittest.TestCase):
         key = self.call("POST", "keys", {"name": "data"}, one, 201)
         self.call("DELETE", "keys/" + key["id"], token=two, expected=404)
         self.call("GET", "assets", token=key["key"])
-        invitation = self.call("POST", "team/invitations", {"role": "editor"}, one, 201)
+        invitation = invite_member(self, "other@example.com", "editor", one)
         self.call("DELETE", "team/invitations/" + invitation["id"], token=two, expected=404)
         self.call("DELETE", "team/invitations/" + invitation["id"], token=one)
         self.call("POST", "team/accept", {"token": invitation["token"]}, two, 404)

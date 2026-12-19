@@ -16,6 +16,7 @@ from alken_api.replay import LoadReplay
 from alken_api.validation import PUBLIC_CONSENT
 from ranking_helpers import qualified
 from test_customer_service import DA, DAY, INPUT, RT, SPEC
+from test_workspace import invite_member
 
 AUTOMATIC = {**INPUT, "planner_selection": "automatic"}
 
@@ -29,7 +30,7 @@ class PlannerAccessTests(unittest.TestCase):
         self.path = Path(temporary.name) / "registry.sqlite"
         self.service = CustomerService(self.path, clock=lambda: self.now)
         archive = Archive(self.path.with_name("market.sqlite"))
-        self.app = application(self.service, replay=LoadReplay(archive))
+        self.app = application(self.service, replay=LoadReplay(archive), reset_enabled=True)
         self.key = self.service.issue_key("customer", "org")
         self.asset = self.service.register_asset("org", SPEC)["id"]
         self.access = f"assets/{self.asset}/planner-access/{DA}"
@@ -217,12 +218,13 @@ class PlannerAccessTests(unittest.TestCase):
         path = f"assets/{asset}/planner-access/{DA}"
         members = {}
         for role in ("viewer", "editor"):
-            invite = self.call("POST", "team/invitations", {"role": role}, expected=201)
+            invite = invite_member(self, role + "@example.com", role)
             members[role] = self.call(
                 "POST", "team/accept", {"token": invite["token"]}, token=signup(role)
             )["token"]
         self.call("PUT", path, self.grant, token=members["editor"])
-        self.assertEqual(self.call("GET", path, token=members["viewer"]), self.grant)
+        self.call("GET", path, token=members["viewer"], expected=403)
+        self.assertEqual(self.call("GET", path, token=members["editor"]), self.grant)
         self.call("PUT", path, {"planners": []}, token=members["viewer"], expected=403)
         self.call("DELETE", path, token=members["viewer"], expected=403)
         self.assertEqual(self.call("DELETE", path), {"planners": []})
@@ -239,6 +241,13 @@ class PlannerAccessTests(unittest.TestCase):
             inputs = {**INPUT, **options}
             self.call("PUT", self.request, inputs, expected=422)
             self.call("PUT", self.recurrence, {"start": DAY, "inputs": inputs}, expected=422)
+        owner = self.call(
+            "POST",
+            "auth/signup",
+            {"email": "owner@example.com", "password": "a test password", "organization": "Plant"},
+            expected=201,
+        )["token"]
+        asset = self.call("POST", "assets", SPEC, token=owner, expected=201)["id"]
         for options in (
             {"risk_preference": "balanced"},
             {"max_loss_per_mw": 0},
@@ -248,8 +257,9 @@ class PlannerAccessTests(unittest.TestCase):
             inputs = {**INPUT, **options}
             self.call(
                 "PUT",
-                self.request,
+                f"assets/{asset}/inputs/{DAY}/{DA}",
                 {**inputs, "visibility": "public", "consent": PUBLIC_CONSENT},
+                token=owner,
                 expected=422,
             )
             self.call(
@@ -266,10 +276,16 @@ class PlannerAccessTests(unittest.TestCase):
             "unknown=1",
         ):
             self.call("GET", "planners?" + params, expected=422)
+        revision = None
         for preference in ("balanced", "conservative", "aggressive"):
             self.call("GET", f"planners?risk_preference={preference}&max_loss_per_mw=0")
-            self.call(
+            revision = self.call(
                 "PUT",
                 self.request,
-                {**AUTOMATIC, "risk_preference": preference, "max_loss_per_mw": 0},
-            )
+                {
+                    **AUTOMATIC,
+                    "risk_preference": preference,
+                    "max_loss_per_mw": 0,
+                    "expected_revision": revision,
+                },
+            )["input_revision"]

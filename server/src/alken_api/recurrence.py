@@ -7,8 +7,21 @@ from datetime import UTC, datetime, timedelta
 from alken.rounds import as_day, for_market
 
 from .errors import APIError
-from .store import encode
+from .store import digest, encode
 from .validation import PLANNER_SETTINGS, fields, operating_job
+
+
+def _matching_dates(rule, market, mechanism, now):
+    first = max(as_day(rule["start"]), datetime.fromtimestamp(now, UTC).date() + timedelta(days=1))
+    end = as_day(rule["end"]) if rule.get("end") else None
+    if for_market(first, market, mechanism).commit_at.timestamp() <= now:
+        first += timedelta(days=1)
+    for offset in range(21):
+        day = first + timedelta(days=offset)
+        if end and day > end:
+            break
+        if day.isoweekday() in rule["weekdays"]:
+            yield day
 
 
 def _validate(spec, mechanism, body, now):
@@ -38,24 +51,23 @@ def _validate(spec, mechanism, body, now):
         *PLANNER_SETTINGS,
     }:
         raise ValueError("publication and dated contracts cannot recur")
-    operating_job(spec, str(start), mechanism, inputs, "rule")
-    return {**body, "weekdays": sorted(days)}
+    rule = {**body, "weekdays": sorted(days)}
+    first = next(_matching_dates(rule, spec["market"], mechanism, now), None)
+    if not first:
+        raise ValueError("Choose a date range with a matching day before its deadline.")
+    operating_job(spec, str(first), mechanism, inputs, "rule")
+    return rule
 
 
 def _materialize(service, db, owner, asset, mechanism, rule):
+    if rule.get("paused"):
+        return
     spec = json.loads(service._asset(db, owner, asset)["spec"])
     now = service.now()
-    today = datetime.fromtimestamp(now, UTC).date()
-    for offset in range(1, 4):
-        day = today + timedelta(days=offset)
-        if (
-            day.isoweekday() not in rule["weekdays"]
-            or str(day) < rule["start"]
-            or str(day) > rule.get("end", "9999-12-31")
-        ):
-            continue
-        if for_market(day, spec["market"], mechanism).commit_at.timestamp() <= now:
-            continue
+    horizon = datetime.fromtimestamp(now, UTC).date() + timedelta(days=3)
+    for day in _matching_dates(rule, spec["market"], mechanism, now):
+        if day > horizon:
+            break
         if db.execute(
             "SELECT 1 FROM jobs WHERE asset=? AND day=? AND mechanism=?",
             (asset, str(day), mechanism),
@@ -65,7 +77,7 @@ def _materialize(service, db, owner, asset, mechanism, rule):
         db.execute("INSERT INTO recurring_jobs VALUES(?)", (added["job"],))
 
 
-def configure(service, owner, asset, mechanism, body):
+def configure(service, owner, asset, mechanism, body, *, expected_revision=None):
     with service.store.connection(write=True) as db:
         row = service._asset(db, owner, asset)
         if row["stopped"] is not None:
@@ -73,13 +85,36 @@ def configure(service, owner, asset, mechanism, body):
         now = service.now()
         if mechanism not in ("day-ahead", "real-time"):
             raise ValueError("unknown mechanism")
+        previous = db.execute(
+            "SELECT rule FROM recurrences WHERE asset=? AND mechanism=?", (asset, mechanism)
+        ).fetchone()
+        old = json.loads(previous[0]) if previous else None
+        revision = digest(old) if old else None
+        if body is None and expected_revision is not None and revision != expected_revision:
+            raise APIError(409, "This recurring schedule changed. Review the latest rule first.")
         if body is not None:
-            rule = _validate(json.loads(row["spec"]), mechanism, body, now)
-            old = db.execute(
-                "SELECT rule FROM recurrences WHERE asset=? AND mechanism=?", (asset, mechanism)
-            ).fetchone()
-            if old and old[0] == encode(rule):
+            data = body.copy()
+            expected = data.pop("expected_revision", None)
+            if "asset_revision" in data and data.pop("asset_revision") != service._asset_revision(
+                row
+            ):
+                raise APIError(409, "Equipment changed. Reload the asset before scheduling.")
+            spec = json.loads(row["spec"])
+            if set(data) == {"paused"}:
+                if not old or type(data["paused"]) is not bool:
+                    raise ValueError("Choose an existing schedule to pause or resume.")
+                rule = {**old, "paused": True}
+                if not data["paused"]:
+                    rule.pop("paused")
+                    rule = _validate(spec, mechanism, rule, now)
+            else:
+                rule = _validate(spec, mechanism, data, now)
+            if old == rule:
                 return rule
+            if expected != revision:
+                raise APIError(
+                    409, "This recurring schedule changed. Review the latest rule first."
+                )
         db.execute(
             """DELETE FROM jobs WHERE asset=? AND mechanism=? AND commit_at>?
                  AND visibility='private' AND id IN (SELECT job FROM recurring_jobs)""",
@@ -95,16 +130,44 @@ def configure(service, owner, asset, mechanism, body):
         return rule
 
 
-def rules(service, owner):
+def rules(service, owner, *, include_inputs=False):
+    now = service.now()
+    result = []
     with service.store.connection() as db:
-        return [
-            {"asset": asset, "mechanism": mech, **json.loads(rule)}
-            for asset, mech, rule in db.execute(
-                """SELECT asset,mechanism,rule FROM recurrences
-                JOIN assets ON assets.id=asset WHERE owner=? ORDER BY asset,mechanism""",
-                (owner,),
-            )
-        ]
+        for asset, mech, raw, spec in db.execute(
+            """SELECT asset,mechanism,rule,spec FROM recurrences
+            JOIN assets ON assets.id=asset WHERE owner=? ORDER BY asset,mechanism""",
+            (owner,),
+        ):
+            equipment = json.loads(spec)
+            rule = json.loads(raw)
+            dates = list(_matching_dates(rule, equipment["market"], mech, now))
+            manual = set()
+            if dates:
+                manual = {
+                    day
+                    for (day,) in db.execute(
+                        """SELECT day FROM jobs WHERE asset=? AND mechanism=? AND day BETWEEN ? AND ?
+                           AND id NOT IN (SELECT job FROM recurring_jobs)""",
+                        (asset, mech, str(dates[0]), str(dates[-1])),
+                    )
+                }
+            item = {
+                "asset": asset,
+                "asset_name": equipment.get("name") or "Unnamed asset",
+                "mechanism": mech,
+                "revision": digest(rule),
+                "next_days": []
+                if rule.get("paused")
+                else [str(d) for d in dates if str(d) not in manual][:3],
+                "overrides": [str(d) for d in dates if str(d) in manual],
+                "expired": not dates,
+                **rule,
+            }
+            if not include_inputs:
+                item.pop("inputs")
+            result.append(item)
+    return result
 
 
 def schedule_pending(service):

@@ -106,6 +106,14 @@ CREATE TABLE IF NOT EXISTS events (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
     event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS webhook_requests (
+    owner TEXT PRIMARY KEY, url TEXT NOT NULL, requested REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS email_receipts (
+    org TEXT NOT NULL, user TEXT NOT NULL, sequence INTEGER NOT NULL REFERENCES events(sequence),
+    status TEXT NOT NULL CHECK(status IN ('accepted','failed')), PRIMARY KEY(org,user,sequence),
+    FOREIGN KEY(org,user) REFERENCES members(org,user) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS outbox (
     subscription TEXT NOT NULL REFERENCES webhooks(id), sequence INTEGER NOT NULL REFERENCES events(sequence),
     attempts INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL, sent INTEGER NOT NULL DEFAULT 0,

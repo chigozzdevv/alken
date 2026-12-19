@@ -87,7 +87,7 @@ def send_next(service, sender):
         now = service.now()
         db.execute("DELETE FROM email_subscriptions WHERE expires<=?", (now,))
         item = db.execute(
-            """SELECT q.*,u.email,e.payload FROM email_outbox q
+            """SELECT q.*,u.email,s.user,s.org,e.event_id,e.payload FROM email_outbox q
             JOIN email_subscriptions s ON s.id=q.subscription
             JOIN users u ON u.id=s.user
             LEFT JOIN events e ON e.sequence=q.sequence AND e.owner=s.org
@@ -106,6 +106,7 @@ def send_next(service, sender):
             )
         else:
             kind = json.loads(item["payload"])["status"]
+            token = (item["event_id"].removeprefix("delivery_"), item["org"])
         # Lease the message before releasing the writer for network I/O.
         db.execute(
             "UPDATE email_outbox SET next_at=?,attempts=attempts+1 WHERE id=?",
@@ -116,7 +117,7 @@ def send_next(service, sender):
     except reset_mail.DELIVERY_ERRORS:
         logging.getLogger(__name__).warning("Schedule notification email delivery failed")
         with service.store.connection(write=True) as db:
-            if token:
+            if kind == "confirm":
                 db.execute(
                     "UPDATE email_subscriptions SET digest=NULL WHERE digest=?",
                     (accounts.fingerprint("notify/" + token),),
@@ -124,14 +125,50 @@ def send_next(service, sender):
             if item["attempts"] < 4:
                 retry = service.now() + 30 * 2 ** item["attempts"]
                 db.execute("UPDATE email_outbox SET next_at=? WHERE id=?", (retry, item["id"]))
-            elif token:
+            elif kind == "confirm":
                 db.execute(
                     "DELETE FROM email_subscriptions WHERE id=? AND expires IS NOT NULL",
                     (item["subscription"],),
                 )
             else:
-                db.execute("DELETE FROM email_outbox WHERE id=?", (item["id"],))
+                _finish(db, item, "failed")
         return False
     with service.store.connection(write=True) as db:
-        db.execute("DELETE FROM email_outbox WHERE id=?", (item["id"],))
+        _finish(db, item, "accepted")
     return True
+
+
+def _finish(db, item, status):
+    removed = db.execute("DELETE FROM email_outbox WHERE id=?", (item["id"],))
+    if removed.rowcount and item["sequence"] is not None:
+        db.execute(
+            "INSERT OR REPLACE INTO email_receipts VALUES(?,?,?,?)",
+            (item["org"], item["user"], item["sequence"], status),
+        )
+
+
+def annotate(service, actor, items):
+    if not items:
+        return
+    with service.store.connection() as db:
+        for item in items:
+            key = (actor["org"], actor["user"], item["sequence"])
+            email = db.execute(
+                """SELECT status FROM email_receipts WHERE org=? AND user=? AND sequence=?
+                UNION ALL SELECT CASE WHEN attempts=0 THEN 'queued' ELSE 'retrying' END
+                FROM email_outbox q JOIN email_subscriptions s ON s.id=q.subscription
+                WHERE s.org=? AND s.user=? AND q.sequence=?""",
+                key + key,
+            ).fetchone()
+            if email:
+                item["email"] = email[0]
+            if actor["role"] != "viewer":
+                hooks = db.execute(
+                    """SELECT min(sent),max(CASE WHEN sent=0 THEN attempts ELSE 0 END) FROM outbox o
+                    JOIN webhooks w ON w.id=o.subscription WHERE w.owner=? AND o.sequence=?""",
+                    (actor["org"], item["sequence"]),
+                ).fetchone()
+                if hooks[0] is not None:
+                    item["webhook"] = (
+                        "accepted" if hooks[0] else "retrying" if hooks[1] else "queued"
+                    )

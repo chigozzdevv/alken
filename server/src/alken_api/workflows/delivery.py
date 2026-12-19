@@ -91,7 +91,7 @@ class Delivery:
             if row["visibility"] == "private":
                 if source == "miner":
                     data["planner"] = row["assigned"]
-                else:
+                elif json.loads(row["inputs"]).get("authorized_planners") != []:
                     data["fallback_reason"] = (
                         "no timely valid proposal"
                         if row["assigned"]

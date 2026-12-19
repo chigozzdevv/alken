@@ -3,11 +3,12 @@
 import json
 from datetime import date, timedelta
 from threading import BoundedSemaphore
+from zoneinfo import ZoneInfo
 
 from alken.evaluation import read_series
 from alken.forecast import aligned, blend
 from alken.markets.history import editions, historical_inputs
-from alken.rounds import intervals
+from alken.rounds import MARKETS, for_market, intervals
 from alken.scoring import BenchmarkUnavailable
 from alken.scoring.optimizer import private_candidate, shift_load
 from alken.simulator import MODEL_VERSION, project, settle
@@ -17,6 +18,29 @@ from .markets import resolve, snapshot
 from .validation import PLANNER_SETTINGS, asset_spec, fields, operating_job
 
 _capacity = BoundedSemaphore(1)
+
+
+def latest_replay_day(service, owner, asset, mechanism, archive):
+    spec = service.asset(owner, asset)
+    now = service.clock()
+    market = spec["market"]
+    today = now.astimezone(ZoneInfo(MARKETS[market].timezone)).date()
+    for_market(today, market, mechanism)
+    spec["day"] = today.isoformat()
+    prices = editions(archive, spec, mechanism, spec["location"], "price", now)
+    days = prices.keys()
+    if spec["template"] == "producer":
+        generation = editions(archive, spec, mechanism, market, spec["asset"]["plant"], now)
+        days = days & generation.keys()
+    if not days:
+        return {"day": None}
+    latest = max(days)
+    cutoff = (date.fromisoformat(latest) - timedelta(days=1)).isoformat()
+    if min(days) >= cutoff:
+        return {"day": None}
+    if spec["template"] == "producer" and sum(day < cutoff for day in generation) < 30:
+        return {"day": None}
+    return {"day": latest}
 
 
 def replay_asset(archive, body, now):

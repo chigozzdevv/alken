@@ -27,7 +27,7 @@ class WebhookControlsTests(unittest.TestCase):
             clock=lambda: self.now,
             webhook_urls={"ada": [URL], "bob": [URL]},
         )
-        self.app = application(self.service)
+        self.app = application(self.service, reset_enabled=True)
 
     def create_job(self, owner, name=None):
         spec = SPEC | {"name": name} if name else SPEC
@@ -39,7 +39,7 @@ class WebhookControlsTests(unittest.TestCase):
         org = self.call("GET", "auth/session")["org"]
         self.service.webhook_urls[org] = [URL]
         member = self.signup("member@example.com")
-        invite = self.call("POST", "team/invitations", {"role": "viewer"}, expected=201)
+        invite = test_workspace.invite_member(self, "member@example.com")
         viewer = self.call("POST", "team/accept", {"token": invite["token"]}, member)["token"]
         self.call("GET", "webhooks", token="", expected=401)
         self.call("POST", "webhooks", {"url": URL}, viewer, 403)
@@ -48,8 +48,9 @@ class WebhookControlsTests(unittest.TestCase):
         self.call("DELETE", path, token=member, expected=404)
         self.call("DELETE", path, token=viewer, expected=403)
         entry = {"id": hook["id"], "endpoint": "hooks.example", "active": True}
+        self.call("GET", "webhooks", token=viewer, expected=403)
         self.assertEqual(
-            self.call("GET", "webhooks", token=viewer),
+            self.call("GET", "webhooks"),
             {"available": True, "subscriptions": [entry]},
         )
         self.assertEqual(self.call("DELETE", path), {"removed": True})

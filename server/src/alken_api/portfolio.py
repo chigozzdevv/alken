@@ -1,8 +1,8 @@
 """Organization-scoped portfolio, schedule history and pilot capacity."""
 
 import json
-from datetime import UTC, datetime
-from decimal import Decimal
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import parse_qs
 
 from alken.rounds import as_day, intervals
@@ -38,6 +38,7 @@ def assets(service, owner, query):
         return [
             {
                 "id": r["id"],
+                "revision": service._asset_revision(r),
                 "status": "active" if r["stopped"] is None else "stopped",
                 **json.loads(r["spec"]),
             }
@@ -53,11 +54,20 @@ def _job(row):
     delivery = json.loads(row["delivery"] or "{}")
     result = json.loads(row["result"] or "{}")
     scenario = json.loads(row["scenario"])
+    times = intervals(row["day"], scenario["market"], row["mechanism"])
+    inputs = json.loads(row["inputs"])
+    requested = row["visibility"] == "private" and inputs.get("authorized_planners") == []
     return {
         "job": row["id"],
+        "asset_name": json.loads(row["asset_spec"]).get("name") or "Unnamed asset",
+        "end": times[-1] + timedelta(minutes=scenario["interval_minutes"]),
+        "baseline_requested": requested,
+        "energy_cost": _cost(result.get("result")),
+        "baseline_cost": _cost(result.get("baseline")),
+        "settlement_basis": (result.get("result") or {}).get("settlement_basis"),
         "asset": row["asset"],
         "day": row["day"],
-        "start": intervals(row["day"], scenario["market"], row["mechanism"])[0],
+        "start": times[0],
         "mechanism": row["mechanism"],
         "market": scenario["market"],
         "template": scenario["template"],
@@ -70,7 +80,9 @@ def _job(row):
         "delivery": delivery.get("status", "pending"),
         "plan_id": delivery.get("plan_id"),
         "source": delivery.get("source"),
-        "reason": delivery.get("reason") or delivery.get("fallback_reason") or result.get("reason"),
+        "reason": delivery.get("reason")
+        or result.get("reason")
+        or (None if requested else delivery.get("fallback_reason")),
         "settlement": result.get(
             "status", "unavailable" if delivery.get("status") == "unavailable" else "pending"
         ),
@@ -82,39 +94,163 @@ def _job(row):
     }
 
 
-def history(service, owner, query, asset=None):
-    args = _query(query, {"asset", "mechanism", "from", "to", "limit", "offset"})
+def _cost(outcome):
+    amount = (outcome or {}).get("energy_cashflow")
+    return -Decimal(str(amount)) if amount is not None else None
+
+
+def viewer_plan(data):
+    fields = {
+        "status",
+        "plan_id",
+        "source",
+        "reason",
+        "interval_minutes",
+        "policy",
+        "net_mw",
+        "load_mw",
+        "battery_mw",
+        "output_share",
+        "comparison_status",
+    }
+    safe = {k: v for k, v in data.items() if k in fields}
+    outcome = {
+        "actions",
+        "profit",
+        "energy_cashflow",
+        "consumption_value",
+        "production_credit",
+        "terminal",
+        "wear",
+        "shortfall_cost",
+        "settlement_basis",
+        "imbalance_cashflow",
+    }
+    for key in ("result", "baseline", "hindsight"):
+        if key in data:
+            safe[key] = {k: v for k, v in data[key].items() if k in outcome} if data[key] else None
+    return safe
+
+
+_MATCH = """ FROM jobs j JOIN assets a ON j.asset=a.id
+    WHERE a.owner=? AND (? IS NULL OR j.asset=?) AND (? IS NULL OR j.mechanism=?)
+    AND j.day BETWEEN ? AND ?"""
+
+
+def _filters(owner, args, asset=None):
     if asset and "asset" in args:
         raise ValueError("asset already specified")
     asset = asset or args.get("asset")
     start, end = args.get("from", "0001-01-01"), args.get("to", "9999-12-31")
     product = args.get("mechanism")
-    if as_day(start) > as_day(end) or product not in (None, "day-ahead", "real-time"):
-        raise ValueError("invalid range or mechanism")
+    if as_day(start) > as_day(end):
+        raise ValueError("Choose an end date on or after the start date.")
+    if product not in (None, "day-ahead", "real-time"):
+        raise ValueError("Unknown market product.")
+    return owner, asset, asset, product, product, start, end
+
+
+def next_schedule(service, owner):
     service.advance()
     with service.store.connection() as db:
-        if asset:
-            service._asset(db, owner, asset)
+        row = db.execute(
+            """SELECT j.*, a.spec AS asset_spec FROM jobs j JOIN assets a ON a.id=j.asset
+               WHERE a.owner=? AND coalesce(json_extract(j.delivery,'$.status'),'pending')!='unavailable'
+                 AND unixepoch(json_extract(j.scenario,'$.start'))
+                + 60*json_extract(j.scenario,'$.interval_minutes')*json_extract(j.scenario,'$.intervals')>?
+               ORDER BY json_extract(j.scenario,'$.start'),j.close_at,j.id LIMIT 1""",
+            (owner, service.now()),
+        ).fetchone()
+        return _job(row) if row else None
+
+
+def asset_options(service, owner):
+    with service.store.connection() as db:
+        return [
+            dict(row)
+            for row in db.execute(
+                """SELECT id,json_extract(spec,'$.name') AS name,json_extract(spec,'$.market') AS market,
+                      json_extract(spec,'$.template') AS template,json_extract(spec,'$.location') AS location,
+                      CASE WHEN stopped IS NULL THEN 'active' ELSE 'stopped' END AS status
+               FROM assets WHERE owner=? ORDER BY name COLLATE NOCASE""",
+                (owner,),
+            )
+        ]
+
+
+def history(service, owner, query, asset=None):
+    args = _query(query, {"asset", "mechanism", "from", "to", "limit", "offset"})
+    filters = _filters(owner, args, asset)
+    service.advance()
+    with service.store.connection() as db:
+        if filters[1]:
+            service._asset(db, owner, filters[1])
         rows = db.execute(
-            """SELECT j.* FROM jobs j JOIN assets a ON j.asset=a.id
-            WHERE a.owner=? AND (? IS NULL OR j.asset=?) AND (? IS NULL OR j.mechanism=?)
-            AND j.day BETWEEN ? AND ? ORDER BY j.day DESC,j.close_at DESC,j.id LIMIT ? OFFSET ?""",
-            (owner, asset, asset, product, product, start, end, *_page(args)),
+            "SELECT j.*,a.spec AS asset_spec"
+            + _MATCH
+            + " ORDER BY j.day DESC,j.close_at DESC,j.id LIMIT ? OFFSET ?",
+            (*filters, *_page(args)),
         )
         return [_job(r) for r in rows]
 
 
-def job(service, owner, job_id):
+def summary(service, owner, query):
+    args = _query(query, {"asset", "mechanism", "from", "to"})
+    filters = _filters(owner, args)
+    service.advance()
+    totals = {}
+    counts = {"count": 0, "compared": 0, "pending": 0, "unavailable": 0}
+    with service.store.connection() as db:
+        if filters[1]:
+            service._asset(db, owner, filters[1])
+        rows = db.execute(
+            """SELECT json_extract(j.scenario,'$.currency') AS currency,
+                json_extract(j.delivery,'$.status') AS delivery,
+                json_extract(j.result,'$.status') AS status,
+                json_extract(j.result,'$.result.profit') AS profit,
+                json_extract(j.result,'$.baseline.profit') AS baseline,
+                json_extract(j.result,'$.comparison_status.baseline') AS comparison"""
+            + _MATCH,
+            filters,
+        )
+        for row in rows:
+            counts["count"] += 1
+            if row["delivery"] == "unavailable" or row["status"] in ("void", "unavailable"):
+                counts["unavailable"] += 1
+            elif row["status"] != "settled" or row["comparison"] == "pending":
+                counts["pending"] += 1
+            elif (
+                row["profit"] is None
+                or row["baseline"] is None
+                or row["comparison"] not in (None, "ready")
+            ):
+                counts["unavailable"] += 1
+            else:
+                delta = Decimal(str(row["profit"])) - Decimal(str(row["baseline"]))
+                cents = int((delta * 100).to_integral_value(rounding=ROUND_HALF_UP))
+                counts["compared"] += 1
+                total = totals.setdefault(
+                    row["currency"], {"cents": 0, "higher": 0, "equal": 0, "lower": 0}
+                )
+                total["cents"] += cents
+                total["higher" if cents > 0 else "lower" if cents < 0 else "equal"] += 1
+    return {**counts, "totals": totals}
+
+
+def job(service, owner, job_id, *, include_inputs=False):
     service.advance()
     with service.store.connection() as db:
         row = db.execute(
-            """SELECT j.* FROM jobs j JOIN assets a ON j.asset=a.id
+            """SELECT j.*,a.spec AS asset_spec FROM jobs j JOIN assets a ON j.asset=a.id
             WHERE a.owner=? AND j.id=?""",
             (owner, job_id),
         ).fetchone()
     if not row:
         raise APIError(404, "job not found")
-    return {**_job(row), "inputs": json.loads(row["inputs"])}
+    result = _job(row)
+    if include_inputs:
+        result["inputs"] = json.loads(row["inputs"])
+    return result
 
 
 def usage(service, owner):

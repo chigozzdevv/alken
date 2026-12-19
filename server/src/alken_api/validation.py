@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from alken.rounds import ACTIVE_LOCATIONS, MARKETS, for_market, intervals
 from alken.scenarios import validate_asset, validate_customer_constraints, validate_public
+from alken.simulator.model import asset_model, ceil_grid, floor_grid
 
 PUBLIC_CONSENT = "publish-equipment-starting-state-submissions-and-scores"
 RISK_SETTINGS = {"risk_preference", "max_loss_per_mw"}
@@ -89,6 +90,17 @@ def asset_spec(spec):
     battery[state] = equipment.get("min_mw") if kind == "consumer" else 0
     try:
         validate_asset(kind, equipment)
+        asset_model({"template": kind, "asset": equipment})
+        if kind == "consumer":
+            maximum = floor_grid(num(equipment["max_mw"]))
+            if maximum <= 0 or maximum < ceil_grid(num(equipment["min_mw"])):
+                raise ValueError("Load limits must allow a positive setting in 0.001 MW steps.")
+            daily = maximum * 24
+            if num(equipment["min_energy_mwh"]) > daily:
+                raise ValueError(
+                    f"Minimum daily energy cannot exceed {daily.normalize():f} MWh "
+                    "at this maximum load over 24 hours."
+                )
     except InvalidOperation as exc:
         raise ValueError("invalid numeric equipment parameter") from exc
     return deepcopy(spec)
@@ -133,10 +145,12 @@ def operating_job(spec, day, mechanism, inputs, job_id):
         planner_list(inputs.get("authorized_planners", []))
         risk_options(inputs)
     if kind == "consumer":
-        num(inputs[state], low=num(a["min_mw"]), high=num(a["max_mw"]))
+        if not num(a["min_mw"]) <= num(inputs[state]) <= num(a["max_mw"]):
+            raise ValueError(f"Starting load must be between {a['min_mw']} and {a['max_mw']} MW.")
     else:
         battery = a if kind == "storage" else a["battery"]
-        num(inputs[state], low=0, high=num(battery["energy_mwh"]))
+        if not 0 <= num(inputs[state]) <= num(battery["energy_mwh"]):
+            raise ValueError(f"Starting energy must be between 0 and {battery['energy_mwh']} MWh.")
     if (
         "contract_prices" in inputs or "balancing_mwh" in inputs
     ) and "contracted_mwh" not in inputs:
@@ -174,8 +188,23 @@ def operating_job(spec, day, mechanism, inputs, job_id):
         "asset": a,
     }
     validate_asset(kind, a)
-    if visibility == "public":
-        validate_public(r, scenario)
-    else:
-        validate_customer_constraints(scenario)
+    try:
+        if visibility == "public":
+            validate_public(r, scenario)
+        else:
+            validate_customer_constraints(scenario)
+    except ValueError as exc:
+        if kind != "consumer":
+            raise
+        if str(exc) == "no feasible action on the executable grid":
+            raise ValueError(
+                "The starting load and ramp limit must allow a first interval in 0.001 MW steps."
+            ) from exc
+        if str(exc) != "plan does not supply required daily energy":
+            raise
+        hours = len(times) * scenario["interval_minutes"] / 60
+        raise ValueError(
+            f"This starting load and ramp limit cannot supply {a['min_energy_mwh']} MWh "
+            f"over this {hours:g}-hour market day. Check the starting load or edit the asset limits."
+        ) from exc
     return r, scenario

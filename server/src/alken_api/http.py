@@ -6,9 +6,8 @@ from http import HTTPStatus
 from ipaddress import ip_address
 from urllib.parse import parse_qs
 
-from . import access, accounts, notifications, portfolio, recurrence
+from . import access, accounts, backtest, notifications, portfolio, recurrence, webhooks
 from . import replay as replay_api
-from .backtest import replay_asset
 from .markets import calendar, catalog, latest_prices, price_history, prices_for_day
 from .service import APIError
 from .store import encode
@@ -58,6 +57,11 @@ def _body(env):
     if not isinstance(data, dict):
         raise APIError(422, "expected a JSON object")
     return data
+
+
+def _check_planner_selection(scope, inputs):
+    if scope == "schedule" and isinstance(inputs, dict) and inputs.get("authorized_planners"):
+        raise APIError(403, "Use automatic selection or a baseline with this key.")
 
 
 def _replay_route(replay, env):
@@ -113,6 +117,8 @@ def application(service, *, replay=None, reset_enabled=False):
             if rest[1] in ("signup", "login"):
                 response = accounts.authenticate(service, rest[1], _body(env), address)
                 return (201 if rest[1] == "signup" else 200), response
+            if rest[1] == "invitation":
+                return 200, accounts.invitation(service, _body(env), address)
             if rest[1] == "forgot-password":
                 return 202, accounts.request_reset(
                     service, _body(env), address, enabled=reset_enabled
@@ -127,17 +133,49 @@ def application(service, *, replay=None, reset_enabled=False):
             )
         if rest == ["notifications", "confirm"] and method == "POST":
             return 200, notifications.confirm(service, _body(env), _client_address(env))
+        if rest == ["team", "invitations"] and method == "POST":
+            return 201, accounts.request_invite(
+                service, token, _body(env), _client_address(env), enabled=reset_enabled
+            )
         if rest and rest[0] in ("team", "auth", "organization", "keys"):
             data = _body(env) if method in ("PUT", "POST") and rest != ["auth", "logout"] else {}
             return accounts.manage(service, token, method, rest, data)
+        actor = None
+        scope = None
         if token and token.startswith("session_"):
             with service.store.connection() as db:
                 actor = accounts.session(db, token, service.now())
-            if actor["role"] == "viewer" and method != "GET":
-                raise APIError(403, "read-only membership")
             role, subject = "customer", actor["org"]
+            viewer = actor["role"] == "viewer"
+            can_publish = actor["role"] == "owner"
         else:
-            role, subject = service.authenticate(token)
+            role, subject, scope = service.authenticate(token, include_scope=True)
+            viewer = scope == "read"
+            can_publish = False
+            if scope == "schedule" and (method != "GET" or rest[:1] == ["webhooks"]):
+                scheduling = (
+                    len(rest) == 5
+                    and rest[0] == "assets"
+                    and rest[2] == "inputs"
+                    and method == "PUT"
+                ) or (
+                    len(rest) == 4
+                    and rest[0] == "assets"
+                    and rest[2] == "recurrences"
+                    and method in ("PUT", "DELETE")
+                )
+                if not scheduling:
+                    raise APIError(403, "This key only permits scheduling.")
+        if viewer and (
+            method != "GET"
+            or rest[:1] in (["planners"], ["webhooks"])
+            or (
+                len(rest) >= 3
+                and rest[0] == "assets"
+                and rest[2] in ("planner-access", "planner-performance", "inputs")
+            )
+        ):
+            raise APIError(403, "Read-only access.")
         if role == "planner":
             if method == "PUT" and rest == ["planner", "availability"]:
                 body = _body(env)
@@ -177,17 +215,39 @@ def application(service, *, replay=None, reset_enabled=False):
             and method in ("PUT", "DELETE")
         ):
             rule = _body(env) if method == "PUT" else None
-            return 200, recurrence.configure(service, subject, rest[1], rest[3], rule)
+            if rule:
+                _check_planner_selection(scope, rule.get("inputs"))
+            return 200, recurrence.configure(
+                service,
+                subject,
+                rest[1],
+                rest[3],
+                rule,
+                expected_revision=portfolio._query(env.get("QUERY_STRING", ""), {"revision"}).get(
+                    "revision"
+                ),
+            )
         query = env.get("QUERY_STRING", "")
         if method == "GET":
             if rest == ["recurrences"]:
-                return 200, recurrence.rules(service, subject)
+                return 200, recurrence.rules(service, subject, include_inputs=not viewer)
             if rest == ["assets"]:
                 return 200, portfolio.assets(service, subject, query)
+            if rest == ["assets", "options"]:
+                return 200, portfolio.asset_options(service, subject)
+            if rest == ["jobs", "next"]:
+                return 200, {"schedule": portfolio.next_schedule(service, subject)}
+            if rest == ["jobs", "summary"]:
+                return 200, portfolio.summary(service, subject, query)
             if rest == ["jobs"]:
                 return 200, portfolio.history(service, subject, query)
             if len(rest) == 2 and rest[0] == "jobs":
-                return 200, portfolio.job(service, subject, rest[1])
+                view = portfolio._query(query, {"view"}).get("view")
+                if view not in (None, "summary"):
+                    raise ValueError("unsupported job view")
+                return 200, portfolio.job(
+                    service, subject, rest[1], include_inputs=not viewer and not view
+                )
             if len(rest) == 3 and rest[0] == "assets" and rest[2] == "jobs":
                 return 200, portfolio.history(service, subject, query, asset=rest[1])
             if rest == ["billing", "usage"]:
@@ -201,28 +261,71 @@ def application(service, *, replay=None, reset_enabled=False):
         if method == "POST" and rest == ["replay", "assets"]:
             if replay is None:
                 raise APIError(503, "market archive unavailable")
-            return 200, replay_asset(replay.archive, _body(env), service.clock())
+            return 200, backtest.replay_asset(replay.archive, _body(env), service.clock())
         if rest == ["replay"] and replay is not None:
             return _replay_route(replay, env)
         if method == "POST" and rest == ["assets"]:
             return 201, service.register_asset(subject, _body(env))
+        if method == "GET" and len(rest) == 4 and rest[0] == "assets" and rest[2] == "replay-day":
+            if replay is None:
+                raise APIError(503, "market archive unavailable")
+            return 200, backtest.latest_replay_day(
+                service, subject, rest[1], rest[3], replay.archive
+            )
+        if method == "POST" and len(rest) == 3 and rest[0] == "assets" and rest[2] == "resume":
+            return 200, service.resume_asset(subject, rest[1], _body(env))
         if len(rest) == 2 and rest[0] == "assets":
+            if method == "PUT":
+                return 200, service.update_asset(
+                    subject, rest[1], _body(env), can_publish=can_publish
+                )
             if method == "GET":
                 return 200, service.asset(subject, rest[1])
             if method == "DELETE":
-                return 200, service.stop_asset(subject, rest[1])
+                return 200, service.stop_asset(
+                    subject,
+                    rest[1],
+                    revision=portfolio._query(query, {"revision"}).get("revision"),
+                    can_publish=can_publish,
+                )
         if len(rest) == 5 and rest[0] == "assets":
             _, asset, endpoint, day, mechanism = rest
+            if method == "GET" and endpoint == "inputs":
+                if viewer:
+                    raise APIError(403, "Schedule editing permission required.")
+                return 200, service.input_preview(subject, asset, day, mechanism)
             if method == "PUT" and endpoint == "inputs":
-                return 200, service.put_inputs(subject, asset, day, mechanism, _body(env))
+                body = _body(env)
+                _check_planner_selection(scope, body)
+                if body.get("visibility") == "public" and not can_publish:
+                    raise APIError(403, "Only an organization owner can publish a schedule.")
+                return 200, service.put_inputs(
+                    subject,
+                    asset,
+                    day,
+                    mechanism,
+                    body,
+                    check_revision=True,
+                    can_publish=can_publish,
+                )
             if method == "GET" and endpoint in ("schedules", "results"):
                 read = service.schedule if endpoint == "schedules" else service.result
-                return 200, read(subject, asset, day, mechanism)
+                response = read(subject, asset, day, mechanism)
+                return 200, portfolio.viewer_plan(response) if viewer else response
         if method == "GET" and rest == ["notifications", "recent"]:
             cursor = portfolio._query(query, {"before"}).get("before")
             if cursor is not None and not cursor.isdecimal():
                 raise APIError(400, "invalid event cursor")
-            return 200, service.recent_events(subject, int(cursor) if cursor else None)
+            page = service.recent_events(subject, int(cursor) if cursor else None)
+            if actor:
+                notifications.annotate(service, actor, page["items"])
+            return 200, page
+        if rest == ["webhooks", "approval"]:
+            if not actor or viewer:
+                raise APIError(403, "A workspace editor or owner must request approval.")
+            return webhooks.approval(
+                service, subject, method, _body(env) if method == "POST" else {}
+            )
         if method == "GET" and rest == ["webhooks"]:
             return 200, service.list_webhooks(subject)
         if method == "DELETE" and len(rest) == 2 and rest[0] == "webhooks":

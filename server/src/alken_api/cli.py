@@ -118,6 +118,7 @@ def main(argv=None, *, sender_factory=reset_mail.smtp_sender):
         tasks = [(1, service.advance), (1, send_next, service), (30, schedule_pending, service)]
         if sender:
             tasks.append((1, reset_mail.send_next, service, sender))
+            tasks.append((1, reset_mail.send_invitation, service, sender))
             tasks.append((1, notifications.send_next, service, sender))
         if archive:
             tasks.extend(

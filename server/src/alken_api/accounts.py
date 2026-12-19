@@ -54,13 +54,23 @@ CREATE TABLE IF NOT EXISTS sessions(
     FOREIGN KEY(org,user) REFERENCES members(org,user) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
-CREATE TABLE IF NOT EXISTS invitations(
-    id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL, org TEXT REFERENCES organizations(id),
-    role TEXT NOT NULL, expires REAL NOT NULL
+CREATE TABLE IF NOT EXISTS last_workspace(
+    user TEXT PRIMARY KEY, org TEXT NOT NULL,
+    FOREIGN KEY(org,user) REFERENCES members(org,user) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS team_invites(
+    id TEXT PRIMARY KEY, digest TEXT UNIQUE, org TEXT NOT NULL REFERENCES organizations(id),
+    email TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('editor','viewer')),
+    expires REAL NOT NULL, next_at REAL, attempts INTEGER NOT NULL DEFAULT 0, UNIQUE(org,email)
+);
+CREATE INDEX IF NOT EXISTS queued_invites ON team_invites(next_at) WHERE next_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS access_keys(
     id TEXT PRIMARY KEY, digest TEXT UNIQUE REFERENCES credentials(digest) ON DELETE CASCADE,
     org TEXT REFERENCES organizations(id), name TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS key_permissions(
+    id TEXT PRIMARY KEY REFERENCES access_keys(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL CHECK(scope IN ('read','schedule','manage')), expires REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS auth_limits(
     bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until REAL NOT NULL
@@ -97,6 +107,11 @@ def _new_session(db, user, org, now, *, expires=None):
     if expires is None:
         expires = now + 43200
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
+    db.execute(
+        """INSERT INTO last_workspace(user,org) VALUES(?,?)
+        ON CONFLICT(user) DO UPDATE SET org=excluded.org""",
+        (user, org),
+    )
     db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (fingerprint(token), org, user, expires))
     return {"token": token, "organization": org, "expires_at": datetime.fromtimestamp(expires, UTC)}
 
@@ -199,12 +214,17 @@ def authenticate(service, action, data, address):
     fields(
         data,
         {"email", "password"},
-        {"organization", "display_name"} if action == "signup" else {"organization"},
+        {"organization", "invitation", "display_name"}
+        if action == "signup"
+        else {"organization", "invitation"},
     )
     email = _email(data["email"])
     _limit(service, address, email)
+    joining = "invitation" in data
+    if joining and "organization" in data:
+        raise ValueError("Choose the invitation or an organization.")
     if action == "signup":
-        name = label(data.get("organization"))
+        name = None if joining else label(data.get("organization"))
         salt = secrets.token_bytes(16)
         derived = _hash(data["password"], salt)
         user, org = "usr_" + uuid4().hex, "org_" + uuid4().hex
@@ -213,8 +233,11 @@ def authenticate(service, action, data, address):
                 db.execute("INSERT INTO users VALUES(?,?,?,?)", (user, email, salt, derived))
             except sqlite3.IntegrityError as exc:
                 raise APIError(409, "account already exists") from exc
-            db.execute("INSERT INTO organizations VALUES(?,?)", (org, name))
-            db.execute("INSERT INTO members VALUES(?,?,'owner')", (org, user))
+            if joining:
+                org = _accept(db, user, email, data["invitation"], service.now())
+            else:
+                db.execute("INSERT INTO organizations VALUES(?,?)", (org, name))
+                db.execute("INSERT INTO members VALUES(?,?,'owner')", (org, user))
             if "display_name" in data:
                 _set_profile(db, user, data["display_name"])
             return _new_session(db, user, org, service.now())
@@ -224,13 +247,19 @@ def authenticate(service, action, data, address):
         org = label(org)
     with service.store.connection(write=True) as db:
         user = _verified_user(db, email, derived)
+        if joining:
+            org = _accept(db, user, email, data["invitation"], service.now())
+            return _new_session(db, user, org, service.now())
         selected = db.execute(
-            """SELECT org FROM members WHERE user=? AND (? IS NULL OR org=?)
-            ORDER BY role='owner' DESC,org LIMIT 1""",
+            """SELECT m.org FROM members m LEFT JOIN last_workspace w USING(user,org)
+            WHERE m.user=? AND (? IS NULL OR m.org=?)
+            ORDER BY w.org IS NOT NULL DESC,m.role='owner' DESC,m.org LIMIT 1""",
             (user, org, org),
         ).fetchone()
         if not selected:
-            raise APIError(403, "organization unavailable")
+            raise APIError(
+                403, "No access to this workspace. Check the account or request an invitation."
+            )
         return _new_session(db, user, selected["org"], service.now())
 
 
@@ -247,33 +276,76 @@ def session(db, token, now):
     return dict(row)
 
 
-def _invite(db, org, data, now):
-    fields(data, {"role"})
+def request_invite(service, token, data, address, *, enabled):
+    fields(data, {"role", "email"})
     if data["role"] not in ("viewer", "editor"):
-        raise ValueError("invite an editor or viewer")
-    token = secrets.token_urlsafe(32)
+        raise ValueError("Choose editor or viewer.")
+    with service.store.connection() as db:
+        actor = session(db, token, service.now())
+        if actor["role"] != "owner":
+            raise APIError(403, "owner session required")
+    if not enabled:
+        raise APIError(503, "Invitation emails are temporarily unavailable.")
+    email = _email(data["email"])
+    _limit(service, address, email, bucket="invite", maximum=3)
     ident = "inv_" + uuid4().hex
-    expires = now + 86400
-    db.execute(
-        "INSERT INTO invitations VALUES(?,?,?,?,?)",
-        (ident, fingerprint(token), org, data["role"], expires),
-    )
-    return {"id": ident, "token": token, "expires_at": datetime.fromtimestamp(expires, UTC)}
+    with service.store.connection(write=True) as db:
+        now = service.now()
+        org = session(db, token, now)["org"]
+        if db.execute(
+            "SELECT 1 FROM members JOIN users ON user=id WHERE org=? AND email=?", (org, email)
+        ).fetchone():
+            raise APIError(409, "This person already belongs to your team.")
+        db.execute("DELETE FROM team_invites WHERE expires<=?", (now,))
+        if db.execute(
+            "SELECT 1 FROM team_invites WHERE org=? AND email=?", (org, email)
+        ).fetchone():
+            raise APIError(409, "Cancel the existing invitation before sending another.")
+        if db.execute("SELECT count(*) FROM team_invites WHERE org=?", (org,)).fetchone()[0] >= 100:
+            raise APIError(429, "Too many open invitations.")
+        expires = now + 86400
+        db.execute(
+            "INSERT INTO team_invites(id,org,email,role,expires,next_at) VALUES(?,?,?,?,?,?)",
+            (ident, org, email, data["role"], expires, now),
+        )
+    return {"id": ident, "expires_at": datetime.fromtimestamp(expires, UTC)}
 
 
-def _accept(db, user, data, now):
+def _invite_digest(token):
+    if not isinstance(token, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", token):
+        raise APIError(404, "Invitation unavailable. Ask for another invitation.")
+    return fingerprint("invite/" + token)
+
+
+def invitation(service, data, address):
     fields(data, {"token"})
+    digest = _invite_digest(data["token"])
+    _limit(service, address, digest, bucket="invite-view")
+    with service.store.connection() as db:
+        row = db.execute(
+            """SELECT o.name,i.role,u.id IS NOT NULL AS existing FROM team_invites i
+            JOIN organizations o ON o.id=i.org LEFT JOIN users u ON u.email=i.email
+            WHERE i.digest=? AND i.expires>?""",
+            (digest, service.now()),
+        ).fetchone()
+    if not row:
+        raise APIError(404, "Invitation unavailable. Ask for another invitation.")
+    return {"organization": row["name"], "role": row["role"], "existing": bool(row["existing"])}
+
+
+def _accept(db, user, email, token, now):
     invite = db.execute(
-        "DELETE FROM invitations WHERE digest=? AND expires>? RETURNING org,role",
-        (fingerprint(data["token"]), now),
+        """DELETE FROM team_invites WHERE digest=? AND email=? AND expires>?
+        RETURNING org,role""",
+        (_invite_digest(token), email, now),
     ).fetchone()
     if not invite:
-        raise APIError(404, "invitation unavailable")
+        raise APIError(404, "Check the invited email address or request a new invitation.")
     try:
         db.execute("INSERT INTO members VALUES(?,?,?)", (invite["org"], user, invite["role"]))
     except sqlite3.IntegrityError as exc:
         raise APIError(409, "already a member") from exc
-    return _new_session(db, user, invite["org"], now)
+    return invite["org"]
 
 
 def _rows(db, sql, key):
@@ -312,28 +384,45 @@ def manage(service, token, method, path, data):
             db.execute("DELETE FROM sessions WHERE digest=?", (fingerprint(token),))
             return 200, {"signed_out": True}
         if method == "POST" and path == ["team", "accept"]:
-            return 200, _accept(db, user, data, now)
+            fields(data, {"token"})
+            joined = _accept(db, user, actor["email"], data["token"], now)
+            return 200, _new_session(db, user, joined, now)
+        if actor["role"] != "owner":
+            raise APIError(403, "owner session required")
         if method == "GET" and path == ["team"]:
             return 200, _rows(
                 db, "SELECT user,email,role FROM members JOIN users ON user=id WHERE org=?", org
             )
-        if actor["role"] != "owner":
-            raise APIError(403, "owner session required")
         if method == "PUT" and path == ["organization"]:
             fields(data, {"name"})
             name = label(data["name"])
             db.execute("UPDATE organizations SET name=? WHERE id=?", (name, org))
             return 200, {"id": org, "name": name}
-        if path == ["team", "invitations"]:
-            if method == "POST":
-                return 201, _invite(db, org, data, now)
-            if method == "GET":
-                return 200, _rows(db, "SELECT id,role,expires FROM invitations WHERE org=?", org)
+        if method == "GET" and path == ["team", "invitations"]:
+            rows = db.execute(
+                """SELECT id,email,role,expires,
+                CASE WHEN next_at IS NOT NULL THEN 'queued'
+                     WHEN digest IS NULL THEN 'failed' ELSE 'sent' END AS status
+                FROM team_invites WHERE org=? AND expires>? ORDER BY expires""",
+                (org, now),
+            )
+            return 200, [dict(row) for row in rows]
         if path == ["keys"]:
             if method == "GET":
-                return 200, _rows(db, "SELECT id,name,created FROM access_keys WHERE org=?", org)
+                return 200, _rows(
+                    db,
+                    """SELECT k.id,k.name,k.created,coalesce(p.scope,'manage') AS scope,p.expires
+                    FROM access_keys k LEFT JOIN key_permissions p ON p.id=k.id WHERE k.org=?""",
+                    org,
+                )
             if method == "POST":
-                fields(data, {"name"})
+                fields(data, {"name"}, {"scope", "expires_in_days"})
+                scope = data.get("scope", "read")
+                days = data.get("expires_in_days", 90)
+                if scope not in ("read", "schedule", "manage"):
+                    raise ValueError("Choose an API permission.")
+                if type(days) is not int or not 1 <= days <= 365:
+                    raise ValueError("Key lifetime must be 1–365 days.")
                 ident = "key_" + uuid4().hex
                 secret = "ak_" + secrets.token_urlsafe(32)
                 db.execute(
@@ -343,12 +432,14 @@ def manage(service, token, method, path, data):
                     "INSERT INTO access_keys VALUES(?,?,?,?,?)",
                     (ident, fingerprint(secret), org, label(data["name"]), now),
                 )
-                return 201, {"id": ident, "key": secret}
+                expires = now + days * 86400
+                db.execute("INSERT INTO key_permissions VALUES(?,?,?)", (ident, scope, expires))
+                return 201, {"id": ident, "key": secret, "scope": scope, "expires": expires}
         if method == "DELETE":
             deletes = {
                 ("keys",): """DELETE FROM credentials WHERE digest IN
                     (SELECT digest FROM access_keys WHERE org=? AND id=?)""",
-                ("team", "invitations"): "DELETE FROM invitations WHERE org=? AND id=?",
+                ("team", "invitations"): "DELETE FROM team_invites WHERE org=? AND id=?",
                 ("team",): "DELETE FROM members WHERE org=? AND user=? AND role!='owner'",
             }
             query = deletes.get(tuple(path[:-1]))
