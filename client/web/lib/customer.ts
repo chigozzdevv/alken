@@ -26,11 +26,17 @@ export type Spec = {
   template: Kind;
   asset: Record<string, unknown>;
 };
-export type Asset = Spec & { id: string; status: 'active' | 'stopped' };
+export type Asset = Spec & { id: string; revision?: string; status: 'active' | 'stopped' };
 export type Job = {
   job: string;
   start: string;
   asset: string;
+  asset_name: string;
+  end: string;
+  baseline_requested: boolean;
+  settlement_basis?: string;
+  energy_cost: string | null;
+  baseline_cost: string | null;
   market: string;
   template: Kind;
   day: string;
@@ -50,8 +56,19 @@ export type Job = {
   hindsight_profit: string | null;
   comparisons: { baseline: string; hindsight: string } | null;
 };
-export type Rule = { asset: string; mechanism: string; start: string; end?: string; weekdays: number[] };
-export type Usage = { active_assets: number; registered_mw: string; plan: string; amount_due: number };
+export type Rule = {
+  asset: string;
+  mechanism: string;
+  start: string;
+  end?: string;
+  weekdays: number[];
+};
+export type Usage = {
+  active_assets: number;
+  registered_mw: string;
+  plan: string;
+  amount_due: number;
+};
 export type IntervalPlan = Record<string, string[] | string>;
 export type Replay = {
   currency: string;
@@ -122,15 +139,25 @@ export async function request<T>(
   if (!response.ok) {
     if (payload.code === 'workspace_changed') location.replace('/dashboard');
     if (response.status === 401 && location.pathname.startsWith('/dashboard'))
-      location.replace('/login');
+      location.replace(
+        location.pathname === '/dashboard'
+          ? '/login'
+          : '/login?next=' + encodeURIComponent(location.pathname + location.search),
+      );
     throw new Error(payload.error || 'Request failed');
   }
   if (path === 'auth/session' && !signal?.aborted)
     workspace = response.headers.get('X-Alken-Workspace');
   if (
     method === 'POST' &&
-    path !== 'auth/forgot-password' &&
-    (path.startsWith('auth/') || path === 'team/accept')
+    [
+      'auth/signup',
+      'auth/login',
+      'auth/switch',
+      'auth/logout',
+      'auth/reset-password',
+      'team/accept',
+    ].includes(path)
   )
     sessions?.postMessage('changed');
   return payload;

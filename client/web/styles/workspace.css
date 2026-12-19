@@ -187,6 +187,17 @@ summary {
   border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
+.workspace-scope {
+  max-width: min(40%, 30ch);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 550;
+  padding-block: 12px;
+}
+.workspace-scope:hover {
+  text-decoration: underline;
+}
 .workspace-profile {
   display: flex;
   align-items: center;
@@ -406,6 +417,7 @@ th {
     padding: 5vw;
   }
   .workspace {
+    position: relative;
     display: block;
   }
   .workspace aside {
@@ -414,6 +426,32 @@ th {
     padding: 8px 5%;
     overflow: visible;
     gap: 11px;
+  }
+  .workspace-body header {
+    background: transparent;
+    position: absolute;
+    right: calc(5% + 76px);
+    top: 8px;
+    border: 0;
+    width: calc(90% - 177px);
+    padding: 0;
+    gap: 6px;
+    min-height: 46px;
+    color: white;
+    flex-wrap: nowrap;
+  }
+  .workspace-profile {
+    flex: 0 0 44px;
+    justify-content: center;
+  }
+  .workspace-profile div {
+    display: none;
+  }
+  .workspace-scope {
+    flex: 1;
+    max-width: 180px;
+    text-align: right;
+    font-size: 13px;
   }
   .workspace-brand button {
     display: flex;
@@ -457,10 +495,7 @@ th {
     margin: 0;
     font-size: 18px;
   }
-  .workspace-body header {
-    gap: 5px;
-    min-height: 60px;
-  }
+
   .workspace-profile {
     font-size: 13px;
     gap: 7px;

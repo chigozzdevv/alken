@@ -118,10 +118,9 @@ test('notifications keep the empty feed and unapproved callback form out of the 
   const main = page.locator('main');
   await expect(main.getByRole('heading', { name: 'Email' })).toBeVisible();
   await expect(main.getByText(email, { exact: true })).toBeVisible();
-  await expect(main.getByRole('heading', { name: 'Webhook' })).toBeVisible();
-  await expect(main.getByRole('link', { name: 'Setup guide' })).toHaveAttribute(
+  await expect(main.getByRole('link', { name: /Manage webhooks/ })).toHaveAttribute(
     'href',
-    /#delivery-notifications$/,
+    '/dashboard/integrations',
   );
   await expect(main.getByRole('button', { name: /refresh|webhook/i })).toHaveCount(0);
   await expect(main.getByRole('textbox')).toHaveCount(0);
@@ -138,4 +137,16 @@ test('notifications keep the empty feed and unapproved callback form out of the 
       });
     }
   }
+});
+
+test('a callback approval request does not subscribe the organization', async ({ page }) => {
+  await signup(page);
+  await page.getByRole('link', { name: /Manage webhooks/ }).click();
+  await page.getByRole('button', { name: 'Request endpoint approval' }).click();
+  await page.getByLabel(/HTTPS endpoint without/).fill('https://example.invalid/hook');
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(page.getByText(/Awaiting operator review/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add webhook' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Withdraw request' }).click();
+  await expect(page.getByRole('button', { name: 'Request endpoint approval' })).toBeVisible();
 });

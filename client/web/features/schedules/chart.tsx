@@ -110,11 +110,25 @@ export function IntervalChart({ values, label, clock, format }: TimedProps) {
             onPointerDown={pick}
             onPointerMove={pick}
           >
-            {[12, 100, 188].map((v) => <path key={v} d={'M0 ' + v + 'H1000'} stroke="var(--line)" />)}
+            {[12, 100, 188].map((v) => (
+              <path key={v} d={'M0 ' + v + 'H1000'} stroke="var(--line)" />
+            ))}
             <path d={path + 'V' + baseline + 'H0Z'} fill="currentColor" fillOpacity=".065" />
-            {low < 0 && high > 0 && <path d={'M0 ' + y(0) + 'H1000'} stroke="#737e90" strokeDasharray="5 5" />}
-            <path d={path} stroke="currentColor" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-            <path d={'M' + x(index + 0.5) + ' 0V200'} stroke="currentColor" vectorEffect="non-scaling-stroke" />
+            {low < 0 && high > 0 && (
+              <path d={'M0 ' + y(0) + 'H1000'} stroke="#737e90" strokeDasharray="5 5" />
+            )}
+            <path
+              d={path}
+              stroke="currentColor"
+              fill="none"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              d={'M' + x(index + 0.5) + ' 0V200'}
+              stroke="currentColor"
+              vectorEffect="non-scaling-stroke"
+            />
           </svg>
           <div className="interval-axis" aria-hidden>
             {[0, 1, 2, 3, 4].map((tick) => (
@@ -138,7 +152,11 @@ export function IntervalChart({ values, label, clock, format }: TimedProps) {
 
 type Column = { label: string; values: number[]; format: (value: number) => string };
 
-export function IntervalDetails({ columns, minutes, clock }: {
+export function IntervalDetails({
+  columns,
+  minutes,
+  clock,
+}: {
   columns: Column[];
   minutes: number;
   clock?: Clock;
@@ -146,20 +164,28 @@ export function IntervalDetails({ columns, minutes, clock }: {
   const count = columns[0].values.length;
   return (
     <details className="interval-details">
-      <summary>{count} intervals · {minutes} minutes each</summary>
+      <summary>
+        {count} intervals · {minutes} minutes each
+      </summary>
       <div className="scroll" tabIndex={0} role="region" aria-label="Interval details">
         <table>
           <thead>
             <tr>
               <th scope="col">{clock ? 'Start · ' + clock.zone : 'Interval'}</th>
-              {columns.map(({ label }) => <th key={label} scope="col">{label}</th>)}
+              {columns.map(({ label }) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {columns[0].values.map((_, i) => (
               <tr key={i}>
                 <th scope="row">{clock ? clock.local(i) : i + 1}</th>
-                {columns.map(({ label, values, format }) => <td key={label}>{format(values[i])}</td>)}
+                {columns.map(({ label, values, format }) => (
+                  <td key={label}>{format(values[i])}</td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -170,6 +196,7 @@ export function IntervalDetails({ columns, minutes, clock }: {
 }
 
 type PlanProps = {
+  applied?: IntervalPlan;
   plan: IntervalPlan;
   minutes: number;
   start?: string;
@@ -179,15 +206,31 @@ type PlanProps = {
 const battery = (mw: number) =>
   mw === 0 ? 'Idle' : (mw < 0 ? 'Charge ' : 'Discharge ') + axis.format(Math.abs(mw)) + ' MW';
 
-export function Plan({ plan, minutes, start, timeZone }: PlanProps) {
+export function Plan({ plan, minutes, start, timeZone, applied }: PlanProps) {
   const clock = start && timeZone ? intervalClock(start, minutes, timeZone) : undefined;
   const columns: Column[] = [];
   const power = plan.net_mw ?? plan.battery_mw;
   if (Array.isArray(power)) {
-    columns.push({ label: 'Battery power (MW)', values: power.map(Number), format: battery });
+    const conditional = Array.isArray(plan.output_share);
+    columns.push({
+      label: conditional ? 'Requested battery power (MW)' : 'Battery power (MW)',
+      values: power.map(Number),
+      format: battery,
+    });
+    if (conditional && Array.isArray(applied?.battery_mw)) {
+      columns.push({
+        label: 'Modeled battery power (MW)',
+        values: applied.battery_mw.map(Number),
+        format: battery,
+      });
+    }
   }
   if (Array.isArray(plan.load_mw)) {
-    columns.push({ label: 'Load (MW)', values: plan.load_mw.map(Number), format: (v) => axis.format(v) + ' MW' });
+    columns.push({
+      label: 'Load (MW)',
+      values: plan.load_mw.map(Number),
+      format: (v) => axis.format(v) + ' MW',
+    });
   }
   if (Array.isArray(plan.output_share)) {
     columns.push({
@@ -197,13 +240,23 @@ export function Plan({ plan, minutes, start, timeZone }: PlanProps) {
     });
   }
   const count = columns[0]?.values.length;
-  if (!count || columns.some(({ values }) => values.length !== count || !values.every(Number.isFinite))) {
+  if (
+    !count ||
+    columns.some(({ values }) => values.length !== count || !values.every(Number.isFinite))
+  ) {
     return <p role="alert">Complete schedule data unavailable.</p>;
   }
   return (
     <div className="stack">
+      {Array.isArray(plan.output_share) && (
+        <p>
+          Battery requests depend on available generation, stored energy and grid limits.
+          {applied?.battery_mw && ' The modeled power is what the result calculation used.'}
+        </p>
+      )}
       {clock && <small>Market time · {clock.zone}</small>}
-      {clock && columns.map((column) => <IntervalChart key={column.label} {...column} clock={clock} />)}
+      {clock &&
+        columns.map((column) => <IntervalChart key={column.label} {...column} clock={clock} />)}
       <IntervalDetails columns={columns} minutes={minutes} clock={clock} />
     </div>
   );

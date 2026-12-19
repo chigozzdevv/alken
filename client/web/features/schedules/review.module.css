@@ -1,0 +1,14 @@
+.review {
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: clamp(18px, 4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.review::backdrop {
+  background: #0e141d80;
+}

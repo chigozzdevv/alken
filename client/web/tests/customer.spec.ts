@@ -24,7 +24,10 @@ async function battery(page: Page, name = 'Battery A') {
   await page.getByRole('link', { name: 'View equipment' }).click();
   await page.getByRole('link', { name: 'Add asset' }).click();
   await expect(page.getByRole('heading', { name: 'Site details' })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Market', exact: true })).toHaveCSS('padding-right', '40px');
+  await expect(page.getByRole('combobox', { name: 'Market', exact: true })).toHaveCSS(
+    'padding-right',
+    '40px',
+  );
   await page.getByLabel('Asset name').fill(name);
   await page.getByLabel('Battery power').fill('20');
   await page.getByLabel('Energy capacity').fill('40');
@@ -40,30 +43,30 @@ test('create a private schedule, review its deadline and keep public participati
   await signup(page);
   await battery(page);
   await page.getByRole('link', { name: 'Request schedule' }).click();
+  const review = page.getByRole('button', { name: 'Review schedule' });
   await expect(page.getByLabel('Participation')).toHaveValue('private');
+  await expect(page.getByLabel('Participation').locator('option[value="public"]')).toHaveCount(0);
+  await page.getByText(/^Planning options/).click();
   await expect(page.getByLabel('Planner selection')).toHaveValue('automatic');
   await expect(page.getByLabel('Risk preference')).toHaveValue('balanced');
   await page.getByLabel('Starting battery energy').fill('20');
-  await expect(page.getByText(/Input cutoff/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Request private schedule' })).toBeDisabled();
+  await expect(page.getByText(/Input deadline/)).toBeVisible();
+  await expect(review).toBeDisabled();
   await page.getByLabel('Planner selection').selectOption('custom');
-  await expect(page.getByRole('button', { name: 'Request private schedule' })).toBeDisabled();
+  await expect(review).toBeDisabled();
   await page.getByLabel('Risk preference').selectOption('aggressive');
   await page.getByText('Risk settings').click();
   await page.getByLabel(/Maximum historical loss/).fill('4.50');
-  await page.getByLabel('Participation').selectOption('public');
-  await expect(page.getByLabel('Planner selection')).toHaveCount(0);
-  await expect(page.getByLabel('Risk preference')).toHaveCount(0);
-  await expect(page.getByRole('checkbox')).not.toBeChecked();
-  await page.getByRole('button', { name: 'Enter public competition' }).click();
-  await expect(page.getByRole('checkbox')).toBeFocused();
-  await page.getByLabel('Participation').selectOption('private');
-  await expect(page.getByLabel('Risk preference')).toHaveValue('balanced');
-  await expect(page.getByLabel(/Maximum historical loss/)).toHaveValue('');
   await page.getByLabel('Planner selection').selectOption('baseline');
   await expect(page.getByText(/No planner will receive/)).toBeVisible();
+  await review.click();
+  await expect(page.getByRole('dialog')).toContainText('20 MWh');
+  await page.getByRole('button', { name: 'Back to edit' }).click();
+  await expect(page.getByLabel('Starting battery energy')).toHaveValue('20');
+  expect(await (await page.request.get('/customer/jobs')).json()).toEqual([]);
+  await review.click();
   await page.getByRole('button', { name: 'Request private schedule' }).click();
-  await expect(page.getByText('Input deadline')).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/[0-9a-f]{32}$/);
   const original = await page.request.get('/customer/jobs');
   const jobs = await original.json();
   expect(jobs).toMatchObject([{ visibility: 'private', delivery: 'pending' }]);
@@ -74,14 +77,31 @@ test('create a private schedule, review its deadline and keep public participati
     authorized_planners: [],
   });
   await page.goto('/dashboard/schedules/new');
+  await expect(page.getByText(/already has a private request/)).toBeVisible();
+  await expect(page.getByLabel('Starting battery energy')).toHaveValue('20');
   await page.getByLabel('Participation').selectOption('recurring');
+  await page.getByText(/^Planning options/).click();
   await page.getByLabel('Planner selection').selectOption('baseline');
   await page.getByLabel('Starting battery energy').fill('20');
+  await review.click();
   await page.getByRole('button', { name: 'Save recurring schedule' }).click();
   await expect(page.getByRole('button', { name: 'Remove rule' })).toBeVisible();
-  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm pause' }).click();
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Starting battery energy')).toHaveValue('20');
+  await page.getByLabel('Starting battery energy').fill('19');
+  await review.click();
+  await page.getByRole('button', { name: 'Save and resume' }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  const removed = page.waitForResponse(
+    (r) => r.request().method() === 'DELETE' && r.url().includes('/recurrences/'),
+  );
   await page.getByRole('button', { name: 'Remove rule' }).click();
-  await expect(page.getByText('No recurring rules.')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm remove' }).click();
+  expect((await removed).status()).toBe(200);
+  await expect(page.getByRole('heading', { name: 'Recurring schedules' })).toHaveCount(0);
   expect(await (await page.request.get('/customer/jobs')).json()).toHaveLength(1);
 });
 
@@ -119,7 +139,7 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await page.getByRole('link', { name: 'Request schedule' }).click();
   await page.getByLabel('Product').selectOption('day-ahead');
   await page.getByLabel('Starting battery energy').fill('20');
-  const submit = page.getByRole('button', { name: 'Request private schedule' });
+  const submit = page.getByRole('button', { name: 'Review schedule' });
   await page.getByText('Review ' + keys.length + ' planners for approval').click();
   await expect(page.getByText(keys[0])).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -129,7 +149,8 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await expect(page.getByText('Planner access saved.')).toBeVisible();
   expect(await saved()).toEqual(keys);
   await submit.click();
-  await expect(page.getByText('Input deadline')).toBeVisible();
+  await page.getByRole('button', { name: 'Request private schedule' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/[0-9a-f]{32}$/);
   const id = new URL(page.url()).pathname.split('/').pop();
   const job = await page.request.get('/customer/jobs/' + id);
   expect((await job.json()).inputs).toEqual({
@@ -157,6 +178,7 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await expect(page.getByText(/approved ·/)).toBeVisible();
   await page.getByLabel('Participation').selectOption('recurring');
   await page.getByLabel('Starting battery energy').fill('20');
+  await page.getByText(/^Planning options/).click();
   await page.getByLabel('Risk preference').selectOption('conservative');
   await page.getByText('Risk settings').click();
   await page.getByLabel(/Maximum historical loss/).fill('0');
@@ -164,6 +186,7 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await page.getByRole('button', { name: /^Replace list/ }).click();
   await expect(page.getByText('Planner access saved.')).toBeVisible();
   expect(await saved()).toEqual(zeroLoss.map((row: { hotkey: string }) => row.hotkey).sort());
+  await submit.click();
   await page.getByRole('button', { name: 'Save recurring schedule' }).click();
   await expect(page.getByRole('button', { name: 'Remove rule' })).toBeVisible();
   const rules = await page.request.get('/customer/recurrences');
@@ -181,6 +204,7 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await expect(page.getByText('Automatic access revoked.')).toBeVisible();
   await expect(submit).toBeDisabled();
   expect(await saved()).toEqual([]);
+  await page.getByText(/^Planning options/).click();
   await page.getByLabel('Planner selection').selectOption('custom');
   const choice = page.getByRole('checkbox').first();
   await choice.check();
@@ -192,7 +216,9 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   const key = await choice.inputValue();
   await page.getByLabel('Starting battery energy').fill('15');
   await submit.click();
-  await expect(page.getByText('Input deadline')).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('Replacing your private request');
+  await page.getByRole('button', { name: 'Replace schedule' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/[0-9a-f]{32}$/);
   const revision = await page.request.get('/customer/jobs/' + id);
   expect((await revision.json()).inputs).toEqual({
     state_basis: 'expected',
@@ -209,7 +235,7 @@ test('a sign-out revokes access and another account has no access to the asset',
   const { email, password } = await signup(page);
   await battery(page);
   const asset = new URL(page.url()).pathname.split('/').pop();
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'Integrations' }).click();
   await page.getByLabel('Key name').fill('Integration');
   await page.getByRole('button', { name: 'Create key' }).click();
   await expect(page.getByText(/Save this key now/)).toBeVisible();
@@ -230,29 +256,34 @@ test('a sign-out revokes access and another account has no access to the asset',
   expect((await page.request.get('/customer/assets/' + asset)).status()).toBe(404);
 });
 
-test('sign in with email and switch organizations by name without mixing access', async ({ page }) => {
+test('sign in with email and switch organizations by name without mixing access', async ({
+  page,
+}) => {
   const switcher = page.getByRole('combobox', { name: 'Switch organization' });
   const logOut = page.getByRole('button', { name: 'Log out' });
   const addAsset = page.getByRole('link', { name: 'Add asset' });
   const invited = 'North Valley Energy';
   const home = 'Lakeview Storage';
+  test.skip(process.env.ALKEN_TEST_CUSTOMER !== '1', 'Requires the isolated email inbox');
+  const { email, password } = await signup(page, home);
+  await logOut.click();
+  await page.waitForURL('**/login');
   await signup(page, invited);
   await expect(switcher).toHaveCount(0);
   await battery(page, 'North battery');
   const asset = new URL(page.url()).pathname.split('/').pop();
-  await page.goto('/dashboard/settings');
-  await page.getByRole('button', { name: 'Create invitation' }).click();
-  const code = await page.locator('.notice code').innerText();
+  const { invitationLink } = await import('./invitation');
+  const link = await invitationLink(page, email);
   await logOut.click();
   await page.waitForURL('**/login');
-  const { email, password } = await signup(page, home);
-  await page.goto('/dashboard/settings');
-  await page.getByLabel('Invitation code').fill(code);
-  await page.getByRole('button', { name: 'Join organization' }).click();
+  await page.goto(link);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Accept invitation' }).click();
   await page.waitForURL('**/dashboard');
   await expect(page.locator('.workspace-profile span')).toHaveText('viewer');
   await expect(switcher).toHaveCount(0);
-  await page.goto('/dashboard/settings');
+  await page.goto('/dashboard/settings#organization');
   await expect(switcher.locator('option:checked')).toHaveText(invited);
   await page.goto('/dashboard/assets');
   await expect(page.getByText('North battery')).toBeVisible();
@@ -265,16 +296,21 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(switcher).toHaveCount(0);
+  await expect(page.locator('.workspace-profile span')).toHaveText('viewer');
+  await page.goto('/dashboard/settings#organization');
+  await expect(switcher.locator('option:checked')).toHaveText(invited);
+  await expect(page.getByRole('link', { name: 'Team' })).toHaveCount(0);
+  await switcher.selectOption({ label: home });
   await page.getByRole('link', { name: 'View equipment' }).click();
   await expect(addAsset).toBeVisible();
   const otherTab = await page.context().newPage();
-  await otherTab.goto('/dashboard/settings');
+  await otherTab.goto('/dashboard/settings#organization');
   await expect(otherTab.getByLabel('Organization name')).toHaveValue(home);
   await expect(otherTab.locator('main')).not.toContainText(/org_|organization ID/i);
   const session = await page.request.get('/customer/auth/session');
   const oldScope = session.headers()['x-alken-workspace'];
   expect(oldScope).toBeTruthy();
-  await page.goto('/dashboard/settings');
+  await page.goto('/dashboard/settings#organization');
   await switcher.selectOption({ label: invited });
   await expect(page.locator('.workspace-profile span')).toHaveText('viewer');
   await expect(addAsset).toHaveCount(0);
@@ -284,7 +320,7 @@ test('sign in with email and switch organizations by name without mixing access'
   await page.goto('/dashboard/assets');
   await expect(page.getByText('North battery')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/dashboard/settings');
+  await page.goto('/dashboard/settings#organization');
   await switcher.scrollIntoViewIfNeeded();
   await expect(switcher).toBeInViewport();
   await switcher.selectOption({ label: home });
@@ -302,7 +338,7 @@ test('sign in with email and switch organizations by name without mixing access'
     data: { name: 'Wrong workspace' },
   });
   expect(stale.status()).toBe(409);
-  await page.goto('/dashboard/settings');
+  await page.goto('/dashboard/settings#organization');
   await expect(switcher.locator('option:checked')).toHaveText(home);
   const target = await switcher.getByRole('option', { name: invited }).getAttribute('value');
   const switched = await page.request.post('/customer/auth/switch', {
@@ -341,4 +377,36 @@ test('historical prices and replay use the same CAISO revision and create no job
   expect((await report.json()).source.digest).toBe(digest);
   await expect(page.getByRole('slider')).toBeVisible();
   await expect(page.locator('main')).not.toContainText(digest);
+});
+
+test('two open drafts cannot silently replace a newer one-day request', async ({ page }) => {
+  await signup(page);
+  await battery(page);
+  await page.getByRole('link', { name: 'Request schedule' }).click();
+  await page.getByText(/^Planning options/).click();
+  await page.getByLabel('Planner selection').selectOption('baseline');
+  await page.getByLabel('Starting battery energy').fill('12');
+  await page.getByRole('button', { name: 'Review schedule' }).click();
+  await page.getByRole('button', { name: 'Request private schedule' }).click();
+  await page.getByRole('link', { name: 'Review request' }).click();
+  const second = await page.context().newPage();
+  await expect(page.getByLabel('Starting battery energy')).toHaveValue('12');
+  await second.goto(page.url());
+  for (const [tab, value] of [
+    [page, '16'],
+    [second, '18'],
+  ] as const) {
+    await expect(tab.getByLabel('Starting battery energy')).toHaveValue('12');
+    await tab.getByLabel('Starting battery energy').fill(value);
+    await tab.getByRole('button', { name: 'Review schedule' }).click();
+    await expect(tab.getByRole('dialog')).toContainText('12 MWh');
+    await expect(tab.getByRole('dialog')).toContainText(value + ' MWh');
+  }
+  await page.getByRole('button', { name: 'Replace schedule' }).click();
+  await expect(page).toHaveURL(/schedules\/[0-9a-f]{32}$/);
+  await second.getByRole('button', { name: 'Replace schedule' }).click();
+  await expect(second.getByRole('dialog')).toContainText('This schedule changed');
+  await second.getByRole('button', { name: 'Reload latest details' }).click();
+  await expect(second.getByLabel('Starting battery energy')).toHaveValue('16');
+  expect(await (await page.request.get('/customer/jobs')).json()).toHaveLength(1);
 });

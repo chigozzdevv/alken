@@ -11,7 +11,10 @@ test('overview separates portfolio outcomes from published market data', async (
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
-  await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(sidebar.getByRole('button', { name: 'Log out' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Overview' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Add asset' })).toHaveCount(0);
@@ -22,19 +25,28 @@ test('overview separates portfolio outcomes from published market data', async (
   await expect(page.getByRole('combobox', { name: 'Overview market' })).toHaveValue('caiso');
   await expect(page.getByRole('link', { name: 'Explore prices' })).toBeVisible();
   await expect(page.locator('.market-glance')).not.toContainText('Loading…');
-  const report = await page.locator('.market-glance time').getAttribute('datetime', { timeout: 1000 }).catch(() => null);
+  const report = await page
+    .locator('.market-glance time')
+    .getAttribute('datetime', { timeout: 1000 })
+    .catch(() => null);
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole('heading', { name: 'Recent schedules' })).toBeVisible();
     await expect(page.locator('.workspace-profile')).toBeInViewport();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
     if (process.env.ALKEN_OVERVIEW_SHOTS) {
-      await page.screenshot({ path: process.env.ALKEN_OVERVIEW_SHOTS + '/' + width + '.png', fullPage: true });
+      await page.screenshot({
+        path: process.env.ALKEN_OVERVIEW_SHOTS + '/' + width + '.png',
+        fullPage: true,
+      });
     }
   }
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(sidebar.getByRole('button', { name: 'Log out' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeFocused();
   await page.getByRole('link', { name: 'Explore prices' }).click();
   await expect(page.getByLabel('Product')).toHaveValue('day-ahead');
   if (report) await expect(page.getByLabel('Operating day')).toHaveValue(report);

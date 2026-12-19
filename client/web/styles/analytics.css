@@ -41,7 +41,7 @@
   flex-direction: column;
   align-items: end;
   height: var(--plot-height);
-  padding-block: calc(var(--plot-height) * .06 - 6px);
+  padding-block: calc(var(--plot-height) * 0.06 - 6px);
 }
 .interval-scale span:only-child {
   margin-block: auto;
@@ -123,7 +123,7 @@
 .performance-summary .change-amount,
 .settled-change .change-amount {
   font-size: clamp(22px, 2vw, 30px);
-  letter-spacing: -.04em;
+  letter-spacing: -0.04em;
 }
 .baseline-change {
   display: flex;
@@ -153,5 +153,35 @@
   }
   .row .baseline-change {
     width: 100%;
+  }
+}
+
+.schedule-windows {
+  display: grid;
+  gap: 12px;
+}
+.schedule-windows .row {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+}
+.schedule-windows .row span {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.schedule-row > div:first-child {
+  flex: 1 1 230px;
+}
+.schedule-row .baseline-change {
+  flex-direction: column;
+  gap: 0;
+}
+@media (max-width: 660px) {
+  .schedule-row,
+  .schedule-windows .row {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  .schedule-row > div:first-child {
+    flex-basis: 100%;
   }
 }

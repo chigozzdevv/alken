@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { intervalClock, hourlyExtremes } from '../features/schedules/intervals';
+import { operatingWindows, exportPlan } from '../features/schedules/windows';
 import { gainInCents, performance } from '../features/schedules/performance';
 
 test('market clocks distinguish repeated hours and skip missing hours', () => {
@@ -76,4 +77,23 @@ test('inspect a real archived day by keyboard and read each price on mobile', as
   await expect(table.getByRole('rowheader')).toHaveCount(report.prices.length);
   await expect(table.getByRole('cell').first()).toHaveText(String(Number(report.prices[0])));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('schedule windows and CSV keep requests separate from the modeled battery action', () => {
+  const start = '2026-11-01T08:00:00Z';
+  const plan = { battery_mw: ['-2', '-2'], output_share: ['1', '1'] };
+  expect(operatingWindows(plan)).toEqual([
+    { start: 0, count: 2, label: 'Request: Charge 2 MW · Use 100% of generation' },
+  ]);
+  expect(operatingWindows({ net_mw: ['0', '1.5', '1.5'] }).map((w) => w.label)).toEqual([
+    'Idle',
+    'Discharge 1.5 MW',
+  ]);
+  expect(operatingWindows({ load_mw: ['0.34'] })[0].label).toBe('Load 0.34 MW');
+  const csv = exportPlan(plan, start, 60, { battery_mw: ['0', '-1'], export_mw: ['0', '0'] });
+  expect(csv.split('\r\n')).toEqual([
+    'start_utc,end_utc,requested_battery_mw,output_share,modeled_battery_mw,modeled_export_mw',
+    '2026-11-01T08:00:00.000Z,2026-11-01T09:00:00.000Z,-2,1,0,0',
+    '2026-11-01T09:00:00.000Z,2026-11-01T10:00:00.000Z,-2,1,-1,0',
+  ]);
 });

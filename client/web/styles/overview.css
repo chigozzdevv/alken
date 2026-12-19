@@ -104,3 +104,35 @@
     font-size: 24px;
   }
 }
+.next-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.next-step small,
+.next-step a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.next-step h1 {
+  margin: 7px 0;
+}
+.next-step a {
+  flex-shrink: 0;
+}
+.next-step p {
+  line-height: 1.55;
+  max-width: 58ch;
+}
+@media (max-width: 720px) {
+  .next-step {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .next-step a {
+    justify-content: center;
+  }
+}

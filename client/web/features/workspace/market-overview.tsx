@@ -1,29 +1,55 @@
 'use client';
-import { useState } from 'react';
+import { useEffect } from 'react';
+import { useMarketPreference } from '@/lib/market-preference';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { useRead, type PriceDay } from '@/lib/customer';
-import { money, products, regions } from '@/lib/catalog';
+import { money, products, marketName } from '@/lib/catalog';
 import { PriceChart } from '../markets/price-chart';
 import { useWorkspace, Waiting } from './shell';
 
-export function MarketOverview({ initialMarket }: { initialMarket?: string }) {
-  const { markets } = useWorkspace();
-  const [selection, select] = useState('');
-  const market = markets.find((m) => m.market === (selection || initialMarket)) ?? markets[0];
-  const product = Object.keys(market.interval_minutes)[0];
+export function MarketOverview({
+  initialMarket,
+  initialProduct,
+}: {
+  initialMarket?: string;
+  initialProduct?: string;
+}) {
+  const { markets, user } = useWorkspace();
+  const [preference, choose] = useMarketPreference(user.org);
+  const market =
+    markets.find((m) => m.market === (preference?.market ?? initialMarket)) ?? markets[0];
+  const product =
+    [preference?.product, initialProduct].find((key) => key && market.interval_minutes[key]) ??
+    Object.keys(market.interval_minutes)[0];
+  const day = preference?.day;
+  useEffect(() => {
+    if (!preference && initialMarket) choose({ market: market.market, product });
+  }, [initialMarket, market.market, product, preference, choose]);
   const { data, error, refresh } = useRead<PriceDay & { day: string }>(
-    'markets/' + market.market + '/latest/' + product,
+    'markets/' + market.market + (day ? '/prices/' + day + '/' : '/latest/') + product,
   );
   const query = new URLSearchParams({ market: market.market, product, day: data?.day ?? '' });
   return (
     <section className="panel market-glance">
       <div className="split">
-        <h1>Electricity prices</h1>
-        <select aria-label="Overview market" value={market.market} onChange={(e) => select(e.target.value)}>
+        <h2>Electricity prices</h2>
+        <select
+          aria-label="Overview market"
+          value={market.market}
+          onChange={(e) => {
+            const next = markets.find((m) => m.market === e.target.value)!;
+            choose({
+              market: next.market,
+              product: next.interval_minutes[product]
+                ? product
+                : Object.keys(next.interval_minutes)[0],
+            });
+          }}
+        >
           {markets.map(({ market }) => (
             <option key={market} value={market}>
-              {market.toUpperCase()} · {regions.find((r) => r.id === market)?.name}
+              {marketName(market)}
             </option>
           ))}
         </select>
@@ -33,13 +59,25 @@ export function MarketOverview({ initialMarket }: { initialMarket?: string }) {
           <p>
             {products[product]} ·{' '}
             <time dateTime={data.day}>
-              {new Date(data.day).toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })}
+              {new Date(data.day).toLocaleDateString('en-GB', {
+                dateStyle: 'medium',
+                timeZone: 'UTC',
+              })}
             </time>
           </p>
           <dl>
-            <div><dt>Average</dt><dd>{money(data.average, data.currency)}</dd></div>
-            <div><dt>Low</dt><dd>{money(data.minimum, data.currency)}</dd></div>
-            <div><dt>High</dt><dd>{money(data.maximum, data.currency)}</dd></div>
+            <div>
+              <dt>Average</dt>
+              <dd>{money(data.average, data.currency)}</dd>
+            </div>
+            <div>
+              <dt>Low</dt>
+              <dd>{money(data.minimum, data.currency)}</dd>
+            </div>
+            <div>
+              <dt>High</dt>
+              <dd>{money(data.maximum, data.currency)}</dd>
+            </div>
           </dl>
           <PriceChart data={data} timeZone={market.timezone} />
         </>

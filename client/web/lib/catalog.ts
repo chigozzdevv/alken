@@ -95,7 +95,10 @@ export const regions = [
   },
 ];
 
-export const products: Record<string, string> = { 'day-ahead': 'Day-ahead', 'real-time': 'Real-time' };
+export const products: Record<string, string> = {
+  'day-ahead': 'Day-ahead',
+  'real-time': 'Real-time',
+};
 export const templates = {
   storage: 'Battery',
   producer: 'Renewable plant with battery',
@@ -111,4 +114,42 @@ export const shortDate = (value: string) =>
 export const money = (value: string | number | null, currency: string) =>
   value == null
     ? '—'
-    : Number(value).toLocaleString('en-GB', { style: 'currency', currency, currencyDisplay: 'code' });
+    : Number(value).toLocaleString('en-GB', {
+        style: 'currency',
+        currency,
+        currencyDisplay: 'code',
+      });
+
+export function marketName(id: string) {
+  const region = regions.find((r) => r.id === id);
+  return region ? region.name + ' · ' + region.code : id.toUpperCase();
+}
+
+export function marketZone(timeZone: string, day: string) {
+  const date = new Date(day + 'T12:00:00Z');
+  if (!Number.isFinite(date.valueOf())) return 'Market time';
+  const offset = new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'shortOffset' })
+    .formatToParts(date)
+    .find((p) => p.type === 'timeZoneName')?.value;
+  return (offset ?? 'GMT').replace('GMT', 'UTC');
+}
+
+export const operatingDate = (day: string) =>
+  new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+export const marketTime = (value: string, timeZone: string) =>
+  new Date(value)
+    .toLocaleString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone,
+      timeZoneName: 'shortOffset',
+    })
+    .replace('GMT', 'UTC');

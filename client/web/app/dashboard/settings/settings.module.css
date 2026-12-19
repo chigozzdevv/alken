@@ -1,0 +1,31 @@
+.sections {
+  display: flex;
+  align-items: center;
+  gap: 4px 22px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.sections a {
+  color: var(--dim);
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+}
+.sections a:hover,
+.sections a[aria-current] {
+  color: var(--ink);
+  border-color: currentColor;
+}
+@media (max-width: 520px) {
+  .sections {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 12px;
+  }
+  .sections a {
+    font-size: 14px;
+  }
+}

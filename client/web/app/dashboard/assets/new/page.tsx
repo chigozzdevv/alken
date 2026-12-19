@@ -1,2 +1,5 @@
 import { AssetForm } from '@/features/assets/asset-form';
-export default AssetForm;
+
+export default function NewAsset() {
+  return <AssetForm />;
+}
