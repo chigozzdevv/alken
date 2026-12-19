@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Kind } from './catalog';
 
 export type Account = {
@@ -154,7 +154,8 @@ export function useRead<T>(path: string | null) {
       });
     return () => ctrl.abort();
   }, [path, version]);
-  return { ...(state?.path === path ? state : {}), refresh: () => reload((v) => v + 1) };
+  const refresh = useCallback(() => reload((v) => v + 1), []);
+  return { ...(state?.path === path ? state : {}), refresh };
 }
 
 export function useAction() {

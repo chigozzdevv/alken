@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from alken.chain.signing import ReplayKey
 from alken_api import CustomerService
 from alken_api.cli import main
+from alken_api.reset_mail import mail_path
 from ranking_helpers import qualified
 
 
@@ -33,10 +34,10 @@ def serve(directory, port):
     mailbox = os.getenv("ALKEN_TEST_MAILBOX")
     origin = os.getenv("ALKEN_WEB_ORIGIN", "http://127.0.0.1:3328")
 
-    def capture(email, token):
+    def capture(email, token, *, kind="reset", message_id=None):
         fd = os.open(mailbox, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a", encoding="utf8") as out:
-            out.write(json.dumps({"to": email, "url": f"{origin}/recover#token={token}"}) + "\n")
+            out.write(json.dumps({"to": email, "url": origin + mail_path(kind, token)}) + "\n")
 
     main(args, sender_factory=lambda: capture if mailbox else None)
 

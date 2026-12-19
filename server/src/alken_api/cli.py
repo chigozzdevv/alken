@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from wsgiref.simple_server import WSGIServer, make_server
 from alken.chain.evidence import Pending
 from alken.markets import Archive
 
-from . import operator, reset_mail
+from . import notifications, operator, reset_mail
 from .archive import prepare_pending, retry_comparisons, settle_pending
 from .http import application
 from .recurrence import schedule_pending
@@ -46,6 +47,7 @@ def main(argv=None, *, sender_factory=reset_mail.smtp_sender):
     serve.add_argument(
         "--webhook-allowlist",
         type=Path,
+        default=os.environ.get("ALKEN_WEBHOOK_ALLOWLIST") or None,
         help="trusted local JSON mapping customer IDs to HTTPS callbacks",
     )
     serve.add_argument("--archive", help="local operator market archive used to prepare fallbacks")
@@ -116,6 +118,7 @@ def main(argv=None, *, sender_factory=reset_mail.smtp_sender):
         tasks = [(1, service.advance), (1, send_next, service), (30, schedule_pending, service)]
         if sender:
             tasks.append((1, reset_mail.send_next, service, sender))
+            tasks.append((1, notifications.send_next, service, sender))
         if archive:
             tasks.extend(
                 [

@@ -2,7 +2,34 @@
 
 import hashlib
 import hmac
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+def callback_host(url):
+    if not isinstance(url, str) or any(
+        c.isspace() or c in "\\#" or not c.isprintable() for c in url
+    ):
+        return None
+    try:
+        target = urlsplit(url)
+        if (
+            target.scheme != "https"
+            or target.username is not None
+            or target.port == 0
+            or "%" in target.netloc
+        ):
+            return None
+        return target.hostname
+    except ValueError:
+        return None
+
+
+def approved_callbacks(service, owner):
+    urls = service.webhook_urls.get(owner, ())
+    if not isinstance(urls, (list, tuple, set, frozenset)):
+        return {}
+    return {url: host for url in urls if (host := callback_host(url))}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -33,7 +60,7 @@ def send_next(service, sender=post):
             "UPDATE outbox SET attempts=attempts+1,next_at=? WHERE subscription=? AND sequence=?",
             (now + 30, *key),
         )
-    if item["url"] not in service.webhook_urls.get(item["owner"], ()):
+    if item["url"] not in approved_callbacks(service, item["owner"]):
         # Configuration may have revoked permission after the outbox entry was created.
         return True
     payload = item["payload"].encode()

@@ -1,4 +1,4 @@
-"""Email reset links without storing or logging the bearer token."""
+"""Authenticated email transport and password reset delivery."""
 
 import logging
 import os
@@ -11,6 +11,39 @@ from email.message import EmailMessage
 from urllib.parse import urlsplit
 
 from .accounts import fingerprint
+
+DELIVERY_ERRORS = (OSError, ValueError, MessageError, IndexError)
+
+
+def mail_path(kind, token):
+    if kind == "reset":
+        return f"/recover#token={token}"
+    if kind == "confirm":
+        return f"/confirm-notifications#token={token}"
+    return "/dashboard/schedules"
+
+
+def _content(kind, url):
+    if kind in {"reset", "confirm"}:
+        if kind == "reset":
+            subject = "Reset your Alken password"
+            prompt = "Use this link to choose a new password for your Alken account."
+        else:
+            subject = "Confirm your Alken schedule emails"
+            prompt = "Confirm that you want an email when a schedule is ready or unavailable."
+        return subject, (
+            f"{prompt}\n\n{url}\n\n"
+            "The link expires in 30 minutes and works once. "
+            "If you didn't request this, you can ignore this email.\n"
+        )
+    subject = {
+        "delivered": "Your Alken schedule is ready",
+        "unavailable": "An Alken schedule is unavailable",
+    }[kind]
+    return subject, (
+        f"{subject}. Sign in to see the details.\n\n{url}\n\n"
+        "You can turn off schedule emails in Notifications.\n"
+    )
 
 
 def _mailbox(value):
@@ -43,21 +76,19 @@ def smtp_sender():
         if not username or not password or not 0 < port <= 65535:
             raise ValueError
     except (KeyError, ValueError, MessageError, IndexError):
-        logging.getLogger(__name__).error("Invalid password reset email configuration")
+        logging.getLogger(__name__).error("Invalid email configuration")
         return None
     context = ssl.create_default_context()
 
-    def send(email, token):
+    def send(email, token, *, kind="reset", message_id=None):
+        subject, body = _content(kind, origin + mail_path(kind, token))
         message = EmailMessage()
-        message["Subject"] = "Reset your Alken password"
+        message["Subject"] = subject
         message["From"] = Address("Alken", sender.username, sender.domain)
         message["To"] = _mailbox(email)
-        message.set_content(
-            "Use this link to choose a new password for your Alken account.\n\n"
-            f"{origin}/recover#token={token}\n\n"
-            "The link expires in 30 minutes and works once. If you didn't request "
-            "a password reset, you can ignore this email.\n"
-        )
+        if message_id:
+            message["Message-ID"] = f"<{message_id}@{sender.domain}>"
+        message.set_content(body)
         if port == 465:
             client = smtplib.SMTP_SSL(host, port, timeout=10, context=context)
         else:
@@ -90,7 +121,7 @@ def send_next(service, sender):
         )
     try:
         sender(item["email"], token)
-    except (OSError, ValueError, MessageError, IndexError):
+    except DELIVERY_ERRORS:
         # Provider errors can include recipients and message bodies.
         logging.getLogger(__name__).warning("Password reset email delivery failed")
         retry = service.now() + 30 * (item["attempts"] + 1) if item["attempts"] < 2 else None

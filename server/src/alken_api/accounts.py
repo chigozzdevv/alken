@@ -31,6 +31,24 @@ CREATE TABLE IF NOT EXISTS members(
     org TEXT REFERENCES organizations(id), user TEXT REFERENCES users(id),
     role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')), PRIMARY KEY(org,user)
 );
+CREATE TABLE IF NOT EXISTS email_subscriptions(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, user TEXT NOT NULL,
+    expires REAL, digest TEXT UNIQUE, UNIQUE(org,user),
+    FOREIGN KEY(org,user) REFERENCES members(org,user) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS email_outbox(
+    id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    subscription INTEGER NOT NULL REFERENCES email_subscriptions(id) ON DELETE CASCADE,
+    sequence INTEGER REFERENCES events(sequence), next_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, UNIQUE(subscription,sequence)
+);
+CREATE INDEX IF NOT EXISTS email_next ON email_outbox(next_at);
+CREATE TRIGGER IF NOT EXISTS queue_schedule_email AFTER INSERT ON events
+WHEN NEW.event_id GLOB 'delivery_*'
+BEGIN
+    INSERT INTO email_outbox(subscription,sequence,next_at)
+    SELECT id,NEW.sequence,0 FROM email_subscriptions WHERE org=NEW.owner AND expires IS NULL;
+END;
 CREATE TABLE IF NOT EXISTS sessions(
     digest TEXT PRIMARY KEY, org TEXT NOT NULL, user TEXT NOT NULL, expires REAL NOT NULL,
     FOREIGN KEY(org,user) REFERENCES members(org,user) ON DELETE CASCADE

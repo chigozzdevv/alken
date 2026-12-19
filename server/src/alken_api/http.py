@@ -6,7 +6,7 @@ from http import HTTPStatus
 from ipaddress import ip_address
 from urllib.parse import parse_qs
 
-from . import access, accounts, portfolio, recurrence
+from . import access, accounts, notifications, portfolio, recurrence
 from . import replay as replay_api
 from .backtest import replay_asset
 from .markets import calendar, catalog, latest_prices, price_history, prices_for_day
@@ -119,6 +119,14 @@ def application(service, *, replay=None, reset_enabled=False):
                 )
             if rest[1] == "reset-password":
                 return 200, accounts.reset_password(service, _body(env), address)
+        if rest == ["notifications", "email"] and method in ("GET", "PUT"):
+            if method == "GET":
+                return 200, notifications.state(service, token, reset_enabled)
+            return 200, notifications.configure(
+                service, token, _body(env), _client_address(env), reset_enabled
+            )
+        if rest == ["notifications", "confirm"] and method == "POST":
+            return 200, notifications.confirm(service, _body(env), _client_address(env))
         if rest and rest[0] in ("team", "auth", "organization", "keys"):
             data = _body(env) if method in ("PUT", "POST") and rest != ["auth", "logout"] else {}
             return accounts.manage(service, token, method, rest, data)
@@ -210,6 +218,15 @@ def application(service, *, replay=None, reset_enabled=False):
             if method == "GET" and endpoint in ("schedules", "results"):
                 read = service.schedule if endpoint == "schedules" else service.result
                 return 200, read(subject, asset, day, mechanism)
+        if method == "GET" and rest == ["notifications", "recent"]:
+            cursor = portfolio._query(query, {"before"}).get("before")
+            if cursor is not None and not cursor.isdecimal():
+                raise APIError(400, "invalid event cursor")
+            return 200, service.recent_events(subject, int(cursor) if cursor else None)
+        if method == "GET" and rest == ["webhooks"]:
+            return 200, service.list_webhooks(subject)
+        if method == "DELETE" and len(rest) == 2 and rest[0] == "webhooks":
+            return 200, service.unsubscribe(subject, rest[1])
         if method == "POST" and rest == ["webhooks"]:
             return 201, service.subscribe(subject, _body(env).get("url"))
         if method == "GET" and rest == ["events"]:

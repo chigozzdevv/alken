@@ -526,7 +526,7 @@ Ada operates a 20 MW / 40 MWh battery at the California NP15 hub.
 2. **Approve private access.** She can authorize a set of planners for the asset and mechanism once, then request automatic selection for individual or recurring jobs. The service chooses a single planner within those permissions. New planners need explicit approval. Ada can instead name a list for a specific job. Empty permissions allow only the baseline.
 3. **Supply the operating state.** Ada gives her measured or expected starting charge before commit time T. Consumers supply starting load for ramp checks. The service freezes the inputs and checks public results and the organization’s private delivery history available before T. A private planner receives the planning inputs only when assigned. Private jobs never enter public rankings.
 4. **Receive one plan.** By T + 30 minutes, the service checks the proposal against her constraints. If the planner is unavailable, unqualified or fails to supply a feasible plan, the service uses its feasible baseline or reports why delivery is unavailable. The API records the issued plan and model version.
-5. **Decide whether to act.** For CAISO day-ahead, delivery is due at 13:30 UTC on the preceding day. Ada can read the schedule or receive a webhook. Only she decides whether to operate or bid.
+5. **Decide whether to act.** For CAISO day-ahead, delivery is due at 13:30 UTC on the preceding day. Ada can view the schedule and receive updates by email or webhook. Only she decides whether to operate or bid.
 6. **Check the result.** After settlement, the service replays the issued plan, baseline and hindsight from the same starting state. Actual operations and bills may differ from these modeled results.
 
 **Public opt-in.** Ada can publish a scenario for a particular day and mechanism before T − 24 hours. Anyone can then inspect the scenario and submitted schedules. The service uses the balanced policy and considers only timely, verified proposals for that asset. A proof recovered later can affect public scoring without changing the issued plan.
@@ -848,7 +848,11 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 | PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and visibility before the applicable cutoff |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Read the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Read settlement status and simulated results for that plan ID |
-| POST | `/v1/webhooks` | Subscribe to notifications carrying asset, day, mechanism and plan ID |
+| GET | `/v1/notifications/recent` | Read recent deliveries by asset, newest first |
+| GET, PUT | `/v1/notifications/email` | Read or update email alerts for the current membership |
+| POST | `/v1/notifications/confirm` | Confirm a subscription with a single-use token |
+| GET, POST | `/v1/webhooks` | List or register approved HTTPS endpoints for signed delivery events |
+| DELETE | `/v1/webhooks/{id}` | Remove a webhook and cancel queued requests |
 | GET | `/v1/customers/{round}` | Read the owner's signed public opt-in list |
 | GET | `/v1/leaderboard` | Read public scores by mechanism, market and template |
 | GET | `/v1/leaderboard/{reference}` | Verify public ranking evidence and submission reliability for that window |
@@ -880,6 +884,8 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. The workspace groups totals by currency and excludes incomplete comparisons.
 
+In **Notifications**, each member can enable email alerts for new schedules that are ready or unavailable. Confirm the link sent to your account within 30 minutes. Owners and editors can also register an approved webhook for the organization. Each organization has separate preferences. Switch organizations in **Settings → Organization**.
+
 In **Settings → Profile**, you can edit your full name or request a password reset email. If you’re signed out, choose **Forgot password?** on the login page. Open the most recent link within 30 minutes and set a new password. This signs you out on every device and invalidates all outstanding reset links. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
 
 ### 25. Development workflow
@@ -901,7 +907,7 @@ For a [historical replay](client/docs/content/docs/architecture/data.mdx#histori
 
 **Web configuration.** The web server forwards `/customer` requests to `/v1` at `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`). The session cookie is HTTP-only and scoped to `/customer`. Behind a reverse proxy, set `ALKEN_WEB_ORIGIN` to the exact public HTTPS origin without a trailing slash at build time and runtime. Set `ALKEN_NETWORK_ORIGIN` and `NEXT_PUBLIC_DOCS_URL` at build time to override the public results feed and documentation URL.
 
-**Password reset email.** Set the same `ALKEN_WEB_ORIGIN` on the customer API. Configure `ALKEN_SMTP_HOST`, `ALKEN_SMTP_FROM` (a verified sender address), `ALKEN_SMTP_USER` and `ALKEN_SMTP_PASSWORD` before starting `alken-api serve`. The default `ALKEN_SMTP_PORT` is `587` with STARTTLS. Port `465` uses implicit TLS. Keep credentials in the API service’s secret store.
+**Password resets and schedule emails.** Set the same `ALKEN_WEB_ORIGIN` on the customer API. Configure `ALKEN_SMTP_HOST`, `ALKEN_SMTP_FROM` (a verified sender address), `ALKEN_SMTP_USER` and `ALKEN_SMTP_PASSWORD` before starting `alken-api serve`. The default `ALKEN_SMTP_PORT` is `587` with STARTTLS. Port `465` uses implicit TLS. Keep credentials in the API service’s secret store.
 
 For [Resend over SMTP](https://resend.com/docs/send-with-smtp), set `ALKEN_SMTP_HOST=smtp.resend.com`, `ALKEN_SMTP_USER=resend` and `ALKEN_SMTP_PASSWORD` to a sending API key. Use an address on your verified domain for `ALKEN_SMTP_FROM`.
 

@@ -9,7 +9,7 @@ const cookie = 'alken-session';
 const sessionRoutes = new Set(['auth/signup', 'auth/login', 'auth/switch', 'team/accept']);
 const resources = new Set([
   'auth', 'team', 'organization', 'keys', 'markets', 'assets', 'jobs', 'billing',
-  'planners', 'recurrences', 'replay', 'events', 'webhooks',
+  'planners', 'recurrences', 'replay', 'events', 'webhooks', 'notifications',
 ]);
 type Context = { params: Promise<{ path: string[] }> };
 

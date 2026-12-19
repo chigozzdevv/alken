@@ -1,0 +1,39 @@
+.heading p {
+  margin-top: 8px;
+}
+.channel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.channel + .channel {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 24px;
+}
+.channel > svg {
+  align-self: start;
+  margin-top: 2px;
+}
+.channel h2[id] {
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.channel p {
+  margin-top: 4px;
+}
+.channel > :nth-child(n + 4) {
+  grid-column: 2 / -1;
+}
+@media (max-width: 800px) {
+  .channel {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .channel > :nth-child(n + 3) {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}

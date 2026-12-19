@@ -185,13 +185,15 @@ For a manual private import, `settle-private --inputs FILE` reads a JSON object 
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Retrieve the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Retrieve settlement status and simulated results for that plan ID |
 | GET | `/v1/events?after={sequence}` | Retrieve events after the last sequence received |
-| POST | `/v1/webhooks` | Subscribe an approved HTTPS `url` to notifications |
+| GET | `/v1/notifications/recent` | List the newest 20 deliveries. Pass the last `sequence` as `before` for older entries |
+| GET, PUT | `/v1/notifications/email` | Check or change email preferences for the signed-in member |
+| POST | `/v1/notifications/confirm` | Confirm the email subscription with a single-use `token` |
+| GET, POST | `/v1/webhooks` | List subscriptions or register an approved HTTPS `url` |
+| DELETE | `/v1/webhooks/{id}` | Remove a subscription and cancel queued deliveries |
 
 Asset and job lists accept `limit` (1–100, default 50) and `offset` (default 0).
 
 **Recurring jobs.** Send a `start` date and expected `inputs`. An optional `end` date is inclusive. Set `weekdays` to ISO day numbers (Monday 1 through Sunday 7) or omit it for every day. Manual inputs take precedence. Submit measurements, GB contracts and public consent separately for each date.
-
-**Webhooks.** Pass a JSON map of customer IDs to allowed HTTPS URLs with `serve --webhook-allowlist FILE`. Save the returned `signing_secret`. Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SHA256 of the `X-Alken-Timestamp` value, a period and the raw body. Deduplicate by `event_id`.
 
 **Private planners.** With a separate [planner credential](/docs/bittensor/operators#private-assignments), renew availability at `PUT /v1/planner/availability` with `available` set to `true` and `lease_seconds` between 1 and 600. Read assignments at `GET /v1/planner/jobs` and return the matching `input_revision` and `proposal` to `PUT /v1/planner/jobs/{job}/proposal`.
 
@@ -213,6 +215,20 @@ The following excerpt shows the first three hourly intervals. Full responses inc
   "source": "miner"
 }
 ```
+
+## Delivery notifications
+
+Open [Notifications](https://alken-app.144-91-113-54.sslip.io/dashboard/notifications) to receive updates when a schedule is ready or unavailable. You can use both channels together. If you belong to multiple organizations, select the right one under **Settings → Organization** first.
+
+**Email.** Choose **Enable email** and confirm the link sent to your account within 30 minutes. Each membership has its own preference, including viewer memberships. Only new deliveries after confirmation trigger an email. Choose **Turn off email** to cancel future and queued alerts.
+
+A member session can send `{"enabled":true}` or `{"enabled":false}` to `PUT /v1/notifications/email`. The response includes `available` and a status of `off`, `pending` or `on`. A new request while pending replaces the previous link. The confirmation page sends the token in the POST body only after the recipient chooses **Confirm email**.
+
+**Webhook.** Give your Alken operator your organization's HTTPS endpoint. Once approved, an owner or editor can choose **Add webhook**, enter the exact URL and save the signing secret shown once. The list shows hostnames only. Removing a subscription cancels queued requests. A request already in flight can still arrive.
+
+Operators set `ALKEN_WEBHOOK_ALLOWLIST` to the path of a private JSON file mapping organization IDs to arrays of permitted HTTPS URLs, then restart the API. The `serve --webhook-allowlist FILE` option overrides that path.
+
+Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SHA256 of the `X-Alken-Timestamp` value, a period and the raw body using the `signing_secret`. Deduplicate by `event_id`.
 
 ## Market data and replay
 
