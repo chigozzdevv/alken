@@ -8,6 +8,7 @@ import json
 from bittensor import calls, storage
 from bittensor.intents.weights import SetWeights
 
+from .committee import participants
 from .evidence import Event, Pending, RoundContext, encode, hash32
 
 PREFIX = b"alken/evidence/1\x00"
@@ -163,6 +164,12 @@ class Subtensor:
         raw = self.client._substrate  # Narrow access to the pinned SDK's block_hash API.
         genesis = (await raw.block_hash(0)).removeprefix("0x")
         seed = (await raw.block_hash(h)).removeprefix("0x")
+        voters, miners = participants(
+            (genesis, netuid, getattr(graph, "network_registered_at", None)),
+            seed_at,
+            tuple(v.hotkey for v in graph.validators),
+            tuple(members.hotkeys),
+        )
         return RoundContext(
             genesis,
             netuid,
@@ -170,8 +177,8 @@ class Subtensor:
             tuple(sorted(round_ids)),
             commit_at,
             reveal_at,
-            tuple(v.hotkey for v in graph.validators),
-            tuple(members.hotkeys),
+            voters,
+            miners,
             graph.tempo,
             signature_scheme=1,
         )
