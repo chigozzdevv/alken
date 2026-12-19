@@ -14,11 +14,12 @@ from types import SimpleNamespace
 import bittensor as bt
 from alken import forecast, reference
 from alken.chain.evidence import Pending, Store, digest, hash32, last_commitments
+from alken.chain.signing import public_key
 from alken.chain.subtensor import Subtensor
 from alken.chain.worker import fetch_registry, run_lock
 from alken.markets import Archive
 from alken.rounds import as_day, on
-from miner.runner import Miner
+from miner.runner import Miner, load_planner
 from validator.exchange import Exchange
 from validator.observations import maintain
 from validator.runner import Validator
@@ -31,6 +32,22 @@ REGISTRATION = 8654677
 REGISTRY = "http://127.0.0.1:8780"
 ROLES = ("baseline", "forecast", "copier", "clone", "late")
 NODES = ("v1", "v2", "m1", "m2", "m3", "m4", "m5")
+EXTRA_ROLES = {"m6": "statistical", "m7": "learned", "m8": "risk-aware"}
+
+
+def extra_participants(keys, path):
+    if path is None or not path.exists():
+        return {}
+    extras = json.loads(path.read_text())
+    if not isinstance(extras, dict) or not extras.keys() <= EXTRA_ROLES.keys():
+        raise ValueError("Unknown additional miner")
+    seen = set(keys.values())
+    for address in extras.values():
+        if not isinstance(address, str) or address in seen:
+            raise ValueError("Expected distinct miner hotkeys")
+        public_key(address)
+        seen.add(address)
+    return extras
 
 
 async def verify_network(client, keys):
@@ -158,19 +175,38 @@ async def check_seed(chain, seed, keys):
         raise Pending("Emissions were not active at the first seed")
 
 
-async def launch(node, first, keys, report_dir):
+def planner_spec(node):
+    return "alken.strategies:" + EXTRA_ROLES[node].replace("-", "_")
+
+
+def registered(graph, address):
+    miner = graph.by_hotkey(address)
+    if miner is None:
+        return False
+    if any(n.hotkey != address and n.coldkey == miner.coldkey for n in graph.neurons):
+        raise ValueError("Additional trial miners require separate ownership")
+    return True
+
+
+async def launch(node, first, keys, report_dir, extras=None):
     validator = node.startswith("v")
-    index = int(node[1])
+    additional = node in EXTRA_ROLES
+    index = int(node[1:])
     wallet = bt.Wallet("alken", ("validator" if validator else "miner") + str(index))
     signer = bt.WalletSigner(wallet, "hotkey")
-    if signer.ss58_address != keys[node]:
+    expected = (extras or {}).get(node) if additional else keys[node]
+    if signer.ss58_address != expected:
         raise ValueError("Unexpected local signer")
     peers = {keys["v1"]: "http://127.0.0.1:8781", keys["v2"]: "http://127.0.0.1:8782"}
     last = first + timedelta(days=13)
     seed = on(first)[0].seed_at
     stop = max(r.checkpoint("producer") for r in on(last)) + timedelta(days=1)
     store = Store("state.sqlite")
-    archive = Archive("markets.sqlite")
+    archive = (
+        Archive(report_dir.parent / "v1/prices.sqlite", snapshot=True)
+        if additional
+        else Archive("markets.sqlite")
+    )
     if validator:
         exchange = Exchange(signer, peers, store, archive)
         args = SimpleNamespace(
@@ -186,7 +222,7 @@ async def launch(node, first, keys, report_dir):
         worker = TrialValidator(args, wallet, exchange)
         listener = exchange.serve("127.0.0.1", 8780 + index)
     else:
-        worker = TrialMiner(
+        common = (
             store,
             archive,
             NETUID,
@@ -194,10 +230,20 @@ async def launch(node, first, keys, report_dir):
             signer,
             peers,
             lambda rid: fetch_registry(REGISTRY, rid),
-            role=ROLES[index - 1],
-            forecast_hotkey=keys["m2"],
-            trial_start=first,
         )
+        if additional:
+            worker = Miner(
+                *common,
+                planner=load_planner(planner_spec(node)),
+                lead_minutes={"m6": 90, "m7": 80, "m8": 70}[node],
+            )
+        else:
+            worker = TrialMiner(
+                *common,
+                role=ROLES[index - 1],
+                forecast_hotkey=keys["m2"],
+                trial_start=first,
+            )
         listener = nullcontext()
 
     scores = {}
@@ -231,7 +277,11 @@ async def launch(node, first, keys, report_dir):
                     async with bt.Client(
                         TESTNET, fallback_endpoints=[TESTNET_ALIAS], archive_endpoints=[]
                     ) as client:
-                        await verify_network(client, keys)
+                        initial, graph = await verify_network(client, keys)
+                        if additional and not registered(graph, expected):
+                            heartbeat("scheduled", initial)
+                            await asyncio.sleep(120)
+                            continue
                         chain = Subtensor(client)
                         checked = False
                         refresh = 0
@@ -243,7 +293,7 @@ async def launch(node, first, keys, report_dir):
                                     await asyncio.to_thread(
                                         snapshot, archive.path, report_dir / "prices.sqlite"
                                     )
-                                elif not validator:
+                                elif not validator and not additional:
                                     await asyncio.to_thread(
                                         snapshot,
                                         report_dir.parent / "v1/prices.sqlite",
@@ -277,9 +327,12 @@ async def launch(node, first, keys, report_dir):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("node", choices=NODES)
+    parser.add_argument("node", choices=(*NODES, *EXTRA_ROLES))
+    parser.add_argument("--extra-keys", type=Path)
     parser.add_argument("--first-day", type=as_day, required=True)
     parser.add_argument("--keys", type=Path, required=True)
     parser.add_argument("--reports", type=Path, required=True)
     args = parser.parse_args()
-    asyncio.run(launch(args.node, args.first_day, json.loads(args.keys.read_text()), args.reports))
+    keys = json.loads(args.keys.read_text())
+    extras = extra_participants(keys, args.extra_keys)
+    asyncio.run(launch(args.node, args.first_day, keys, args.reports, extras))

@@ -1,0 +1,11 @@
+[Unit]
+Description=Alken additional testnet miners
+
+[Slice]
+CPUWeight=10
+IOWeight=10
+CPUQuota=100%
+MemoryHigh=1500M
+MemoryMax=2G
+MemorySwapMax=128M
+TasksMax=240

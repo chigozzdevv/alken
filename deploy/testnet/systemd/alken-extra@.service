@@ -1,0 +1,31 @@
+[Unit]
+Description=Alken additional public miner %i
+Wants=network-online.target alken-registry.service
+After=network-online.target alken-registry.service
+
+[Service]
+Slice=alkenexpansion.slice
+User=alken-%i
+WorkingDirectory=/var/lib/alken-%i
+Environment=HOME=/var/lib/alken-%i
+Environment=PYTHONPATH=/opt/alken/expansion:/opt/alken/expansion/sdk/src:/opt/alken/expansion/subnet/miner/src:/opt/alken/current
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+ExecStart=/opt/alken/current/.venv/bin/python -u -m deploy.testnet.runtime %i --first-day ${FIRST_DAY} --keys /etc/alken/participants.json --extra-keys /etc/alken/extra-participants.json --reports /var/lib/alken-reports/%i
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/alken-%i /var/lib/alken-reports/%i
+ReadOnlyPaths=/var/lib/alken-%i/.bittensor
+Nice=15
+MemoryHigh=420M
+MemoryMax=600M
+TasksMax=60
+
+[Install]
+WantedBy=multi-user.target

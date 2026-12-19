@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 def add_command(commands):
     p = commands.add_parser("private", help="serve private jobs using a planner key")
     p.add_argument("--archive", required=True)
+    p.add_argument("--snapshot", action="store_true", help="Use an immutable price archive")
     p.add_argument("--customer-api", required=True)
     p.add_argument("--key-file", required=True, type=Path)
     p.add_argument("--planner", help="trusted private planner module:function")
@@ -92,7 +93,7 @@ def run(args):
     miner = PrivateMiner(
         args.customer_api,
         args.key_file.read_text().strip(),
-        Archive(args.archive),
+        Archive(args.archive, snapshot=getattr(args, "snapshot", False)),
         planner=load_planner(args.planner) if args.planner else forecast,
     )
     if args.once:

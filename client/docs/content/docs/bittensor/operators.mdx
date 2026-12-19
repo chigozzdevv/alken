@@ -37,6 +37,8 @@ uv run alken-miner run --network "$NETWORK" --netuid "$NETUID" \
 
 Omit `--planner` for the baseline. To run a custom strategy, install a trusted Python package in the worker environment and pass `--planner my_package.strategy:plan`. The function receives `(scenarios, archive)` and returns a list of executable schedules with distinct scenario IDs from that round. The miner simulates each schedule before committing. Omissions follow the [scoring rules](/docs/architecture/scoring).
 
+Use `--planner alken.strategies:statistical` for seasonal prices, `--planner alken.strategies:learned` for ridge regression, or `--planner alken.strategies:risk_aware` to consider losses on the lowest-performing quarter of historical days. The private worker accepts the same planners.
+
 The miner prepares plans 60 minutes before each deadline by default (`--lead-minutes` accepts 1–1440). Both rounds due at 13:00 UTC share one commitment. Restart with the same private state file to recover plans and salts. During the 30-minute reveal window, the miner pushes bundles to permitted validators. Scoring requires a finalized [quorum receipt](/docs/bittensor/commitments#receipts-and-recovery) before the window closes.
 
 ### Private assignments
@@ -52,7 +54,7 @@ The worker polls every 15 seconds and renews a 180-second availability lease. As
 
 ## Run a validator
 
-Use a permitted hotkey and an independent archive, state file and journal per validator. Set `FIRST_DAY` to the first operating date in `YYYY-MM-DD` format. The first seed arrives two days earlier. This check reads finalized permits without signing and can return no rounds before the first seed.
+Check [voter enrollment](/docs/bittensor/commitments#receipts-and-recovery) before starting. Use a permitted hotkey and an independent archive, state file and journal per validator. Set `FIRST_DAY` to the first operating date in `YYYY-MM-DD` format. The first seed arrives two days earlier. This check reads finalized permits without signing and can return no rounds before the first seed.
 
 ```sh
 uv run alken-validator run --network "$NETWORK" --netuid "$NETUID" \

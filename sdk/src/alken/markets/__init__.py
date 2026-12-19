@@ -75,11 +75,15 @@ def normalized(market, mechanism, day, location, series, observations):
 class Archive:
     """Immutable original responses and normalized day revisions, indexed by digest."""
 
-    def __init__(self, path):
+    def __init__(self, path, *, snapshot=False):
         self.path = Path(path)
+        self.snapshot = snapshot
+        if snapshot:
+            self.path = self.path.resolve(strict=True)
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.touch(mode=0o600, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS content (
                     digest TEXT PRIMARY KEY, body BLOB NOT NULL
@@ -91,14 +95,19 @@ class Archive:
                 CREATE INDEX IF NOT EXISTS series_edition ON observations(series,observed,id);
             """)
 
+    def connect(self):
+        if self.snapshot:
+            return sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)
+        return sqlite3.connect(self.path)
+
     def put(self, data):
         digest = hashlib.sha256(data).hexdigest()
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self.connect()) as db, db:
             db.execute("INSERT OR IGNORE INTO content VALUES (?,?)", (digest, zlib.compress(data)))
         return digest
 
     def read(self, digest):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self.connect()) as db:
             row = db.execute("SELECT body FROM content WHERE digest=?", (digest,)).fetchone()
         if row is None:
             raise KeyError(digest)
@@ -166,7 +175,7 @@ class Archive:
         return reports
 
     def latest(self, name):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self.connect()) as db:
             row = db.execute(
                 "SELECT observed,digest,sources FROM observations WHERE series=? ORDER BY observed DESC,id DESC LIMIT 1",
                 (name,),
@@ -187,7 +196,7 @@ class Archive:
         revision = self.put(canonical(rows))
         key = "/".join([market, mechanism, location, series, day.isoformat()])
         observed = utc_text(datetime.now(UTC))
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 "INSERT INTO observations(series,observed,digest,sources) VALUES (?,?,?,?)",
                 (key, observed, revision, json.dumps(sources)),

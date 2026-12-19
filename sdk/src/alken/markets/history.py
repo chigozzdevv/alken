@@ -1,7 +1,6 @@
 """Eligible pre-commit observations for the reference miner and customer fallback."""
 
 import json
-import sqlite3
 from contextlib import closing
 from datetime import datetime
 from alken.chain.evidence import digest
@@ -13,7 +12,7 @@ def editions(archive, scenario, mechanism, location, kind, before):
     prefix = "/".join([scenario["market"], mechanism, location, kind, ""])
     # The archive records UTC publication observations. Select the newest archived
     # edition per historical day using the observation time and insertion order.
-    with closing(sqlite3.connect(archive.path)) as db:
+    with closing(archive.connect()) as db:
         records = db.execute(
             """SELECT series,observed,digest FROM observations
                WHERE substr(series,1,?)=? ORDER BY id DESC""",

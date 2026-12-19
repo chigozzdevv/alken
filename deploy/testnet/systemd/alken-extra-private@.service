@@ -1,0 +1,32 @@
+[Unit]
+Description=Alken additional private planner %i
+Wants=alken-registry.service
+After=alken-registry.service
+
+[Service]
+Slice=alkenexpansion.slice
+User=alken-%i
+WorkingDirectory=/var/lib/alken-%i
+RuntimeDirectory=alken-extra-private-%i
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/alken-extra-private-%i
+LoadCredential=planner:/etc/alken/private/%i.key
+Environment=PYTHONPATH=/opt/alken/expansion:/opt/alken/expansion/sdk/src:/opt/alken/expansion/subnet/miner/src:/opt/alken/current
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.private %i --key-file ${CREDENTIALS_DIRECTORY}/planner
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=-/var/lib/alken-%i/.bittensor
+Nice=15
+MemoryHigh=300M
+MemoryMax=450M
+TasksMax=60
+
+[Install]
+WantedBy=multi-user.target

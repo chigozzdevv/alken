@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -6,14 +7,73 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from alken.chain.committee import ENROLLED
 from alken.chain.evidence import Event, Pending, RoundContext
 from alken.chain.signing import ReplayKey
+from alken.markets import Archive
 from alken.rounds import on
+from miner.runner import load_planner
 
-from deploy.testnet.runtime import NODES, TrialMiner, check_seed, snapshot
+from deploy.testnet.runtime import (
+    EXTRA_ROLES,
+    NODES,
+    TrialMiner,
+    check_seed,
+    extra_participants,
+    planner_spec,
+    registered,
+    snapshot,
+)
 
 
 class TrialWorkerTests(unittest.IsolatedAsyncioTestCase):
+    def test_miners_cannot_replace_or_duplicate_original_roles(self):
+        miners = [ReplayKey().ss58_address for _ in range(3)]
+        keys = dict(zip(("v1", "v2"), ENROLLED))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "extra.json"
+            extras = dict(zip(EXTRA_ROLES, miners))
+            p.write_text(json.dumps(extras))
+            self.assertEqual(extra_participants(keys, p), extras)
+            for node in extras:
+                self.assertTrue(callable(load_planner(planner_spec(node))))
+            for bad in (
+                {"m6": ENROLLED[0]},
+                {"v2": miners[0]},
+                {"m6": "bad"},
+                dict(extras, m6=miners[1]),
+            ):
+                p.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    extra_participants(keys, p)
+
+    def test_worker_waits_for_a_distinct_finalized_registration(self):
+        graph = SimpleNamespace(neurons=[], by_hotkey=lambda k: roster.get(k))
+        roster = {}
+        self.assertFalse(registered(graph, "new"))
+        roster["new"] = SimpleNamespace(hotkey="new", coldkey="second")
+        graph.neurons = [roster["new"], SimpleNamespace(hotkey="old", coldkey="first")]
+        self.assertTrue(registered(graph, "new"))
+        roster["new"].coldkey = "first"
+        with self.assertRaises(ValueError):
+            registered(graph, "new")
+
+    def test_snapshot_reader_cannot_mutate_published_prices_and_sees_next_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Archive(Path(tmp) / "source.sqlite")
+            path = Path(tmp) / "shared prices.sqlite"
+            with self.assertRaises(FileNotFoundError):
+                Archive(path, snapshot=True)
+            first = src.put(b"one")
+            snapshot(src.path, path)
+            reader = Archive(path, snapshot=True)
+            self.assertEqual(reader.read(first), b"one")
+            with self.assertRaises(sqlite3.OperationalError):
+                reader.put(b"two")
+            second = src.put(b"two")
+            snapshot(src.path, path)
+            self.assertEqual(reader.read(second), b"two")
+
     async def test_copier_uses_only_this_deadlines_forecast_hash(self):
         keys = [ReplayKey().ss58_address for _ in range(3)]
         r = on("2026-12-16")[0]
