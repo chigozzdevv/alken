@@ -14,30 +14,35 @@ The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remot
 | Request | How to use it |
 | --- | --- |
 | `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account. Optionally include `display_name` (1–80 printable characters) |
-| `POST /v1/auth/login` | Send `email` and `password`. Both signup and login return a 12-hour session `token` |
+| `POST /v1/auth/login` | Send `email` and `password`. Login opens the last workspace you used unless you supply an accessible `organization` ID. Signup and login return a 12-hour session `token` |
 | `POST /v1/auth/forgot-password` | Send `email` to request a reset link. Accepted requests return `202` whether or not the account exists |
 | `POST /v1/auth/reset-password` | Send the reset link’s `token` and a new `password` (12–256 characters) in the JSON body |
 | `GET /v1/auth/session` | Read your `display_name` (null if unset), role and memberships in `organizations` |
 | `POST /v1/auth/profile` | Send `display_name` to update your full name across organizations |
 | `POST /v1/auth/switch` | Send the membership’s `org` ID as `organization`. Replace your token with the returned one. Its expiry stays the same |
 | `POST /v1/auth/logout` | End the current session |
-| `GET /v1/team` | List members and roles |
+| `POST /v1/auth/invitation` | Send the invitation `token` to check the workspace name, role and whether the recipient has an account |
 | `POST /v1/team/accept` | Send the invitation `token` to receive a session for the inviting organization |
+
+Open the emailed invitation to join a team. Supply its single-use token as `invitation` in place of `organization` at signup or login. Use the invited address. New members join the inviting organization directly. Signed-in recipients can also use `/v1/team/accept`.
 
 Choose [Forgot password](https://alken-app.144-91-113-54.sslip.io/recover) or **Settings → Profile → Send reset link**. The newest email link works once and expires 30 minutes after the request. The workspace reads the token from the URL fragment and removes it from the address bar. Changing the password revokes all sessions and reset links for that user. Log in again with the new password.
 
 An invalid, expired or used link returns `400`. Wait before retrying a rate-limited request (`429`). If email delivery is unconfigured or the queue is full, the request returns `503`.
 
-Viewers can read customer data. Editors and organization API keys can also manage assets, submit jobs and run replays. Only owners can perform the following actions.
+Viewers can read equipment, schedule summaries and results. Editors can also manage equipment, private schedules and webhooks, review planners and run replays. Publishing a schedule requires an owner session. Owners also manage the team and integrations.
 
 | Request | Owner action |
 | --- | --- |
 | `PUT /v1/organization` | Change the organization’s `name` |
-| `GET, POST /v1/team/invitations` | List invitations or invite an `editor` or `viewer` by `role`. Share the single-use `token` privately. It expires in 24 hours |
+| `GET /v1/team` | List members and roles |
+| `GET, POST /v1/team/invitations` | List delivery status or send an invitation with `email` and `role` (`editor` or `viewer`). Only the recipient gets the link. It expires in 24 hours |
 | `DELETE /v1/team/invitations/{id}` | Cancel an invitation |
 | `DELETE /v1/team/{user}` | Remove a member and revoke their sessions for this organization |
-| `GET, POST /v1/keys` | List keys or send a `name` to create one. Save the returned `key` immediately. It appears only once |
+| `GET, POST /v1/keys` | List keys or send a `name` with optional `scope` and `expires_in_days` (1–365, default 90). Save the returned `key` immediately. It appears only once |
 | `DELETE /v1/keys/{id}` | Revoke a key |
+
+Choose the least access needed in **Integrations → API keys**. A `read` key (default) has viewer access. A `schedule` key can also read operating inputs and update private schedules and recurring rules using a baseline or already approved automatic planners. A `manage` key adds equipment management, planner approvals, replays and webhooks. Older keys retain `manage` access with no expiry. Replace them to limit their lifetime. No key can publish a schedule or administer the team.
 
 ## Register and supply the operating state
 
@@ -60,9 +65,25 @@ curl --fail-with-body http://127.0.0.1:8080/v1/assets \
   }'
 ```
 
-Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw` so its first ramp can be checked. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
+Enter power in MW, capacity in MWh and costs in the market currency per MWh. Use a fraction for round-trip efficiency. For example, `0.86` means 86%. A flexible load must be able to meet its minimum daily energy in 24 hours at a power setting in 0.001 MW steps.
+
+Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw`. The service checks that the initial load and ramp limit allow enough energy over the actual market day, including shorter days when clocks change. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
 
 The API validates the state against the asset limits and freezes an input revision. A job with missing or invalid required state returns `unavailable`. This applies to the fallback planner too. Synthetic benchmark starting values are only for synthetic assets.
+
+### Review or replace a schedule
+
+Read `GET /v1/assets/{id}/inputs/{day}/{mechanism}` before submitting. When `current` is null, send the starting inputs to `PUT` on the same path. To replace a request, include `current.revision` as `expected_revision`. Include the equipment’s `revision` as `asset_revision` to guard against changes to its limits. A conflict returns `409`. Read the latest values and review them before retrying.
+
+If `current.recurring` is true, the replacement overrides that date alone. If `current.has_contract` is true, resend all existing GB contract fields. The preview omits these arrays. Only an owner can change a public entry, including a switch back to private, and the earlier public deadline applies.
+
+### Edit, stop or resume an asset
+
+Read `GET /v1/assets/{id}` before changing equipment. Send the returned `revision` and a complete registration object under `spec` to `PUT /v1/assets/{id}`. A stale revision returns `409`. When `context_locked` is true, the market, location and equipment type must stay the same. Existing requests keep their original limits. New requests and future runs of recurring rules use the updated limits. If an active rule conflicts with the new limits, edit or pause it first.
+
+Stop scheduling with `DELETE /v1/assets/{id}?revision={revision}`. This cancels private requests before commitment and public requests before publication, removes recurring rules and clears planner approvals. Committed schedules and history remain available. When `pending_publication` is true, only an owner can edit or stop the asset.
+
+To resume, read the stopped asset and send its latest `revision` in the JSON body of `POST /v1/assets/{id}/resume`. Resuming allows new requests. Cancelled work and approvals stay removed.
 
 ## Who can see a job
 
@@ -145,6 +166,10 @@ For example, a 40 MWh battery starts with 20 MWh stored, has a 20 MW rating and 
 
 The `selection` record preserves the policy and risk settings. For a miner delivery it also records `adjusted_per_mw`, the supporting public `metrics` and any `private_history` used at the cutoff. A private baseline delivery includes `fallback_reason`.
 
+The dashboard distinguishes **Schedule ready** from **Results pending**. The CSV lists UTC start and end times for each interval. Negative battery power means charging. For producers, the requested battery power is conditional. When results are available the file also includes modeled power and export. These figures describe a simulation and do not imply equipment dispatch.
+
+A flexible load’s estimated cost is the negative of its energy cash flow. The comparison uses the historical baseline, or the supplied load readings in a replay. Assigned consumption value is separate. Portfolio change includes all modeled adjustments. Each schedule’s change from baseline is rounded once to cents, then summed across the filtered period separately for each currency. The `compared`, `pending` and `unavailable` counts cover all pages.
+
 An immutable `plan_id` identifies the issued schedule or conditional policy. Its delivery record retains the input revision, simulator version, source, original submission reference (public commitment and scenario, private job record, or baseline revision) and the issued actions. Repeated reads and webhooks identify the same plan. Settlement uses this record even if rankings or operator estimates have since changed. Results are labeled **simulated** and compare the plan, baseline and hindsight using the same inputs. A GB benchmark with zero contract volume is labeled as such. A customer-specific GB cashflow additionally needs their contracted volumes and prices.
 
 ### Settlement
@@ -170,17 +195,24 @@ For a manual private import, `settle-private --inputs FILE` reads a JSON object 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/v1/assets` | List assets, optionally filtered by `status` |
+| GET | `/v1/assets/options` | List equipment names, markets and status for selection |
 | POST | `/v1/assets` | Register an asset and its equipment limits |
-| GET | `/v1/assets/{id}` | Read the asset and its status |
-| DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| GET | `/v1/assets/{id}` | Read equipment, status, revision and whether the market and equipment type are locked |
+| PUT | `/v1/assets/{id}` | Update the name or equipment with `revision` and `spec` |
+| DELETE | `/v1/assets/{id}?revision={revision}` | Stop scheduling and clear pending requests, rules and approvals |
+| POST | `/v1/assets/{id}/resume` | Resume scheduling with the stopped asset’s latest `revision` |
+| GET | `/v1/assets/options` | List equipment IDs, names, locations, markets, types and status for selection |
+| GET | `/v1/jobs/next` | Read the current or next available request in `schedule`, or null |
+| GET | `/v1/jobs/summary` | Compare all matching schedules by currency using the same asset, product and date filters as jobs |
 | GET | `/v1/jobs` | List jobs by `asset`, `mechanism` and inclusive dates `from` and `to` |
 | GET | `/v1/assets/{id}/jobs` | Review one asset’s history |
-| GET | `/v1/jobs/{job}` | Read the job summary and original inputs |
+| GET | `/v1/jobs/{job}` | Read the job summary. Editors and owners can also read the inputs. Use `?view=summary` to omit them |
 | GET | `/v1/planners` | List qualified private planners for the requested risk settings |
 | GET, PUT, DELETE | `/v1/assets/{id}/planner-access/{mechanism}` | Read, replace or clear saved approvals |
 | GET | `/v1/assets/{id}/planner-performance/{mechanism}` | Review the organization’s private planner history for this market, asset template and mechanism |
 | GET | `/v1/recurrences` | Review recurring rules for your organization |
 | PUT, DELETE | `/v1/assets/{id}/recurrences/{mechanism}` | Configure or cancel recurring private jobs |
+| GET | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Preview the current request and check public entry availability |
 | PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and the visibility choice until the applicable cutoff |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Retrieve the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Retrieve settlement status and simulated results for that plan ID |
@@ -188,12 +220,15 @@ For a manual private import, `settle-private --inputs FILE` reads a JSON object 
 | GET | `/v1/notifications/recent` | List the newest 20 deliveries. Pass the last `sequence` as `before` for older entries |
 | GET, PUT | `/v1/notifications/email` | Check or change email preferences for the signed-in member |
 | POST | `/v1/notifications/confirm` | Confirm the email subscription with a single-use `token` |
+| GET, POST, DELETE | `/v1/webhooks/approval` | Check, submit or withdraw an endpoint request as a signed-in editor or owner |
 | GET, POST | `/v1/webhooks` | List subscriptions or register an approved HTTPS `url` |
 | DELETE | `/v1/webhooks/{id}` | Remove a subscription and cancel queued deliveries |
 
 Asset and job lists accept `limit` (1–100, default 50) and `offset` (default 0).
 
-**Recurring jobs.** Send a `start` date and expected `inputs`. An optional `end` date is inclusive. Set `weekdays` to ISO day numbers (Monday 1 through Sunday 7) or omit it for every day. Manual inputs take precedence. Submit measurements, GB contracts and public consent separately for each date.
+**Recurring jobs.** Send a `start` date and expected `inputs`. An optional `end` date is inclusive. Set `weekdays` to ISO day numbers (Monday 1 through Sunday 7) or omit it for every day. Choose a range with at least one matching day whose deadline is still open. Submit measurements, GB contracts and public consent separately for each date.
+
+`GET /v1/recurrences` returns each rule’s `revision`, upcoming dates in `next_days` and one-day exceptions in `overrides`. To edit, include that revision as `expected_revision` with the complete replacement rule. Replacing a paused rule resumes it. To pause or resume without editing, send only `expected_revision` and a boolean `paused` to the same PUT route. To remove a rule, use DELETE with `?revision={revision}`. Pausing, editing and removing affect only future automatic requests before their deadlines. One-day requests and committed schedules stay in place.
 
 **Private planners.** With a separate [planner credential](/docs/bittensor/operators#private-assignments), renew availability at `PUT /v1/planner/availability` with `available` set to `true` and `lease_seconds` between 1 and 600. Read assignments at `GET /v1/planner/jobs` and return the matching `input_revision` and `proposal` to `PUT /v1/planner/jobs/{job}/proposal`.
 
@@ -224,9 +259,11 @@ Open [Notifications](https://alken-app.144-91-113-54.sslip.io/dashboard/notifica
 
 A member session can send `{"enabled":true}` or `{"enabled":false}` to `PUT /v1/notifications/email`. The response includes `available` and a status of `off`, `pending` or `on`. A new request while pending replaces the previous link. The confirmation page sends the token in the POST body only after the recipient chooses **Confirm email**.
 
-**Webhook.** Give your Alken operator your organization's HTTPS endpoint. Once approved, an owner or editor can choose **Add webhook**, enter the exact URL and save the signing secret shown once. The list shows hostnames only. Removing a subscription cancels queued requests. A request already in flight can still arrive.
+**Schedule updates** shows each plan’s availability. The separate email and webhook labels describe notification attempts. Email acceptance means the provider accepted the message. Inbox delivery is unconfirmed. Webhook acceptance means all registered destinations for that event acknowledged it.
 
-Operators set `ALKEN_WEBHOOK_ALLOWLIST` to the path of a private JSON file mapping organization IDs to arrays of permitted HTTPS URLs, then restart the API. The `serve --webhook-allowlist FILE` option overrides that path.
+**Webhook.** Open **Integrations → Webhooks → Request endpoint approval**. Enter the exact HTTPS URL without credentials, secret paths or query parameters. Alken stores the request for operator review. Submitting a request does not send events. Once approved, an owner or editor can choose **Add webhook**, enter the exact URL and save the signing secret shown once. The list shows hostnames only. Removing a subscription cancels queued requests. A request already in flight can still arrive.
+
+Operators can review pending requests in the registry database with `SELECT owner, url, requested FROM webhook_requests ORDER BY requested`. Verify each organization and destination before allowing it. Operators set `ALKEN_WEBHOOK_ALLOWLIST` to the path of a private JSON file mapping organization IDs to arrays of permitted HTTPS URLs, then restart the API. The `serve --webhook-allowlist FILE` option overrides that path.
 
 Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SHA256 of the `X-Alken-Timestamp` value, a period and the raw body using the `signing_secret`. Deduplicate by `event_id`.
 
@@ -239,9 +276,12 @@ Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SH
 | `GET /v1/markets/{market}/prices/{day}/{mechanism}` | Interval prices, daily statistics and source revision |
 | `GET /v1/markets/{market}/latest/{mechanism}` | The most recent complete report for today or the preceding seven operating days, with its date and revision |
 | `GET /v1/markets/{market}/history/{mechanism}` | Daily summaries for up to 31 dates using `from` and `to` |
+| `GET /v1/assets/{id}/replay-day/{mechanism}` | Latest completed day with applicable archive history or a null `day` |
 | `POST /v1/replay/assets` | Test a registration `spec` with `day`, `mechanism`, operating `inputs` and an optional `usual` schedule |
 | `GET /v1/replay` | Yesterday’s MISO date and supported hubs |
 | `POST /v1/replay` | Compare a load profile at that `location` and `day` using `usual_kw`, `min_kw`, `max_kw` and `step_kw` |
+
+An asset replay returns `comparison_source`. The value is `customer` for a supplied schedule or `historical-forecast` for the historical reference. For flexible loads, energy cost is the negative of `energy_cashflow`. Assigned consumption value is separate. Without a contract position, a GB replay uses a zero-contract imbalance benchmark.
 
 For MISO, send `usual_kw` as an array of 1 steady, 24 hourly or 288 five-minute whole-kW values from midnight UTC−05:00. The planner holds energy constant and limits five-minute changes to `step_kw`. Both schedules use the same real-time prices for comparison. Replays can include market corrections and create no jobs or scores.
 

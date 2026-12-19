@@ -839,18 +839,22 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 | POST | `/v1/auth/forgot-password` | Request a single-use reset link by `email` |
 | POST | `/v1/auth/reset-password` | Set a new `password` using the reset link’s `token` |
 | POST | `/v1/assets` | Register equipment limits and supported location |
-| GET | `/v1/assets/{id}` | Read the asset and its status |
-| DELETE | `/v1/assets/{id}` | Stop future scheduling |
+| GET, PUT | `/v1/assets/{id}` | Read the asset or update its limits with the current revision |
+| DELETE | `/v1/assets/{id}` | Stop future scheduling and clear rules and approvals |
+| POST | `/v1/assets/{id}/resume` | Resume registration without restoring cancelled requests |
+| GET | `/v1/jobs/next` | Read the current or next scheduled operating day |
+| GET | `/v1/jobs/summary` | Aggregate comparisons over the full selection by currency |
 | GET | `/v1/planners` | Discover qualified private planners for a risk policy |
 | GET, PUT, DELETE | `/v1/assets/{id}/planner-access/{mechanism}` | Read, replace or clear the approved set for automatic selection |
 | GET | `/v1/assets/{id}/planner-performance/{mechanism}` | Review the organization’s private planner history for this market, asset template and mechanism |
 | PUT, DELETE | `/v1/assets/{id}/recurrences/{mechanism}` | Configure or cancel recurring private jobs |
-| PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Supply or replace operating inputs and visibility before the applicable cutoff |
+| GET, PUT | `/v1/assets/{id}/inputs/{day}/{mechanism}` | Preview a request or submit inputs before cutoff. Replacements require the current revision |
 | GET | `/v1/assets/{id}/schedules/{day}/{mechanism}` | Read the issued plan or its status |
 | GET | `/v1/assets/{id}/results/{day}/{mechanism}` | Read settlement status and simulated results for that plan ID |
 | GET | `/v1/notifications/recent` | Read recent deliveries by asset, newest first |
 | GET, PUT | `/v1/notifications/email` | Read or update email alerts for the current membership |
 | POST | `/v1/notifications/confirm` | Confirm a subscription with a single-use token |
+| GET, POST, DELETE | `/v1/webhooks/approval` | Check, request or withdraw endpoint approval |
 | GET, POST | `/v1/webhooks` | List or register approved HTTPS endpoints for signed delivery events |
 | DELETE | `/v1/webhooks/{id}` | Remove a webhook and cancel queued requests |
 | GET | `/v1/customers/{round}` | Read the owner's signed public opt-in list |
@@ -882,11 +886,13 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 **Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
 
-The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. The workspace groups totals by currency and excludes incomplete comparisons.
+The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. Totals cover all pages in the selected period. Each currency is reported separately alongside counts of pending and unavailable comparisons. Loads show estimated electricity costs and savings. Producers can compare the requested and modeled battery actions. The CSV contains interval boundaries in UTC.
 
-In **Notifications**, each member can enable email alerts for new schedules that are ready or unavailable. Confirm the link sent to your account within 30 minutes. Owners and editors can also register an approved webhook for the organization. Each organization has separate preferences. Switch organizations in **Settings → Organization**.
+Only an owner signed in to the workspace can consent to publication. Viewers can inspect schedules and results without receiving private operating inputs. A one-day request overrides a recurring rule for that date. Editing, pausing or removing a rule preserves manual overrides and schedules past their deadline. The server rejects stale replacements so concurrent edits require a fresh review.
 
-In **Settings → Profile**, you can edit your full name or request a password reset email. If you’re signed out, choose **Forgot password?** on the login page. Open the most recent link within 30 minutes and set a new password. This signs you out on every device and invalidates all outstanding reset links. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
+In **Notifications**, each member can enable email alerts for new schedules that are ready or unavailable. Confirm the link sent to your account within 30 minutes. Under **Integrations**, owners and editors can request endpoint approval and register an approved webhook. Owners can issue expiring API keys for reading, scheduling or management. Keys cannot publish schedules. Each organization has separate preferences. Switch organizations in **Settings → Organization**.
+
+Owners invite members by email under **Settings → Organization**. A single-use invitation joins the named workspace with the assigned role. In **Settings → Profile**, you can edit your full name or request a password reset email. If you’re signed out, choose **Forgot password?** on the login page. Open the most recent link within 30 minutes and set a new password. This signs you out on every device and invalidates all outstanding reset links. The [customer API guide](client/docs/content/docs/architecture/api.mdx) covers sessions, team permissions, API keys, recurring schedules, historical comparisons and private settlement.
 
 ### 25. Development workflow
 
