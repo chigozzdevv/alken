@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from alken.chain.signing import ReplayKey
@@ -103,7 +104,26 @@ class VerifyDelivery(unittest.TestCase):
         self.assertEqual(report["plan_fingerprint"], delivery["plan_fingerprint"])
         self.assertTrue(report["replay_verified"])
         self.assertEqual(report["intervals"], 24)
+        self.assertNotIn("modeled", report)
+        values = verify(self.db, self.job, economics=True)["modeled"]
+        self.assertEqual(values["currency"], "CAD")
+        self.assertEqual(Decimal(values["change"]), 0)
+        self.assertEqual(values["baseline"], values["delivered"])
         self.assertEqual(before, (self.db.read_bytes(), self.archive.path.read_bytes()))
+
+    def test_never_report_unsettled_values_or_a_corrupt_comparison(self):
+        self.deliver()
+        self.assertNotIn("modeled", verify(self.db, self.job, economics=True))
+        self.settle()
+        with self.service.store.connection(write=True) as db:
+            db.execute(
+                """UPDATE jobs SET result=json_set(result, '$.comparison_status.baseline',
+                   'ready', '$.baseline', json_object('profit', 123)) WHERE id=?""",
+                (self.job,),
+            )
+        report = verify(self.db, self.job, economics=True)
+        self.assertEqual(report["status"], "mismatch")
+        self.assertNotIn("modeled", report)
 
     def test_private_planner_submission(self):
         planner = ReplayKey().ss58_address

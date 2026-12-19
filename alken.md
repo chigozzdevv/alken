@@ -429,7 +429,7 @@ For each input record the operator, report or query, location, product, date, re
 
 For an overwritten feed without recoverable, dated editions, validators independently fetch the rows and sign the chain, subnet, round seed block, source, series, operating day, completeness and digest. Batch the quorum-signed snapshot headers on chain via `System.remark_with_event`. Select the latest qualifying header at or before that input’s cutoff by finalized block number, transaction index and header index. An absence of a quorum snapshot by the cutoff is an objectively unverifiable input and gives a shared void. For a versioned report, a verifiable interval gap or operator notice confirming non-publication also supports a void for that scenario. A local timeout or unavailable eligible revision calls for retry or abstention. Later corrections do not revise certified inputs.
 
-**Finalizing one manifest.** The voters are the permitted validator hotkeys at the finalized round seed block. A quorum is strictly more than two thirds by count (two of two on a two-validator testnet). Key the result by chain, subnet, round, market, template and scheduled checkpoint. Start attempt zero at the first finalized-chain block at or after the scheduled time. Each attempt lasts one tempo in blocks, using the tempo at the seed block. Validator hotkeys sorted by public-key bytes rotate as proposer, starting with the first. In the first half of its attempt the proposer serves the full manifest and anchors its key, attempt number and digest. Only its first well-formed proposal anchor in finalized transaction order qualifies.
+**Finalizing one manifest.** The finalized seed block fixes the voting set. Voters need a chain permit and, where the subnet has a published enrollment list, a place on that list. A quorum is strictly more than two thirds by count (two of two on a two-validator testnet). Key the result by chain, subnet, round, market, template and scheduled checkpoint. Start attempt zero at the first finalized-chain block at or after the scheduled time. Each attempt lasts one tempo in blocks, using the tempo at the seed block. Validator hotkeys sorted by public-key bytes rotate as proposer, starting with the first. In the first half of its attempt the proposer serves the full manifest and anchors its key, attempt number and digest. Only its first well-formed proposal anchor in finalized transaction order qualifies.
 
 Each validator independently verifies the full receipt list, source revisions, digests and completeness, then signs at most one vote in that attempt, binding the key, attempt, proposal block and transaction index, and manifest digest. Any payer can anchor the certificate including signer IDs and signatures through `System.remark_with_event`. The first valid quorum certificate included within its attempt and confirmed on the finalized chain fixes the only final result. If the attempt ends without a certificate, wait for its last block to finalize, expire its partial votes and retry with the next proposer. Earlier votes cannot finalize in a later attempt. With missing evidence or quorum, the result stays `pending`, excluded from window updates. Other markets and templates can settle independently.
 
@@ -587,7 +587,7 @@ Compare new methods on matched scenarios with the same data cutoff and starting 
 | Chain | Access to a subtensor node, and an archive node for catching up |
 
 **Every round:**
-1. At the finalized seed block, derive the synthetic and opted-in public scenarios and freeze the set of validator hotkeys holding permits. A quorum is strictly more than two thirds of this set by count.
+1. At the finalized seed block, derive the synthetic and opted-in public scenarios and freeze the eligible validator set under the rule for that seed. A quorum is strictly more than two thirds of this set by count.
 2. At commit close, read each miner’s latest qualifying on-chain commitment and record its block.
 3. During the reveal window, acquire the full public reveal before signing any receipt. Check the miner, round, salt and committed hash. Retain the canonical bytes and batch index. Validators co-sign a Merkle batch covering the chain, subnet, round, miner and full reveal digest. Any payer can publish the batch header, root and quorum signatures with `System.remark_with_event`. Count a successful anchor in a finalized block with a timestamp at or after commit and strictly before reveal close. Multiple batches may be anchored. The two 13:00 rounds may share a batch if their seed block and voter set match. A tagged, quorum-signed empty batch records a working round with zero submissions.
 4. Recover each eligible bundle and inclusion proof from any signer or public mirror, even after the deadline. The list comes from finalized blocks and timeliness comes from the anchor. An unavailable anchored batch leaves settlement pending until recovery. With no qualifying batch for a round, certify a receipt-service outage and void the round for every miner. A missing miner in a working round receives the missing-submission treatment. Signers hold public reveals and indices for at least 14 days plus the last settlement delay, and the leaderboard archives the evidence with the results.
@@ -827,7 +827,7 @@ A miner submits three schedule commitments a day, carrying four 32-byte hashes a
 | Role | Who | Does |
 |---|---|---|
 | Miner | Anyone who registers a hotkey | Commits and reveals schedules each round |
-| Validator | Hotkeys holding validator permits at the round’s seed block | Certify reveals and inputs, replay scores and set weights for both mechanisms |
+| Validator | Enrolled validators with a permit at the seed block | Certify reveals and inputs, replay scores and set weights for both mechanisms |
 | Owner | The Alken team | Sets the settings, publishes the signed list of opted-in public assets, runs the customer API and leaderboard |
 
 ### 24. Customer API
@@ -984,6 +984,12 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 
 The [local exercise](deploy/localnet/) covers certified reveals, public scoring and a separate payout check with synthetic histories. [Testnet subnet 713](deploy/testnet/) runs the day-ahead and real-time mechanisms. The December 16–29, 2026 campaign schedules 56 rounds with 756 benchmark scenarios across six markets. Both initial validators share a host. Agreement between them leaves independent hosting to be demonstrated.
 
+**Trial voter enrollment.** For subnet 713 registered at block 8,654,677, [the published roster](sdk/src/alken/chain/committee.py) applies to seeds from December 19 at 22:00 UTC through December 27 at 22:00 UTC, inclusive. Both enrolled validator hotkeys must hold a permit at the seed. Both must sign. Neither may compete as a miner in these rounds. Other participants remain eligible to mine even if rewards give them a permit. Loss of either designated permit leaves the round pending. Outside this interval the voter set includes all seed-block permits.
+
+For the December 21 operating day, the first three rounds retain the four-permit set recorded before the change. Two signatures cannot certify those rounds. The final real-time round is the first to use enrollment. Coverage still counts all 756 scheduled cases.
+
+**Measuring improvement.** Compare a miner against the baseline on the same certified cases. Report missing submissions, wins, ties, losses, the median change and the total change after removing the best operating date. Keep currencies separate. Comparing several miners uses their shared cases after the last registration. Benchmark totals cover assets of different sizes and cannot establish savings on a customer’s bill.
+
 The [HackQuest schedule](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon) lists the working prototype checkpoint on December 22, 2026 and final submission on January 19, 2027. The technical acceptance checks below apply independently of those dates.
 
 **Testnet acceptance criteria.** Alken is ready for mainnet when all of these hold on testnet:
@@ -1015,7 +1021,7 @@ Starting values are set for testnet and tuned before mainnet. Subnet settings ch
 | | Reveal window | 30 minutes | Validator code |
 | | Scenario seed | First block at or after commit time − 24 h | Validator code |
 | | Synthetic scenarios per market per round | 6, with producer slots reassigned where generation is unsupported | Validator code |
-| | Receipt and settlement quorum | Strictly more than two thirds of the validator hotkeys at the finalized seed block | Validator code |
+| | Receipt and settlement quorum | Strictly more than two thirds of the voting set fixed at the finalized seed block | Validator code |
 | Scoring | Window | 14 days | Validator code |
 | | Score contribution on a miss | Minus the gap. Valid plans count their full improvement or loss, including on zero-gap days. | Validator code |
 | | Minimum scenarios per group | 10 settled positive-gap scenarios in the mechanism, market and template | Validator code |

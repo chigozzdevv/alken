@@ -120,7 +120,7 @@ def issued_plan(row, scenario, delivery):
     return plan
 
 
-def inspect(row, archive, report):
+def inspect(row, archive, report, *, economics=False):
     inputs = json.loads(row["inputs"])
     r, scenario = operating_job(
         json.loads(row["spec"]), row["day"], row["mechanism"], inputs, row["id"]
@@ -173,10 +173,26 @@ def inspect(row, archive, report):
     fingerprint = digest(replay)
     check(digest(result["result"]) == fingerprint, "simulator replay")
     report.update(intervals=len(prices), result_fingerprint=fingerprint[:16], replay_verified=True)
+    if row["baseline"]:
+        check(
+            row["baseline_day"] < row["day"] and row["baseline_published"] < row["commit_at"],
+            "baseline cutoff",
+        )
+        comparison = settle(scenario, json.loads(row["baseline"]), prices, generation, **contract)
+        if result["comparison_status"]["baseline"] == "ready":
+            check(digest(result["baseline"]) == digest(comparison), "baseline replay")
+        if economics:
+            actual, base = replay["profit"], comparison["profit"]
+            report["modeled"] = {
+                "currency": scenario["currency"],
+                "delivered": str(actual) if actual is not None else None,
+                "baseline": str(base) if base is not None else None,
+                "change": str(actual - base) if None not in (actual, base) else None,
+            }
     return "settled"
 
 
-def verify(db, job, archive=None):
+def verify(db, job, archive=None, *, economics=False):
     report = {}
     try:
         with registry_reader(db) as registry:
@@ -189,7 +205,9 @@ def verify(db, job, archive=None):
             ).fetchone()
         if row is None:
             return {"status": "unavailable", "reason": "private job not found"}
-        report["status"] = inspect(row, archive or Path(db).with_name("markets.sqlite"), report)
+        report["status"] = inspect(
+            row, archive or Path(db).with_name("markets.sqlite"), report, economics=economics
+        )
     except Mismatch as exc:
         report.update(status="mismatch", reason=str(exc))
     except (OSError, sqlite3.Error):
@@ -204,10 +222,13 @@ def main(argv=None):
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--job", required=True)
     parser.add_argument(
+        "--economics", action="store_true", help="Include private modeled values in local output"
+    )
+    parser.add_argument(
         "--archive", type=Path, help="Defaults to markets.sqlite alongside the registry"
     )
     args = parser.parse_args(argv)
-    report = verify(args.db, args.job, args.archive)
+    report = verify(args.db, args.job, args.archive, economics=args.economics)
     print(json.dumps(report, sort_keys=True))
     return {"settled": 0, "pending": 1, "delivered": 1}.get(report["status"], 2)
 

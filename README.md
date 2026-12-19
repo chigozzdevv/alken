@@ -21,7 +21,13 @@ A fresh installation has no assigned planners or price history. Follow the [cust
 
 ## Testnet
 
-Subnet **713** runs 54 benchmark scenarios per day across four rounds in CAISO, MISO, IESO, GB, NEM and WEM. Day-ahead and real-time competitions each receive half the miner incentives. The [testnet trial](client/docs/content/docs/roadmap.mdx) runs two validators and five miners on one host.
+Subnet **713** runs 54 benchmark scenarios per day across four rounds in CAISO, MISO, IESO, GB, NEM and WEM. Day-ahead and real-time competitions each receive half the miner incentives. The [testnet trial](client/docs/content/docs/roadmap.mdx) began with two validators and five miners sharing one host. [Enrollment](sdk/src/alken/chain/committee.py) fixes who can certify each round.
+
+Compare the forecast miner with the baseline by currency, market and asset type. Add miner IDs after `m2` to compare only shared cases after registration.
+
+```sh
+curl -fsS https://alken.144-91-113-54.sslip.io/status.json | uv run python -m deploy.testnet.value - --miners m2 --breakdown
+```
 
 ## Development
 
