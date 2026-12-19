@@ -5,19 +5,28 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import bittensor as bt
+from alken.chain.committee import ENROLLED, FIRST_SEED, LAST_SEED, SUBNET
 from alken.chain.evidence import digest, hash32
 from alken.chain.subtensor import Subtensor
 from alken.rounds import ACTIVE_LOCATIONS, as_day
 from alken.scenarios import derive
 from alken.scoring import ScenarioResult, rank
 
-from deploy.testnet.runtime import NETUID, NODES, ROLES, publish, verify_network
+from deploy.testnet.runtime import (
+    EXTRA_ROLES,
+    NETUID,
+    NODES,
+    ROLES,
+    extra_participants,
+    publish,
+    verify_network,
+)
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS
 from deploy.testnet.trial import campaign, planned_slots
 
@@ -64,6 +73,13 @@ async def round_activity(chain, rounds, now, height, miners):
     return result
 
 
+def mining_only(person, snapshot):
+    if person["role"] == "validator" or person.get("dividends") != 0:
+        return False
+    uid = str(person["uid"])
+    return not any(any(matrix.get(uid, {}).values()) for matrix in snapshot["weights"].values())
+
+
 def credit_evidence(previous, current):
     if not previous or previous["firstDay"] != current["firstDay"]:
         return {}
@@ -72,7 +88,8 @@ def credit_evidence(previous, current):
     credits = previous.get("credits", {}).copy()
     before = {p["hotkey"]: p for p in previous["participants"]}
     scores = current["scores"]
-    if not scores or not scores["matched"] or not current["firstEmission"]:
+    activation = current["firstEmission"]
+    if not scores or not scores["matched"] or not activation or current["height"] < activation:
         return credits
     voters = [p for p in current["participants"] if p["role"] == "validator" and p["permit"]]
     if len(voters) != 2:
@@ -81,7 +98,11 @@ def credit_evidence(previous, current):
         old = before.get(miner["hotkey"])
         if not old or old["uid"] != miner["uid"] or miner["uid"] is None:
             continue
-        if miner["role"] == "validator" or miner["permit"] or miner["hotkey"] in credits:
+        if (
+            miner["hotkey"] in credits
+            or not mining_only(miner, current)
+            or not mining_only(old, previous)
+        ):
             continue
         if miner["incentive"] <= 0 or miner["emissionRao"] <= 0:
             continue
@@ -100,6 +121,8 @@ def credit_evidence(previous, current):
                 "afterRao": miner["alphaRao"],
                 "emissionRao": miner["emissionRao"],
                 "incentive": miner["incentive"],
+                "permit": miner["permit"],
+                "dividends": miner.get("dividends"),
                 "weights": rows,
             }
     return credits
@@ -300,7 +323,15 @@ def standings(records, miners, registrations, day):
     return boards
 
 
-async def snapshot(client, keys, first, reports, previous=None):
+def roster(graph, keys, extra_keys):
+    members = {node: keys[node] for node in NODES}
+    for node in EXTRA_ROLES:
+        if node in extra_keys and graph.by_hotkey(extra_keys[node]) is not None:
+            members[node] = extra_keys[node]
+    return members
+
+
+async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=None):
     height, graph = await verify_network(client, keys)
     subnets = client.subnets
     block_time, count, split, activation, da, rt = await asyncio.gather(
@@ -312,21 +343,30 @@ async def snapshot(client, keys, first, reports, previous=None):
         client.weights.weights(NETUID, 1, block=height),
     )
     rounds = campaign(first)
-    workers = {node: worker_report(reports, node) for node in NODES}
+    members = roster(graph, keys, extra_keys or {})
+    workers = {node: worker_report(reports, node) for node in members}
+    dividends = graph.raw.get("dividends") or []
     participants = []
-    for node in NODES:
-        n = graph.by_hotkey(keys[node])
+    for node, hotkey in members.items():
+        n = graph.by_hotkey(hotkey)
         stats = workers[node]
+        if node in EXTRA_ROLES:
+            role = EXTRA_ROLES[node]
+        else:
+            role = "validator" if node.startswith("v") else ROLES[int(node[1:]) - 1]
         participants.append(
             {
                 "node": node,
-                "role": "validator" if node.startswith("v") else ROLES[int(node[1]) - 1],
+                "role": role,
                 "uid": n.uid if n else None,
-                "hotkey": keys[node],
+                "hotkey": hotkey,
                 "permit": bool(n and n.validator_permit),
                 "phase": stats.get("phase", "unknown"),
                 "heartbeat": int(stats.get("updated", 0)),
                 "incentive": n.incentive if n else None,
+                "dividends": n.dividends
+                if n and n.uid < len(dividends) and dividends[n.uid] is not None
+                else None,
                 "emissionRao": n.emission.rao if n else None,
                 "alphaRao": n.alpha_stake.rao if n else None,
             }
@@ -343,7 +383,9 @@ async def snapshot(client, keys, first, reports, previous=None):
     records = []
     cases = evaluations(rounds, seeds, block_time, workers, reports, miners, records)
     registrations, boards = {}, None
-    if len(records) == sum(bool(c["result"]) for c in cases) and len(miners) == len(ROLES):
+    if len(records) == sum(bool(c["result"]) for c in cases) and all(
+        hotkey in miners for node, hotkey in members.items() if node.startswith("m")
+    ):
         try:
             registrations = await registration_times(client, graph, miners, previous)
             boards = standings(records, miners, registrations, block_time.date())
@@ -351,6 +393,15 @@ async def snapshot(client, keys, first, reports, previous=None):
             logging.getLogger(__name__).exception("Benchmark standings unavailable")
     return {
         "netuid": NETUID,
+        "voterEnrollment": {
+            "genesis": SUBNET[0],
+            "registeredAt": SUBNET[2],
+            "firstSeed": datetime.fromtimestamp(FIRST_SEED, UTC).isoformat(),
+            "lastSeed": datetime.fromtimestamp(LAST_SEED, UTC).isoformat(),
+            "requiredPermits": list(ENROLLED),
+            "requiredSignatures": len(ENROLLED),
+            "outsideWindow": "all seed permits, strictly more than two thirds",
+        },
         "height": height,
         "blockTime": int(block_time.timestamp()),
         "updated": int(time.time()),
@@ -383,10 +434,10 @@ async def snapshot(client, keys, first, reports, previous=None):
 
 async def update(args):
     previous = json.loads(args.output.read_text()) if args.output.exists() else None
+    keys = json.loads(args.keys.read_text())
+    extras = extra_participants(keys, args.extra_keys)
     async with bt.Client(TESTNET, fallback_endpoints=[TESTNET_ALIAS], archive_endpoints=[]) as c:
-        data = await snapshot(
-            c, json.loads(args.keys.read_text()), args.first_day, args.reports, previous
-        )
+        data = await snapshot(c, keys, args.first_day, args.reports, previous, extra_keys=extras)
     if previous and previous["height"] > data["height"]:
         raise ValueError("RPC returned an older finalized height")
     data["credits"] = credit_evidence(previous, data)
@@ -400,6 +451,7 @@ async def update(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", type=Path, required=True)
+    parser.add_argument("--extra-keys", type=Path, help="Public hotkeys for additional miners")
     parser.add_argument("--first-day", type=as_day, required=True)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

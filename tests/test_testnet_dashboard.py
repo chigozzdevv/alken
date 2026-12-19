@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from alken.chain.signing import ReplayKey
 from alken.evaluation import Journal
 from alken.rounds import as_day
 from alken.scenarios import derive
@@ -21,11 +22,12 @@ from deploy.testnet.dashboard import (
     evaluations,
     observed_scores,
     round_activity,
+    snapshot,
     standings,
     worker_report,
 )
 from deploy.testnet.results import export_final, public_results
-from deploy.testnet.runtime import score_digests
+from deploy.testnet.runtime import NODES, REGISTRATION, extra_participants, score_digests
 from deploy.testnet.status import TESTNET_GENESIS
 from deploy.testnet.trial import campaign, planned_slots
 
@@ -33,6 +35,70 @@ ONTARIO_SEED = "b29521c1effd0d718f90d8774aa765a5a25766c5eeaa579863481dbb847dc82b
 
 
 class RoundActivity(unittest.IsolatedAsyncioTestCase):
+    async def test_report_includes_only_registered_additions_and_keeps_original_roster(self):
+        day = as_day("2026-12-16")
+        now = campaign(day)[0].seed_at - timedelta(seconds=1)
+        keys = {node: ReplayKey().ss58_address for node in NODES}
+        additions = {node: ReplayKey().ss58_address for node in ("m6", "m7", "m8")}
+        neurons = {
+            address: SimpleNamespace(
+                uid=uid,
+                validator_permit=node.startswith("v"),
+                incentive=0,
+                dividends=0,
+                emission=SimpleNamespace(rao=0),
+                alpha_stake=SimpleNamespace(rao=0),
+                block_at_registration=uid + 1,
+            )
+            for uid, (node, address) in enumerate((keys | additions).items())
+        }
+        graph = SimpleNamespace(
+            owner_hotkey=keys["v1"],
+            network_registered_at=REGISTRATION,
+            by_hotkey=neurons.get,
+            raw={"dividends": [0] * len(neurons)},
+        )
+        client = SimpleNamespace(
+            _substrate=SimpleNamespace(block_hash=AsyncMock(return_value=TESTNET_GENESIS)),
+            finalized_block=AsyncMock(return_value=50),
+            subnets=SimpleNamespace(
+                metagraph=AsyncMock(return_value=graph),
+                mechanism_count=AsyncMock(return_value=2),
+                mechanism_emission_split=AsyncMock(return_value=[]),
+            ),
+            timestamp=AsyncMock(return_value=now),
+            query=AsyncMock(return_value=1),
+            weights=SimpleNamespace(weights=AsyncMock(return_value={})),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "extras.json"
+            self.assertEqual(extra_participants(keys, path), {})
+            original = await snapshot(client, keys, day, root)
+            path.write_text(json.dumps(additions))
+            extras = extra_participants(keys, path)
+            last = neurons.pop(extras["m8"])
+            partial = await snapshot(client, keys, day, root, original, extra_keys=extras)
+            neurons[extras["m8"]] = last
+            graph.raw["dividends"].pop()
+            full = await snapshot(client, keys, day, root, partial, extra_keys=extras)
+        self.assertEqual(list(keys), list(NODES))
+        self.assertEqual(original["voterEnrollment"], full["voterEnrollment"])
+        self.assertEqual(full["voterEnrollment"]["firstSeed"], "2026-12-19T22:00:00+00:00")
+        self.assertEqual(full["voterEnrollment"]["requiredSignatures"], 2)
+        self.assertEqual(original["participants"], full["participants"][:7])
+        self.assertNotIn(extras["m8"], partial["registrations"])
+        self.assertIsNone(full["participants"][-1]["dividends"])
+        self.assertEqual(full["participants"][-2]["dividends"], 0)
+        self.assertEqual(
+            [p["role"] for p in full["participants"][7:]],
+            ["statistical", "learned", "risk-aware"],
+        )
+        for report, count in ((original, 5), (partial, 7), (full, 8)):
+            self.assertEqual(len(report["registrations"]), count)
+            for board in report["leaderboard"].values():
+                self.assertEqual(len(board["rows"]), count)
+
     async def test_only_the_current_commitment_vector_counts(self):
         rounds = campaign(as_day("2026-12-16"))
         first, da, rt = rounds[:3]
@@ -129,6 +195,22 @@ class PublicReports(unittest.TestCase):
         self.assertEqual([r["reliability"] for r in rows], [1, 1, 0])
         self.assertEqual(rows[0]["wins"], 12)
         self.assertEqual(rows[2]["valid"], 0)
+        expanded = standings(
+            records,
+            {**miners, "new": 7, "waiting": 8},
+            {
+                **registrations,
+                "new": {"at": records[3].commit_time.isoformat()},
+                "waiting": {"at": records[-1].commit_time.isoformat()},
+            },
+            day + timedelta(days=3),
+        )["day-ahead"]
+        by_uid = {r["uid"]: r for r in expanded["rows"]}
+        self.assertEqual([by_uid[uid] for uid in miners.values()], rows)
+        self.assertEqual(by_uid[7]["due"], 6)
+        self.assertEqual(by_uid[8]["due"], 0)
+        self.assertIsNone(by_uid[8]["reliability"])
+        self.assertEqual(expanded["total"], latest["day-ahead"]["total"])
         self.assertEqual(
             standings(records, miners, registrations, day + timedelta(days=17))["day-ahead"][
                 "total"
@@ -207,6 +289,7 @@ class PublicReports(unittest.TestCase):
             "hotkey": "miner",
             "permit": False,
             "incentive": 0.1,
+            "dividends": 0,
             "emissionRao": 240,
             "alphaRao": 240,
         }
@@ -223,8 +306,13 @@ class PublicReports(unittest.TestCase):
         before["participants"][-1]["alphaRao"] = 0
         self.assertEqual(credit_evidence(None, now), {})
         self.assertEqual(credit_evidence(before, now)["miner"]["afterRao"], 240)
+        miner["permit"] = True
+        credit = credit_evidence(before, now)["miner"]
+        self.assertTrue(credit["permit"])
+        self.assertEqual(credit["dividends"], 0)
         for key, value in (
-            ("permit", True),
+            ("dividends", 0.1),
+            ("dividends", None),
             ("incentive", 0),
             ("emissionRao", 0),
             ("alphaRao", 0),
@@ -234,6 +322,19 @@ class PublicReports(unittest.TestCase):
                 changed = deepcopy(now)
                 changed["participants"][-1][key] = value
                 self.assertEqual(credit_evidence(before, changed), {})
+        for earlier in (False, True):
+            start, end = deepcopy(before), deepcopy(now)
+            selected = start if earlier else end
+            selected["participants"][-1]["dividends"] = 0.1
+            self.assertEqual(credit_evidence(start, end), {})
+            selected["participants"][-1]["dividends"] = 0
+            selected["weights"]["dayAhead"]["3"] = {"4": 0.5}
+            self.assertEqual(credit_evidence(start, end), {})
+        now["credits"] = {"miner": credit}
+        later = deepcopy(now)
+        later["height"] += 1
+        later["participants"][-1]["dividends"] = 0.1
+        self.assertEqual(credit_evidence(now, later), now["credits"])
         del now["weights"]["dayAhead"]["1"]
         self.assertEqual(credit_evidence(before, now), {})
 

@@ -8,6 +8,7 @@ const markets = {
 const roles = {
   v1: 'Validator 1', v2: 'Validator 2', m1: 'Baseline', m2: 'Forecast',
   m3: 'Copier', m4: 'Clone', m5: 'Late reveal',
+  m6: 'Statistical', m7: 'ML forecast', m8: 'Risk-aware',
 };
 const fmt = (n, decimals = 2) => n.toLocaleString('en-US', {
   minimumFractionDigits: decimals, maximumFractionDigits: decimals,
@@ -109,7 +110,7 @@ $('round').onchange = event => {
   renderCases();
 };
 
-function showActivity({ activity, scores, participants, weights }) {
+function showActivity({ activity, scores, participants, weights }, minerCount) {
   const date = value => new Date(value).toLocaleString('en-GB', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
   }) + ' UTC';
@@ -121,7 +122,7 @@ function showActivity({ activity, scores, participants, weights }) {
   if (open) {
     const markets = open.markets.join(', ').toUpperCase();
     const count = open.blocks === null ? 'Commitment count unavailable' :
-      Object.keys(open.blocks).length + ' of 5 miners committed';
+      Object.keys(open.blocks).length + ' of ' + minerCount + ' miners committed';
     const products = [...new Set(open.rounds.map(id => id.split('/')[1].slice(0, -2)))];
     label('window', markets + ' · ' + products.join(' and ') + ' · ' + count);
     lines.push('Commitments close ' + date(open.deadline) + '.');
@@ -149,7 +150,8 @@ function renderStandings() {
   if (!info.total) return label('standing', 'No certified ' + product + ' results yet.');
   const count = info.rows.filter(p => p.eligible).length;
   label('standing', info.opportunities + ' of ' + info.total + ' cases had room to beat the benchmark. ' +
-    (count ? count + ' miners qualify for ranking.' : 'No miner has qualified for ranking yet.'));
+    (count === 1 ? 'One miner qualifies for ranking.' :
+      count ? count + ' miners qualify for ranking.' : 'No miner has qualified for ranking yet.'));
   $('ranking').replaceChildren();
   let place;
   for (const [i, p] of info.rows.entries()) {
@@ -162,11 +164,11 @@ function renderStandings() {
     item(name,'strong',roles[worker?.node] || 'Miner');
     item(name,'small','UID ' + p.uid);
     const cells = [
-      [p.valid + ' / ' + info.total, 'Accepted'],
+      [p.due ? p.valid + ' / ' + p.due : '—', 'Accepted'],
       [p.valid ? p.wins + ' / ' + p.valid : '—', 'Beat benchmark'],
       [p.days, 'Active days'],
       [p.score === null ? '—' : fmt(p.score,4), 'Score'],
-      [p.eligible ? 'Eligible' : p.valid ? 'Pending' : 'No valid plans', 'Eligibility'],
+      [p.eligible ? 'Eligible' : p.valid || !p.due ? 'Pending' : 'No valid plans', 'Eligibility'],
     ];
     for (const [value, heading] of cells) {
       const cell = item(row,'td',value);
@@ -213,14 +215,14 @@ function renderNetwork() {
   const firstRender = $('network').hidden;
   $('network').hidden = false;
   label('period', live.rounds + ' rounds for operating days ' + dayLabel(live.firstDay) + ' to ' + dayLabel(live.lastDay) + '.');
-  showActivity(live);
+  const miners = participants.filter(v => v.role !== 'validator' && v.uid !== null);
+  showActivity(live, miners.length);
   renderStandings();
   renderCases();
   $('totals').replaceChildren();
-  const miners = participants.filter(v => v.role !== 'validator' && v.uid !== null);
   const metrics = [
     ['Validator permits', participants.filter(v => v.role === 'validator' && v.permit).length + ' / 2'],
-    ['Miner registrations', miners.length + ' / 5'],
+    ['Registered miners', miners.length],
     ['DA / RT split', split.map(x => fmt(x * 100,0) + '%').join(' / ')],
     ['Agreed / due', scores ? scores.matched + ' / ' + scores.due : 'Unavailable'],
   ];
@@ -237,7 +239,7 @@ function renderNetwork() {
     item(row,'td',roles[person.node]);
     const phase = item(row,'td', old ? 'unconfirmed' : person.phase);
     if (old || person.phase === 'retrying') phase.className = 'alert';
-    item(row,'td',person.role === 'validator' ? person.permit ? 'Granted' : 'Pending' : '—');
+    item(row,'td',person.permit ? 'Granted' : person.role === 'validator' ? 'Pending' : '—');
     const commit = live.activity?.open?.blocks?.[person.uid];
     item(row,'td',commit ? fmt(commit,0) : '—');
     item(row,'td',person.incentive === null ? '—' : fmt(person.incentive * 100,3) + '%');
@@ -253,8 +255,8 @@ function renderNetwork() {
   const credits = Object.entries(live.credits || {});
   label('credit', credits.length ? credits.map(([key, credit]) => {
     const miner = miners.find(p => p.hotkey === key);
-    return (roles[miner?.node] || key.slice(0,8)) + ' gained ' +
-      fmt((credit.afterRao - credit.beforeRao) / 1e9, 9) + ' test alpha at block ' +
+    return (roles[miner?.node] || key.slice(0,8)) + ' stake grew by ' +
+      fmt((credit.afterRao - credit.beforeRao) / 1e9, 9) + ' test alpha by block ' +
       fmt(credit.block,0) + ' with positive incentives and weight from both validators.';
   }).join(' ') : 'No miner credit confirmed for this trial yet.');
   $('progress').replaceChildren();
