@@ -1,0 +1,128 @@
+.heading p {
+  margin-top: 6px;
+  text-wrap: balance;
+}
+.heading span,
+.pending dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dim);
+  font-size: 14px;
+}
+.heading span {
+  margin-right: 6px;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+.pending dl,
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 40px;
+  font-variant-numeric: tabular-nums;
+}
+.pending dl {
+  border-block: 1px solid var(--line);
+  padding-block: 22px;
+}
+.pending dl > div {
+  flex: 1 1 auto;
+}
+.pending dd {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 520;
+}
+.metrics {
+  align-items: center;
+  justify-content: space-between;
+}
+.metrics > div:first-child h2,
+.metrics > div > span {
+  font-size: 14px;
+  letter-spacing: -0.014em;
+  font-weight: 450;
+  color: var(--dim);
+}
+.metrics > div:first-child strong {
+  display: block;
+  font-size: clamp(26px, 2.5vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+  margin-top: 6px;
+}
+.metrics > div:nth-child(2) {
+  text-align: right;
+}
+.metrics > div:nth-child(2) b {
+  font-size: 18px;
+  display: block;
+  letter-spacing: -0.032em;
+}
+.calculation {
+  border-top: 1px solid var(--line);
+}
+.calculation:not([open]) {
+  margin-bottom: -10px;
+}
+.calculation summary:hover {
+  color: var(--accent);
+}
+.calculation dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.calculation dl:empty {
+  display: none;
+}
+.calculation dl + p {
+  margin-top: 12px;
+}
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 13px;
+}
+.source:empty {
+  display: none;
+}
+@media (max-width: 660px) {
+  .pending dl {
+    flex-direction: column;
+    gap: 14px;
+    padding-block: 18px;
+  }
+  .pending dl > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 12px;
+    flex-wrap: wrap;
+  }
+  .pending dd {
+    font-size: 14px;
+    margin: 0;
+  }
+  .metrics {
+    gap: 14px;
+  }
+  .metrics > div:nth-child(2) {
+    text-align: left;
+  }
+  .calculation dd {
+    text-align: left;
+  }
+}
+@media (max-width: 365px) {
+  .pending dl > div {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .pending dd {
+    margin-left: 23px;
+  }
+}

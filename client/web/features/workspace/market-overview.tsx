@@ -2,9 +2,9 @@
 import { useEffect } from 'react';
 import { useMarketPreference } from '@/lib/market-preference';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useRead, type PriceDay } from '@/lib/customer';
-import { money, products, marketName } from '@/lib/catalog';
+import { money, products, marketName, operatingDate, regions } from '@/lib/catalog';
 import { PriceChart } from '../markets/price-chart';
 import { useWorkspace, Waiting } from './shell';
 
@@ -23,6 +23,7 @@ export function MarketOverview({
     [preference?.product, initialProduct].find((key) => key && market.interval_minutes[key]) ??
     Object.keys(market.interval_minutes)[0];
   const day = preference?.day;
+  const region = regions.find((r) => r.id === market.market);
   useEffect(() => {
     if (!preference && initialMarket) choose({ market: market.market, product });
   }, [initialMarket, market.market, product, preference, choose]);
@@ -31,39 +32,38 @@ export function MarketOverview({
   );
   const query = new URLSearchParams({ market: market.market, product, day: data?.day ?? '' });
   return (
-    <section className="panel market-glance">
+    <section className="market-glance">
       <div className="split">
         <h2>Electricity prices</h2>
-        <select
-          aria-label="Overview market"
-          value={market.market}
-          onChange={(e) => {
-            const next = markets.find((m) => m.market === e.target.value)!;
-            choose({
-              market: next.market,
-              product: next.interval_minutes[product]
-                ? product
-                : Object.keys(next.interval_minutes)[0],
-            });
-          }}
-        >
-          {markets.map(({ market }) => (
-            <option key={market} value={market}>
-              {marketName(market)}
-            </option>
-          ))}
-        </select>
+        <div className="market-picker">
+          {region && (
+            <img alt="" src={'/coverage/' + region.flag + '.svg'} width={20} height={14} />
+          )}
+          <select
+            aria-label="Overview market"
+            value={market.market}
+            onChange={(e) => {
+              const next = markets.find((m) => m.market === e.target.value)!;
+              choose({
+                market: next.market,
+                product: next.interval_minutes[product]
+                  ? product
+                  : Object.keys(next.interval_minutes)[0],
+              });
+            }}
+          >
+            {markets.map(({ market }) => (
+              <option key={market} value={market}>
+                {marketName(market)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       {data ? (
         <>
-          <p>
-            {products[product]} ·{' '}
-            <time dateTime={data.day}>
-              {new Date(data.day).toLocaleDateString('en-GB', {
-                dateStyle: 'medium',
-                timeZone: 'UTC',
-              })}
-            </time>
+          <p className="report-date">
+            {products[product]} · <time dateTime={data.day}>{operatingDate(data.day)}</time>
           </p>
           <dl>
             <div>
@@ -85,7 +85,7 @@ export function MarketOverview({
         <Waiting error={error} retry={refresh} />
       )}
       <Link className="text" href={'/dashboard/markets?' + query}>
-        Explore prices <ArrowRight size={15} />
+        Explore prices <ArrowUpRight size={15} aria-hidden />
       </Link>
     </section>
   );

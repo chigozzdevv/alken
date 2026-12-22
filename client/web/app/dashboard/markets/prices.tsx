@@ -35,8 +35,8 @@ function Reports() {
   }
 
   return (
-    <section className="panel stack">
-      <div className="filters">
+    <section className="stack market-report">
+      <div className="filters market-controls">
         <label>
           Market
           <select
@@ -86,7 +86,7 @@ function Reports() {
       ) : (
         <>
           <div className="split">
-            <h2>{marketName(market.market)}</h2>
+            <h2>Prices per MWh</h2>
             <small>
               Market time · {intervalClock(data.start, data.interval_minutes, market.timezone).zone}
             </small>

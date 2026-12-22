@@ -1,7 +1,8 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { CalendarClock, Clock3 } from 'lucide-react';
 import {
   marketName,
   marketTime,
@@ -16,6 +17,7 @@ import { PlannerSelection, privateAccess } from './planner-selection';
 import { Frequency, ruleLabel, type SavedRule, type StartingInputs } from './recurring';
 import { ContractFields, contractInputs, readings, ReplayResult, type Comparison } from './replay';
 import { ScheduleReview, type Draft, type Previous } from './request-review';
+import styles from './request.module.css';
 
 type Slot = {
   mechanism: string;
@@ -52,39 +54,53 @@ function Request({ query, test }: { query: URLSearchParams; test: boolean }) {
   const asset = details.data;
   if (!canEdit) return <p>Only editors and owners can submit schedules.</p>;
   if (!test && asset?.status === 'stopped')
-    return <p>Resume this asset before requesting a schedule.</p>;
+    return (
+      <div className="actions">
+        <p>Resume this asset before requesting a schedule.</p>
+        <a className="btn" href={'/dashboard/assets/' + asset.id}>
+          View asset
+        </a>
+      </div>
+    );
+  const picker = (
+    <label>
+      <span className={styles.assetLabel}>
+        Asset
+        {asset && <small>{marketName(asset.market)}</small>}
+      </span>
+      <select aria-label="Asset" value={selected} onChange={(e) => setId(e.target.value)}>
+        {choices.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name || templates[a.template]}
+            {choices.length > 1 && ' · ' + marketName(a.market)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <>
       <h1>{test ? 'Test a schedule' : 'Request a schedule'}</h1>
-      {test && (
-        <p>
-          Compare schedules using archived prices for a completed market day. The test creates no
-          jobs and shares no data with planners.
-        </p>
-      )}
+      {test && <p>Use published prices without creating a live request.</p>}
       {!assets.data ? (
         <Waiting error={assets.error} retry={assets.refresh} />
       ) : !selected ? (
-        <p>
-          <a href="/dashboard/assets/new">Add an asset</a> or resume an existing one to start.
-        </p>
+        <div className="actions">
+          <a className="btn" href="/dashboard/assets/new">
+            Add asset
+          </a>
+          {assets.data.length > 0 && (
+            <a className="text" href="/dashboard/assets">
+              View assets
+            </a>
+          )}
+        </div>
+      ) : asset ? (
+        <OperatingDay key={asset.id} asset={asset} test={test} query={query} picker={picker} />
       ) : (
         <div className="stack">
-          <label>
-            Asset
-            <select value={selected} onChange={(e) => setId(e.target.value)}>
-              {choices.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name || templates[a.template]} · {marketName(a.market)} · {a.location}
-                </option>
-              ))}
-            </select>
-          </label>
-          {asset ? (
-            <OperatingDay key={asset.id} asset={asset} test={test} query={query} />
-          ) : (
-            <Waiting error={details.error} retry={details.refresh} />
-          )}
+          {picker}
+          <Waiting error={details.error} retry={details.refresh} />
         </div>
       )}
     </>
@@ -114,14 +130,17 @@ function OperatingDay({
   asset,
   test,
   query,
+  picker,
 }: {
   asset: Asset;
   test: boolean;
   query: URLSearchParams;
+  picker: ReactNode;
 }) {
   const { user, markets } = useWorkspace();
   const market = markets.find((m) => m.market === asset.market)!;
   const zone = market.timezone;
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const options = Object.keys(market.interval_minutes);
   const edit = query.get('asset') === asset.id;
   const requested = edit ? (query.get('recurring') ?? query.get('product')) : null;
@@ -239,7 +258,7 @@ function OperatingDay({
       day,
       product,
       publish,
-      deadline: recurring ? undefined : marketTime(cutoff, zone),
+      deadline: recurring ? undefined : marketTime(cutoff, local),
       repeat: recurring
         ? {
             start: day,
@@ -254,7 +273,7 @@ function OperatingDay({
     return (
       <>
         <Feedback state={action} />
-        <div className="actions">
+        <div className={styles.submit}>
           <button className="btn" disabled={disabled || !slot || action.busy}>
             {action.busy
               ? 'Processing…'
@@ -272,7 +291,7 @@ function OperatingDay({
   return (
     <>
       <form
-        className="panel stack"
+        className={styles.request}
         onChange={() => setReport(undefined)}
         onSubmit={(e) => {
           e.preventDefault();
@@ -280,189 +299,219 @@ function OperatingDay({
           void action.run(() => submit(form));
         }}
       >
-        <fieldset disabled={action.busy} className="stack">
-          {publish && (
-            <div>
-              <h2>Public competition</h2>
-              <p>
-                Your equipment, starting state, submissions and scores will be published for this
-                day.
-              </p>
-              <button type="button" className="text" onClick={() => switchMode('private')}>
-                Back to private scheduling
-              </button>
-            </div>
-          )}
-          <div className="fields">
-            {!test && !publish && (
+        <fieldset disabled={action.busy} className={styles.columns}>
+          <section className={'panel stack ' + styles.inputs}>
+            {publish && (
+              <div>
+                <h2>Public competition</h2>
+                <p>
+                  This publishes your equipment, starting state, submissions and scores for this
+                  day.
+                </p>
+                <button type="button" className="text" onClick={() => switchMode('private')}>
+                  Back to private scheduling
+                </button>
+              </div>
+            )}
+            <div className={styles.selection}>
+              {picker}
+              {!test && !publish && (
+                <label>
+                  Participation
+                  <select value={mode} onChange={(e) => switchMode(e.target.value as Mode)}>
+                    <option value="private">Private · One day</option>
+                    <option value="recurring">Private · Recurring</option>
+                  </select>
+                </label>
+              )}
               <label>
-                Participation
-                <select value={mode} onChange={(e) => switchMode(e.target.value as Mode)}>
-                  <option value="private">Private · One day</option>
-                  <option value="recurring">Private · Recurring</option>
+                Product
+                <select
+                  value={product}
+                  onChange={(e) => {
+                    setProduct(e.target.value);
+                    chooseDay(null);
+                  }}
+                >
+                  {options.map((p) => (
+                    <option key={p} value={p}>
+                      {products[p]}
+                    </option>
+                  ))}
                 </select>
               </label>
-            )}
-            <label>
-              Product
-              <select
-                value={product}
-                onChange={(e) => {
-                  setProduct(e.target.value);
-                  chooseDay(null);
-                }}
-              >
-                {options.map((p) => (
-                  <option key={p} value={p}>
-                    {products[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {recurring ? 'First day' : 'Operating day'} · {marketZone(zone, day)}
-              <input
-                type="date"
-                required
-                min={test ? undefined : first}
-                max={test ? dayAt(zone, -1) : undefined}
-                value={day}
-                onChange={(e) => chooseDay(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {test && latest.data?.day && (
-            <p>Latest available test day · {operatingDate(latest.data.day)}</p>
-          )}
-          {test && latest.data?.day === null && (
-            <p>There are no completed days with enough history for this asset and product yet.</p>
-          )}
-          {test && latest.error && (
-            <p>Could not check the latest archived day. Choose a completed day to try.</p>
-          )}
-          {waiting ? (
-            <Waiting error={waiting.error} retry={waiting.refresh} />
-          ) : !day ? (
-            <p>Choose an operating day.</p>
-          ) : expired || locked ? (
-            <div>
-              <p role="alert">
-                {locked
-                  ? 'Only the organization owner can replace this public entry.'
-                  : 'This deadline has passed.'}
-              </p>
-              <button
-                type="button"
-                className="text"
-                onClick={() => chooseDay(day === first ? dayAt('UTC', offset + 1) : first)}
-              >
-                Choose another day
-              </button>
-              {day < dayAt(zone, 0) && (
-                <p>
-                  <a
-                    href={
-                      '/dashboard/replay?asset=' + asset.id + '&product=' + product + '&day=' + day
-                    }
-                  >
-                    Test a schedule for this day
-                  </a>
-                </p>
-              )}
+              <label>
+                {recurring ? 'First day' : 'Operating day'} · {marketZone(zone, day)}
+                <input
+                  type="date"
+                  required
+                  min={test ? undefined : first}
+                  max={test ? dayAt(zone, -1) : undefined}
+                  value={day}
+                  onChange={(e) => chooseDay(e.target.value)}
+                />
+              </label>
             </div>
-          ) : (
-            slot && (
-              <div
-                className="stack"
-                key={[product, mode, previous?.revision, rule?.revision].join(':')}
-              >
-                {!test && !recurring && cutoff && (
+
+            {test && latest.data?.day && (
+              <p>Latest available test day · {operatingDate(latest.data.day)}</p>
+            )}
+            {test && latest.data?.day === null && (
+              <p>No day has enough price history for this test yet.</p>
+            )}
+            {test && latest.error && (
+              <p>Could not check the latest archived day. Choose a completed day to try.</p>
+            )}
+            {waiting ? (
+              <Waiting error={waiting.error} retry={waiting.refresh} />
+            ) : !day ? (
+              <p>Choose an operating day.</p>
+            ) : expired || locked ? (
+              <div>
+                <p role="alert">
+                  {locked
+                    ? 'Only the organization owner can replace this public entry.'
+                    : 'This deadline has passed.'}
+                </p>
+                <button
+                  type="button"
+                  className="text"
+                  onClick={() => chooseDay(day === first ? dayAt('UTC', offset + 1) : first)}
+                >
+                  Choose another day
+                </button>
+                {day < dayAt(zone, 0) && (
                   <p>
-                    Input deadline · {marketTime(cutoff, zone)} · {timeLeft(cutoff, now)}
-                    {zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
-                      <>
-                        <br />
-                        Your time ·{' '}
-                        {marketTime(cutoff, Intl.DateTimeFormat().resolvedOptions().timeZone)}
-                      </>
-                    )}
-                    <br />
-                    Schedule expected · {marketTime(slot.delivery_at, zone)}
+                    <a
+                      href={
+                        '/dashboard/replay?asset=' +
+                        asset.id +
+                        '&product=' +
+                        product +
+                        '&day=' +
+                        day
+                      }
+                    >
+                      Test a schedule for this day
+                    </a>
                   </p>
-                )}
-                {previous && (
-                  <p>
-                    This day already has a {previous.recurring ? 'recurring' : previous.visibility}{' '}
-                    request. <a href={'/dashboard/schedules/' + previous.job}>View schedule</a>
-                  </p>
-                )}
-                {rule && (
-                  <p>
-                    Current rule · {ruleLabel(rule)}
-                    {rule.paused && ' · Paused'}
-                  </p>
-                )}
-                <div className="fields">
-                  {!recurring && (
-                    <label>
-                      Starting state
-                      <select name="basis" defaultValue={prior?.state_basis ?? 'expected'}>
-                        <option value="expected">Expected</option>
-                        <option value="measured">Measured</option>
-                      </select>
-                    </label>
-                  )}
-                  <label>
-                    {isLoad ? 'Starting load (MW)' : 'Starting battery energy (MWh)'}
-                    <input
-                      type="number"
-                      min={min}
-                      max={max}
-                      step="any"
-                      name={state}
-                      defaultValue={prior?.[state]}
-                      required
-                    />
-                    <small>
-                      From {min} to {max} {isLoad ? 'MW' : 'MWh'}
-                      {recurring && ' · Expected on each selected day'}
-                    </small>
-                  </label>
-                </div>
-                {test && isLoad && (
-                  <label>
-                    Usual load in MW (optional)
-                    <textarea name="usual" rows={3} />
-                    <small>
-                      Paste {slot.intervals} values separated by commas or spaces. Leave empty to
-                      compare with a historical forecast.
-                    </small>
-                  </label>
-                )}
-                {asset.market === 'gb' &&
-                  (!publish && !recurring ? (
-                    <ContractFields count={slot.intervals} required={previous?.has_contract} />
-                  ) : (
-                    <p>Results assume zero contracted energy and use imbalance prices.</p>
-                  ))}
-                {recurring && <Frequency day={day} rule={rule} />}
-                {publish && (!preview.data?.public_available || previous?.has_contract) ? (
-                  <p role="alert">Public entry is unavailable for this request.</p>
-                ) : !test && !publish ? (
-                  <PlannerSelection
-                    asset={asset}
-                    product={product}
-                    currency={market.currency}
-                    initial={previous?.visibility === 'public' ? undefined : prior}
-                  >
-                    {submitButton}
-                  </PlannerSelection>
-                ) : (
-                  submitButton(test && latest.data?.day === null)
                 )}
               </div>
-            )
+            ) : (
+              slot && (
+                <div
+                  className={'stack ' + styles.start}
+                  key={[product, mode, previous?.revision, rule?.revision].join(':')}
+                >
+                  {previous && (
+                    <p>
+                      This day already has a{' '}
+                      {previous.recurring ? 'recurring' : previous.visibility} request.{' '}
+                      <a href={'/dashboard/schedules/' + previous.job}>View schedule</a>
+                    </p>
+                  )}
+                  {rule && (
+                    <p>
+                      Current rule · {ruleLabel(rule)}
+                      {rule.paused && ' · Paused'}
+                    </p>
+                  )}
+                  <div className="fields">
+                    {!recurring && (
+                      <label>
+                        Starting state
+                        <select name="basis" defaultValue={prior?.state_basis ?? 'expected'}>
+                          <option value="expected">Expected</option>
+                          <option value="measured">Measured</option>
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      {isLoad ? 'Starting load (MW)' : 'Starting battery energy (MWh)'}
+                      <input
+                        type="number"
+                        min={min}
+                        max={max}
+                        step="any"
+                        name={state}
+                        defaultValue={prior?.[state]}
+                        required
+                      />
+                      <small>
+                        {min}–{max} {isLoad ? 'MW' : 'MWh'}
+                        {recurring && ' each day'}
+                      </small>
+                    </label>
+                    {recurring && <Frequency day={day} rule={rule} />}
+                  </div>
+                  {test && isLoad && (
+                    <label>
+                      Usual load in MW (optional)
+                      <textarea name="usual" rows={3} />
+                      <small>
+                        Paste {slot.intervals} values separated by commas or spaces. Leave empty to
+                        compare with a historical forecast.
+                      </small>
+                    </label>
+                  )}
+                  {asset.market === 'gb' &&
+                    (!publish && !recurring ? (
+                      <ContractFields count={slot.intervals} required={previous?.has_contract} />
+                    ) : (
+                      <p>Results assume zero contracted energy and use imbalance prices.</p>
+                    ))}
+                  {test && submitButton(latest.data?.day === null)}
+                </div>
+              )
+            )}
+          </section>
+          {!test && !waiting && day && !expired && !locked && slot && (
+            <section className={'panel stack ' + styles.plan}>
+              {!recurring && cutoff && (
+                <div className={styles.timing}>
+                  <dl>
+                    <div>
+                      <dt>
+                        <Clock3 size={15} aria-hidden />
+                        Submit by
+                      </dt>
+                      <dd>
+                        <time dateTime={cutoff}>{marketTime(cutoff, local)}</time>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <CalendarClock size={15} aria-hidden />
+                        Plan expected
+                      </dt>
+                      <dd>
+                        <time dateTime={slot.delivery_at}>
+                          {marketTime(slot.delivery_at, local)}
+                        </time>
+                      </dd>
+                    </div>
+                  </dl>
+                  <small>Your local time · {timeLeft(cutoff, now)}</small>
+                </div>
+              )}
+              {publish ? (
+                !preview.data?.public_available || previous?.has_contract ? (
+                  <p role="alert">Public entry is unavailable for this request.</p>
+                ) : (
+                  submitButton()
+                )
+              ) : (
+                <PlannerSelection
+                  key={[product, mode, day, previous?.revision, rule?.revision].join(':')}
+                  asset={asset}
+                  product={product}
+                  currency={market.currency}
+                  initial={previous?.visibility === 'public' ? undefined : prior}
+                >
+                  {submitButton}
+                </PlannerSelection>
+              )}
+            </section>
           )}
         </fieldset>
       </form>
@@ -470,8 +519,7 @@ function OperatingDay({
         <details>
           <summary>Public competition</summary>
           <p>
-            Publish this equipment and a single operating day for open evaluation. Your private
-            planner settings do not apply.
+            Publish this asset for one day of open evaluation. Private planner settings won’t apply.
           </p>
           <button type="button" className="text" onClick={() => switchMode('public')}>
             Prepare public entry

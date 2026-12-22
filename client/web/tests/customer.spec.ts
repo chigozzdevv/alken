@@ -21,7 +21,7 @@ async function signup(page: Page, organization = 'Local test') {
 }
 
 async function battery(page: Page, name = 'Battery A') {
-  await page.getByRole('link', { name: 'View equipment' }).click();
+  await page.getByRole('link', { name: 'View assets' }).click();
   await page.getByRole('link', { name: 'Add asset' }).click();
   await expect(page.getByRole('heading', { name: 'Site details' })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Market', exact: true })).toHaveCSS(
@@ -50,7 +50,7 @@ test('create a private schedule, review its deadline and keep public participati
   await expect(page.getByLabel('Planner selection')).toHaveValue('automatic');
   await expect(page.getByLabel('Risk preference')).toHaveValue('balanced');
   await page.getByLabel('Starting battery energy').fill('20');
-  await expect(page.getByText(/Input deadline/)).toBeVisible();
+  await expect(page.getByText(/Submit by/)).toBeVisible();
   await expect(review).toBeDisabled();
   await page.getByLabel('Planner selection').selectOption('custom');
   await expect(review).toBeDisabled();
@@ -76,6 +76,21 @@ test('create a private schedule, review its deadline and keep public participati
     start_energy_mwh: '20',
     authorized_planners: [],
   });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('link', { name: 'View request' })).toHaveAttribute(
+    'href',
+    '/dashboard/schedules/' + jobs[0].job,
+  );
+  await expect(page.getByRole('heading', { name: 'Recent schedules' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Schedules', exact: true }).click();
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await filters.click();
+  await page.getByLabel('Product').selectOption('real-time');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page.getByRole('heading', { name: 'No matches' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('link', { name: /Battery A/ })).toBeVisible();
   await page.goto('/dashboard/schedules/new');
   await expect(page.getByText(/already has a private request/)).toBeVisible();
   await expect(page.getByLabel('Starting battery energy')).toHaveValue('20');
@@ -167,10 +182,17 @@ test('private planner approval is scoped, reusable and revocable for automatic s
   await page.getByLabel('Asset').selectOption(asset);
   await expect(page.getByText(/approved ·/)).toBeVisible();
   await page.getByLabel('Product').selectOption('real-time');
-  await expect(submit).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Revoke automatic access' })).toHaveCount(0);
   if (process.env.ALKEN_TEST_CUSTOMER === '1') {
-    await page.getByRole('button', { name: 'Use baseline only' }).click();
+    await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
+    await expect(submit).toHaveCount(0);
+    const input = page.getByLabel('Starting battery energy');
+    await input.fill('17');
+    const recheck = page.waitForResponse((r) => r.url().includes('/customer/planners?'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await recheck;
+    await expect(input).toHaveValue('17');
+    await page.getByRole('button', { name: 'Use historical prices' }).click();
     await expect(page.getByLabel('Planner selection')).toHaveValue('baseline');
   }
   await page.getByLabel('Product').selectOption('day-ahead');
@@ -301,7 +323,7 @@ test('sign in with email and switch organizations by name without mixing access'
   await expect(switcher.locator('option:checked')).toHaveText(invited);
   await expect(page.getByRole('link', { name: 'Team' })).toHaveCount(0);
   await switcher.selectOption({ label: home });
-  await page.getByRole('link', { name: 'View equipment' }).click();
+  await page.getByRole('link', { name: 'View assets' }).click();
   await expect(addAsset).toBeVisible();
   const otherTab = await page.context().newPage();
   await otherTab.goto('/dashboard/settings#organization');

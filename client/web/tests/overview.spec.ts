@@ -23,6 +23,16 @@ test('overview separates portfolio outcomes from published market data', async (
   await expect(page.locator('.workspace-body header')).not.toContainText('North Energy');
   await expect(page.locator('.workspace-profile')).toContainText('Amina Bello');
   await expect(page.getByLabel('Overview market')).toHaveCSS('padding-right', '40px');
+  await expect(page.getByLabel('Overview market')).toHaveCSS('padding-left', '42px');
+  await expect(page.getByRole('heading', { name: 'Add your first asset' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Register asset' })).toHaveAttribute(
+    'href',
+    '/dashboard/assets/new',
+  );
+  await expect(page.getByRole('heading', { name: 'Latest result' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(sidebar.getByRole('link', { name: 'Assets' })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
   await expect(page.getByRole('combobox', { name: 'Overview market' })).toHaveValue('caiso');
   await expect(page.getByRole('link', { name: 'Explore prices' })).toBeVisible();
   await expect(page.locator('.market-glance')).not.toContainText('Loading…');
@@ -32,7 +42,7 @@ test('overview separates portfolio outcomes from published market data', async (
     .catch(() => null);
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.getByRole('heading', { name: 'Recent schedules' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent schedules' })).toHaveCount(0);
     await expect(page.locator('.workspace-profile')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,

@@ -6,6 +6,7 @@ import { operatingDate, products } from '@/lib/catalog';
 import { request, useAction, useRead, type Rule } from '@/lib/customer';
 import { Feedback, useWorkspace, Waiting } from '../workspace/shell';
 import type { Policy } from './planner-selection';
+import styles from './request.module.css';
 
 export type StartingInputs = Policy & {
   start_energy_mwh?: number | string;
@@ -58,11 +59,11 @@ export function Frequency({ day, rule }: { day: string; rule?: SavedRule }) {
           onChange={(e) => setEnd(e.target.value)}
         />
       </label>
-      <fieldset>
+      <fieldset className={styles.weekdays}>
         <legend>Repeat on</legend>
-        <div className="actions">
+        <div>
           {weekdays.map((label, i) => (
-            <label className="check" key={label}>
+            <label key={label}>
               <input
                 type="checkbox"
                 name="weekday"
@@ -72,12 +73,12 @@ export function Frequency({ day, rule }: { day: string; rule?: SavedRule }) {
                   setDays(e.target.checked ? [...days, i + 1] : days.filter((d) => d !== i + 1))
                 }
               />
-              {label}
+              <span>{label}</span>
             </label>
           ))}
         </div>
         {next.length ? (
-          <p>Next dates · {next.join(' · ')}. One-day requests take priority.</p>
+          <p aria-live="polite">Next · {next.join(' · ')}</p>
         ) : (
           <p role="alert">Choose a weekday that occurs within this date range.</p>
         )}
@@ -143,9 +144,8 @@ export function Recurring({ onChange }: { onChange: () => void }) {
             (pending?.rule === rule ? (
               <div>
                 <p>
-                  {pending.operation} the rule for {rule.asset_name}? Automatic requests before
-                  their deadlines will be cancelled. One-day requests and committed schedules stay
-                  in place.
+                  {pending.operation} this rule for {rule.asset_name}? This cancels upcoming
+                  automatic requests that haven’t reached their deadlines.
                 </p>
                 <div className="actions">
                   <button

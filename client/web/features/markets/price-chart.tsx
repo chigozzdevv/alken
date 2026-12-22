@@ -33,32 +33,46 @@ export function MarketAnalysis({ data, timeZone }: Props) {
   return (
     <>
       <div className="numbers">
-        <div>Lowest per MWh<b>{money(data.minimum, currency)}</b></div>
-        <div>Average per MWh<b>{money(data.average, currency)}</b></div>
-        <div>Highest per MWh<b>{money(data.maximum, currency)}</b></div>
+        <div>
+          Low<b>{money(data.minimum, currency)}</b>
+        </div>
+        <div>
+          Average<b>{money(data.average, currency)}</b>
+        </div>
+        <div>
+          High<b>{money(data.maximum, currency)}</b>
+        </div>
       </div>
       <PriceChart data={data} timeZone={timeZone} />
       {hours && (
         <dl className="price-insights">
-          {([
-            ['Cheapest hour', hours.low],
-            ['Most expensive hour', hours.high],
-          ] as const).map(([label, window]) => (
+          {(
+            [
+              ['Cheapest hour', hours.low],
+              ['Most expensive hour', hours.high],
+            ] as const
+          ).map(([label, window]) => (
             <div key={label}>
               <dt>{label}</dt>
               <dd>
-                {clock.range(window.index, hours.length)}
                 <b>{money(window.price, currency)}/MWh</b>
+                <span>{clock.range(window.index, hours.length)}</span>
               </dd>
             </div>
           ))}
           <div>
             <dt>Price spread</dt>
-            <dd>Highest minus lowest<b>{money(spread, currency)}/MWh</b></dd>
+            <dd>
+              <b>{money(spread, currency)}/MWh</b>
+            </dd>
           </div>
           <div>
-            <dt>Negative prices</dt>
-            <dd>Intervals below zero<b>{negative} of {values.length}</b></dd>
+            <dt>Intervals below zero</dt>
+            <dd>
+              <b>
+                {negative} of {values.length}
+              </b>
+            </dd>
           </div>
         </dl>
       )}

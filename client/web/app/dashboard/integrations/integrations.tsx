@@ -19,7 +19,6 @@ type Scope = keyof typeof permissions;
 type Key = { id: string; name: string; scope: Scope; expires: number | null };
 
 function ApiKeys() {
-  const { user } = useWorkspace();
   const keys = useRead<Key[]>('keys');
   const action = useAction();
   const [secret, setSecret] = useState('');
@@ -27,10 +26,7 @@ function ApiKeys() {
   return (
     <section className="panel stack">
       <h2>API keys</h2>
-      <p>
-        Grant access to a trusted app in {user.name}. Only the workspace owner can publish a
-        schedule.
-      </p>
+      <p>Only the workspace owner can publish a schedule.</p>
       <form
         className="filters"
         onSubmit={(event) => {

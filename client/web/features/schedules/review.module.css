@@ -12,3 +12,50 @@
 .review::backdrop {
   background: #0e141d80;
 }
+.review h2,
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.review h2 svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.asset {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.values {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.values div {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.values dt {
+  color: var(--dim);
+}
+.values dd {
+  text-align: right;
+  font-weight: 530;
+}
+.values dd::first-letter {
+  text-transform: uppercase;
+}
+.buttons {
+  flex-wrap: wrap;
+}
+.buttons button:first-child {
+  flex: 1;
+}
+@media (max-width: 520px) {
+  .buttons {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

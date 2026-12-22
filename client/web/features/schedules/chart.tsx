@@ -1,6 +1,6 @@
 'use client';
 import type { IntervalPlan } from '@/lib/customer';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { intervalClock, type Clock } from './intervals';
 import '@/styles/analytics.css';
 
@@ -62,95 +62,162 @@ export function Chart({ values, label, unit, describe }: ChartProps) {
   );
 }
 
-type TimedProps = {
+type Column = {
   values: number[];
   label: string;
-  clock: Clock;
   format: (value: number) => string;
+  battery?: boolean;
 };
 
 const axis = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 3 });
 
-export function IntervalChart({ values, label, clock, format }: TimedProps) {
-  const [selected, select] = useState(0);
-  const count = values.length;
-  if (!count || !values.every(Number.isFinite)) return <p>Interval data unavailable.</p>;
-  const index = Math.min(selected, count - 1);
+function scale(values: number[], battery: boolean) {
   const low = Math.min(...values);
   const high = Math.max(...values);
+  const min = battery ? Math.min(0, low) : low;
+  const max = battery ? Math.max(0, high) : high;
+  if (min === max) return { ticks: [min], y: () => 100 };
+  const target = (max - min) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const step = [1, 2, 2.5, 5, 10].find((k) => k * magnitude >= target)! * magnitude;
+  const first = Math.floor(min / step);
+  const last = Math.ceil(max / step);
+  return {
+    ticks: Array.from({ length: last - first + 1 }, (_, i) => (last - i) * step),
+    y: (value: number) => 10 + (180 * (last - value / step)) / (last - first),
+  };
+}
+
+export function IntervalChart({
+  values,
+  label,
+  clock,
+  format,
+  battery = false,
+}: Column & { clock: Clock }) {
+  const [selected, select] = useState<number>();
+  const gradient = useId();
+  const count = values.length;
+  if (!count || !values.every(Number.isFinite)) return <p>Interval data unavailable.</p>;
+
+  const { ticks, y } = scale(values, battery);
   const x = (i: number) => (1000 * i) / count;
-  const y = (v: number) => (high === low ? 100 : 188 - (176 * (v - low)) / (high - low));
-  const path = values.map((v, i) => (i ? 'V' : 'M0 ') + y(v) + 'H' + x(i + 1)).join('');
-  const baseline = y(Math.max(low, Math.min(high, 0)));
+  const initial = battery
+    ? Math.max(
+        0,
+        values.findIndex((v) => v !== 0),
+      )
+    : values.indexOf(Math.max(...values));
+  const index = Math.min(selected ?? initial, count - 1);
   const reading = clock.range(index) + ' · ' + format(values[index]);
-  const pick = (pointer: React.PointerEvent<SVGSVGElement>) => {
-    const box = pointer.currentTarget.getBoundingClientRect();
-    const next = Math.floor(((pointer.clientX - box.left) / box.width) * count);
+  const path = values.map((v, i) => (i ? 'V' : 'M0 ') + y(v) + 'H' + x(i + 1)).join('');
+  const bars = (direction: number) =>
+    values
+      .map((value, i) =>
+        Math.sign(value) === direction
+          ? 'M' + x(i + 0.06) + ' ' + y(0) + 'V' + y(value) + 'H' + x(i + 0.94) + 'V' + y(0) + 'Z'
+          : '',
+      )
+      .join('');
+  const pick = (event: React.PointerEvent<HTMLInputElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const next = Math.floor(((event.clientX - box.left) / box.width) * count);
     select(Math.max(0, Math.min(count - 1, next)));
   };
   return (
     <div className="interval-chart">
-      <div className="split">
+      <div className="interval-heading">
         <b>{label}</b>
-        <output>{reading}</output>
+        <output aria-live="off">{reading}</output>
       </div>
       <div className="interval-plot">
         <div className="interval-scale" aria-hidden>
-          {high === low ? (
-            <span>{axis.format(low)}</span>
-          ) : (
-            [high, (low + high) / 2, low].map((v) => <span key={v}>{axis.format(v)}</span>)
-          )}
+          {ticks.map((tick) => (
+            <span key={tick} style={{ top: y(tick) / 2 + '%' }}>
+              {axis.format(tick)}
+            </span>
+          ))}
         </div>
         <div>
-          <svg
-            viewBox="0 0 1000 200"
-            preserveAspectRatio="none"
-            aria-hidden
-            onPointerDown={pick}
-            onPointerMove={pick}
-          >
-            {[12, 100, 188].map((v) => (
-              <path key={v} d={'M0 ' + v + 'H1000'} stroke="var(--line)" />
-            ))}
-            <path d={path + 'V' + baseline + 'H0Z'} fill="currentColor" fillOpacity=".065" />
-            {low < 0 && high > 0 && (
-              <path d={'M0 ' + y(0) + 'H1000'} stroke="#737e90" strokeDasharray="5 5" />
-            )}
-            <path
-              d={path}
-              stroke="currentColor"
-              fill="none"
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
+          <div className="interval-surface" data-discharge={battery && values[index] > 0}>
+            <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden>
+              {ticks.map((tick) => (
+                <path
+                  key={tick}
+                  d={'M0 ' + y(tick) + 'H1000'}
+                  stroke={tick === 0 ? '#929ca9' : 'var(--line)'}
+                  strokeDasharray={tick === 0 ? undefined : '3 4'}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {battery ? (
+                <>
+                  <path d={bars(-1)} fill="var(--accent)" />
+                  <path d={bars(1)} fill="var(--discharge)" />
+                </>
+              ) : (
+                <>
+                  <defs>
+                    <linearGradient id={gradient} x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop stopColor="currentColor" stopOpacity=".2" />
+                      <stop offset="1" stopColor="currentColor" stopOpacity=".015" />
+                    </linearGradient>
+                  </defs>
+                  <path d={path + 'V200H0Z'} fill={'url(#' + gradient + ')'} />
+                  <path
+                    d={path}
+                    stroke="currentColor"
+                    fill="none"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </>
+              )}
+            </svg>
+            <span
+              className="interval-cursor"
+              style={
+                {
+                  left: x(index + 0.5) / 10 + '%',
+                  '--reading': y(values[index]) / 2 + '%',
+                } as React.CSSProperties
+              }
+              aria-hidden
             />
-            <path
-              d={'M' + x(index + 0.5) + ' 0V200'}
-              stroke="currentColor"
-              vectorEffect="non-scaling-stroke"
+            <input
+              type="range"
+              min={0}
+              max={count - 1}
+              value={index}
+              aria-label={label + ' interval'}
+              aria-valuetext={reading}
+              onChange={(event) => select(+event.currentTarget.value)}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.currentTarget.focus({ preventScroll: true });
+                event.currentTarget.setPointerCapture(event.pointerId);
+                pick(event);
+              }}
+              onPointerMove={pick}
             />
-          </svg>
+          </div>
           <div className="interval-axis" aria-hidden>
             {[0, 1, 2, 3, 4].map((tick) => (
               <span key={tick}>{clock.tick(Math.round((tick * count) / 4))}</span>
             ))}
           </div>
-          <input
-            type="range"
-            min={0}
-            max={count - 1}
-            value={index}
-            aria-label={label + ' interval'}
-            aria-valuetext={reading}
-            onChange={(e) => select(+e.target.value)}
-          />
         </div>
       </div>
+      {battery && (
+        <div className="power-key">
+          <span>Charge (−)</span>
+          <span>Discharge (+)</span>
+        </div>
+      )}
     </div>
   );
 }
-
-type Column = { label: string; values: number[]; format: (value: number) => string };
 
 export function IntervalDetails({
   columns,
@@ -217,12 +284,14 @@ export function Plan({ plan, minutes, start, timeZone, applied, showZone = true 
       label: conditional ? 'Requested battery power (MW)' : 'Battery power (MW)',
       values: power.map(Number),
       format: battery,
+      battery: true,
     });
     if (conditional && Array.isArray(applied?.battery_mw)) {
       columns.push({
         label: 'Modeled battery power (MW)',
         values: applied.battery_mw.map(Number),
         format: battery,
+        battery: true,
       });
     }
   }
@@ -257,14 +326,14 @@ export function Plan({ plan, minutes, start, timeZone, applied, showZone = true 
     <div className="stack">
       {Array.isArray(plan.output_share) && (
         <p>
-          Battery requests depend on available generation, stored energy and grid limits.
+          Generation, stored energy and grid limits determine actual battery power.
           {modeled &&
             (changes
-              ? ' The model adjusted ' +
+              ? ' Modeled power differs in ' +
                 changes +
                 (changes === 1 ? ' interval' : ' intervals') +
-                ' to stay within these limits. Results use the modeled power.'
-              : ' The model used the requested power in every interval.')}
+                '.'
+              : '')}
         </p>
       )}
       {clock && showZone && <small>Market time · {clock.zone}</small>}

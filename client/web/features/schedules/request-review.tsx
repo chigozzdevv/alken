@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { LockKeyhole, Radio } from 'lucide-react';
 import { marketName, money, operatingDate, products, templates } from '@/lib/catalog';
 import { request, useAction, type Asset, type Rule } from '@/lib/customer';
 import { Feedback } from '../workspace/shell';
@@ -28,11 +29,15 @@ export type Draft = {
   deadline?: string;
 };
 
+function startingValue(inputs: StartingInputs) {
+  return inputs.start_load_mw != null
+    ? inputs.start_load_mw + ' MW'
+    : inputs.start_energy_mwh + ' MWh';
+}
+
 function startingPoint(inputs: StartingInputs, currency: string, publish = false) {
-  const value =
-    inputs.start_load_mw != null ? inputs.start_load_mw + ' MW' : inputs.start_energy_mwh + ' MWh';
   return [
-    value + ' ' + inputs.state_basis,
+    startingValue(inputs) + ' ' + inputs.state_basis,
     publish ? 'Public' : planningLabel(inputs),
     inputs.risk_preference,
     inputs.max_loss_per_mw != null &&
@@ -113,11 +118,12 @@ export function ScheduleReview({
           void action.run(save);
         }}
       >
-        <h2 id="review-title">{publish ? 'Review public entry' : 'Review private schedule'}</h2>
-        <div>
-          <b>
-            {asset.name || templates[asset.template]} · {products[product]}
-          </b>
+        <h2 id="review-title">
+          {publish ? <Radio size={18} aria-hidden /> : <LockKeyhole size={17} aria-hidden />}
+          {publish ? 'Review public entry' : 'Review private schedule'}
+        </h2>
+        <div className={styles.asset}>
+          <b>{asset.name || templates[asset.template]}</b>
           <p>
             {marketName(asset.market)} · {asset.location}
           </p>
@@ -141,20 +147,61 @@ export function ScheduleReview({
             {previous.recurring && <p>The rule continues on other dates.</p>}
           </div>
         )}
-        <div>
-          <b>{repeat ? ruleLabel(repeat) : operatingDate(day)}</b>
-          <p>{startingPoint(inputs, currency, publish)}</p>
-          {inputs.contracted_mwh && <p>Includes a private contract position.</p>}
+        <dl className={styles.values}>
+          <div>
+            <dt>{repeat ? 'Repeats' : 'Operating day'}</dt>
+            <dd>{repeat ? ruleLabel(repeat) : operatingDate(day)}</dd>
+          </div>
+          <div>
+            <dt>Product</dt>
+            <dd>{products[product]}</dd>
+          </div>
+          <div>
+            <dt>{inputs.start_load_mw != null ? 'Starting load' : 'Starting energy'}</dt>
+            <dd>
+              {startingValue(inputs)} · {inputs.state_basis}
+            </dd>
+          </div>
+          {!publish && (
+            <div>
+              <dt>Planning</dt>
+              <dd>{planningLabel(inputs)}</dd>
+            </div>
+          )}
           {!!inputs.authorized_planners?.length && (
-            <p>
-              Approved planners · {inputs.authorized_planners.map((p) => p.slice(-6)).join(', ')}
-            </p>
+            <div>
+              <dt>Selected planners</dt>
+              <dd>{inputs.authorized_planners.map((p) => p.slice(-6)).join(', ')}</dd>
+            </div>
           )}
-          {inputs.planner_selection && (
-            <p>Alken will choose from the planners approved at each deadline.</p>
+          {inputs.risk_preference && (
+            <div>
+              <dt>Risk preference</dt>
+              <dd>{inputs.risk_preference}</dd>
+            </div>
           )}
-          {draft.deadline && <p>Input deadline · {draft.deadline}</p>}
-        </div>
+          {inputs.max_loss_per_mw != null && (
+            <div>
+              <dt>Historical loss limit</dt>
+              <dd>{money(inputs.max_loss_per_mw, currency)}/MW</dd>
+            </div>
+          )}
+          {inputs.contracted_mwh && (
+            <div>
+              <dt>Private contract</dt>
+              <dd>Included</dd>
+            </div>
+          )}
+          {draft.deadline && (
+            <div>
+              <dt>Submit by</dt>
+              <dd>{draft.deadline}</dd>
+            </div>
+          )}
+        </dl>
+        {inputs.planner_selection && (
+          <p>Alken chooses one eligible planner from your approved list at each deadline.</p>
+        )}
         {repeat && (
           <p>
             {rule && 'This replaces future automatic requests before their deadlines. '}One-day
@@ -173,7 +220,7 @@ export function ScheduleReview({
             Reload latest details
           </button>
         )}
-        <div className="actions">
+        <div className={styles.buttons}>
           <button className="btn" disabled={action.busy}>
             {action.busy ? 'Saving…' : label}
           </button>

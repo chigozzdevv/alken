@@ -78,7 +78,16 @@ export function Windows({ plan, start, minutes, zone, applied, file }: Props) {
   if (!groups.length) return null;
   const position = (now - Date.parse(start)) / (minutes * 60000);
   const future = groups.filter((g) => g.start + g.count > position);
-  const windows = (future.length ? future : groups).slice(0, 3);
+  const remaining = future.length ? future : groups;
+  const next = remaining.find((window) => window.label !== 'Idle') ?? remaining[0];
+  const current = next.start <= position && position < next.start + next.count;
+  const heading = !future.length
+    ? next.label === 'Idle'
+      ? 'Operating day'
+      : 'First action'
+    : current
+      ? 'Scheduled now'
+      : 'Up next';
   const clock = intervalClock(start, minutes, zone);
   function download() {
     const url = URL.createObjectURL(
@@ -92,26 +101,17 @@ export function Windows({ plan, start, minutes, zone, applied, file }: Props) {
   }
   return (
     <div className="schedule-windows">
-      <div className="split">
-        <h2>{future.length ? 'Upcoming intervals' : 'Operating day'}</h2>
-        <button className="text" onClick={download}>
-          <Download size={16} />
-          Download CSV
-        </button>
+      <div>
+        <span>
+          {heading} · {clock.range(next.start, next.count)}
+          {plan.output_share && ' · Conditional request'}
+        </span>
+        <h2>{next.label.replace('Request: ', '')}</h2>
       </div>
-      <p>
-        Market time · {clock.zone}
-        {plan.output_share && ' · Conditional requests'}
-      </p>
-      {windows.map((w) => (
-        <div key={w.start} className="row">
-          <b>{w.label}</b>
-          <span>
-            {w.start <= position && position < w.start + w.count ? 'Now · ' : ''}
-            {clock.range(w.start, w.count)}
-          </span>
-        </div>
-      ))}
+      <button type="button" className="btn secondary" onClick={download}>
+        <Download size={16} aria-hidden />
+        Download CSV
+      </button>
     </div>
   );
 }

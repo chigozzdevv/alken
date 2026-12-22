@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -115,7 +116,7 @@ export default function AssetPage() {
         )}
         {canEdit && (
           <Link className="text" href={'/dashboard/replay?asset=' + id}>
-            Test a past day →
+            Test a past day <ArrowUpRight size={15} aria-hidden />
           </Link>
         )}
       </section>

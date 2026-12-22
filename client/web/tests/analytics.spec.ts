@@ -69,6 +69,10 @@ test('inspect a real archived day by keyboard and read each price on mobile', as
   const report = await data.json();
   await expect(page.locator('main')).not.toContainText(report.source.digest);
   const slider = page.getByRole('slider', { name: /Wholesale price · USD\/MWh/ });
+  await slider.click({ position: { x: 1, y: 36 } });
+  await expect(slider).toHaveValue('0');
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('1');
   await slider.press('End');
   await expect(slider).toHaveValue(String(report.prices.length - 1));
   await expect(slider).toHaveAttribute('aria-valuetext', /23:00 – 00:00 UTC-\d · .*\/MWh/);

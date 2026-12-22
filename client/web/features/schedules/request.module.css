@@ -1,0 +1,188 @@
+.request {
+  container-type: inline-size;
+}
+.columns {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.inputs,
+.plan {
+  container-type: inline-size;
+}
+.assetLabel {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.assetLabel small {
+  font-weight: 400;
+}
+.selection {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 14px;
+}
+.selection label:first-child,
+.selection label:first-child:nth-last-child(4) + label {
+  grid-column: 1 / -1;
+}
+.start {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.weekdays {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 14px;
+}
+.weekdays > div {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.weekdays label {
+  position: relative;
+  cursor: pointer;
+}
+.weekdays input[type='checkbox'] {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.weekdays span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.weekdays input:checked + span {
+  color: var(--accent);
+  border-color: #aec6f6;
+  background: #eff5ff;
+  font-weight: 600;
+}
+.weekdays input:is(:hover, :focus-visible) + span {
+  border-color: var(--accent);
+}
+.weekdays input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .weekdays input:checked + span {
+    outline: 3px solid Highlight;
+    outline-offset: -4px;
+  }
+}
+.start p a,
+.request .fallback button:last-child {
+  color: var(--accent);
+}
+.start label small,
+.timing small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.timing {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.timing dl {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.timing dl > div,
+.timing dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.timing dl > div {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.timing dt {
+  color: var(--dim);
+}
+.timing dd {
+  font-weight: 530;
+}
+.planning {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.intro h2 {
+  margin-bottom: 6px;
+}
+.options[open] {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.options > summary {
+  color: var(--accent);
+}
+.fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 18px;
+}
+.fallback button:first-child {
+  flex: 1 0 auto;
+}
+.plan .submit button {
+  width: 100%;
+}
+@container (min-width: 790px) {
+  .columns:has(.plan) {
+    grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
+  }
+}
+@container (min-width: 555px) {
+  .selection:has(> :nth-child(4)) {
+    grid-template-columns: 1.15fr 1fr 1.2fr;
+  }
+  .selection label:first-child:nth-last-child(4) + label {
+    grid-column: auto;
+  }
+}
+@container (max-width: 422px) {
+  .selection,
+  .options :global(.fields),
+  .start :global(.fields) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+@container (max-width: 354px) {
+  .weekdays > div {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 318px) {
+  .timing dl > div {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .timing dd {
+    padding-left: 23px;
+  }
+}

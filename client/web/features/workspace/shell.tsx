@@ -24,7 +24,7 @@ import {
   Cable,
   LogOut,
   ArrowUpRight,
-  UserRound,
+  PanelLeft,
   BookOpen,
   Menu,
   X,
@@ -66,14 +66,37 @@ export function Waiting({ error, retry }: { error?: string; retry?: () => void }
     <div className="stack">
       <p role="alert">{error}</p>
       {retry && (
-        <button className="text" onClick={retry}>
+        <button className="text" type="button" onClick={retry}>
           Try again
         </button>
       )}
     </div>
   ) : (
-    <p aria-live="polite">Loading…</p>
+    <p aria-live="polite" className="workspace-loading">
+      Loading…
+    </p>
   );
+}
+
+function Today() {
+  const format = () =>
+    new Date().toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  const [date, setDate] = useState(format);
+  useEffect(() => {
+    const update = () => setDate(format());
+    const timer = window.setInterval(update, 60000);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+  return <span>{date}</span>;
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -82,6 +105,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const catalog = useRead<Market[]>(session.data ? 'markets' : null);
   const action = useAction();
   const path = usePathname();
+  const [compact, setCompact] = useState(false);
   const [menuOpen, showMenu] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -148,10 +172,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
     );
   }
   const profileName = user.display_name || user.email;
+  const initials =
+    user.display_name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => word[0])
+      .join('') || user.email.slice(0, 1);
   const canEdit = user.role !== 'viewer';
   return (
     <Workspace.Provider value={{ user, markets, canEdit, refreshSession: session.refresh }}>
-      <div className="workspace">
+      <div className="workspace" data-compact={compact}>
         <aside>
           <div className="workspace-brand">
             <Logo />
@@ -176,19 +207,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   key={href}
                   href={href}
                   className={slug === 'notifications' ? 'workspace-tools' : undefined}
+                  title={compact ? title : undefined}
                   onClick={() => showMenu(false)}
                   aria-current={selected ? 'page' : undefined}
                 >
-                  <Icon size={18} />
-                  {title}
+                  <Icon size={18} aria-hidden />
+                  <span>{title}</span>
                 </Link>
               );
             })}
-            <a href={docs} target="_blank" rel="noopener noreferrer">
-              <BookOpen size={18} /> Documentation <ArrowUpRight size={15} />
+            <a
+              href={docs}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={compact ? 'Documentation' : undefined}
+            >
+              <BookOpen size={18} aria-hidden />
+              <span>
+                Documentation <ArrowUpRight size={14} aria-hidden />
+              </span>
             </a>
             <button
               className="workspace-logout"
+              title={compact ? 'Log out' : undefined}
               disabled={action.busy}
               onClick={() =>
                 action.run(async () => {
@@ -197,12 +238,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 })
               }
             >
-              <LogOut size={18} /> Log out
+              <LogOut size={18} aria-hidden /> <span>Log out</span>
             </button>
           </nav>
         </aside>
         <div className="workspace-body">
-          <header>
+          <header className="workspace-header">
+            <div className="workspace-date">
+              <button
+                type="button"
+                aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-expanded={!compact}
+                aria-controls="workspace-nav"
+                onClick={() => setCompact(!compact)}
+              >
+                <PanelLeft size={18} aria-hidden />
+              </button>
+              <Today />
+            </div>
             {user.organizations.length > 1 && (
               <a
                 className="workspace-scope"
@@ -218,7 +271,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               aria-label={'Profile settings for ' + profileName}
               title={user.email}
             >
-              <UserRound aria-hidden size={36} />
+              <i className="workspace-initials" aria-hidden>
+                {initials.toUpperCase()}
+              </i>
               <div>
                 <b>{profileName}</b>
                 <span>{user.role}</span>

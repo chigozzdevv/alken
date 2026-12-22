@@ -1,15 +1,17 @@
 'use client';
 
-import { useParams } from 'next/navigation';
-import { useRead, type Job, type IntervalPlan } from '@/lib/customer';
-import { money, marketName, operatingDate, marketTime, products } from '@/lib/catalog';
-import { Waiting, useWorkspace } from '@/features/workspace/shell';
-import { BaselineChange, ProfitComparison } from '@/features/schedules/profit-comparison';
+import { ArrowUpRight, CalendarClock, Clock3, Globe, LockKeyhole, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
-import { Windows } from '@/features/schedules/windows';
-import { gainInCents } from '@/features/schedules/performance';
-import { planStatus, resultStatus } from '@/features/schedules/history';
+import { useParams } from 'next/navigation';
+import { useEffect } from 'react';
 import { Plan } from '@/features/schedules/chart';
+import { gainInCents } from '@/features/schedules/performance';
+import { BaselineChange, modeledOutcome } from '@/features/schedules/profit-comparison';
+import { Windows } from '@/features/schedules/windows';
+import { Waiting, useWorkspace } from '@/features/workspace/shell';
+import { money, marketName, marketTime, marketZone, operatingDate, products } from '@/lib/catalog';
+import { useRead, type Job, type IntervalPlan } from '@/lib/customer';
+import styles from './schedule.module.css';
 
 type Delivery = { plan_id: string; interval_minutes: number };
 type Profit = {
@@ -33,13 +35,13 @@ type Result = {
 
 function Settlement({ row, result }: { row: Job; result: Result }) {
   const issued = result.result;
+  const cash = (value: string | number | null) => money(value, row.currency);
   if (issued.profit == null) {
     return (
       <>
-        <p>Contract prices are missing. Only the imbalance cash flow can be calculated.</p>
-        {issued.imbalance_cashflow != null && (
-          <b>{money(issued.imbalance_cashflow, row.currency)}</b>
-        )}
+        <h2>Imbalance cash flow</h2>
+        {issued.imbalance_cashflow != null && <b>{cash(issued.imbalance_cashflow)}</b>}
+        <p>Contract prices are missing, so the full result is unavailable.</p>
       </>
     );
   }
@@ -47,48 +49,19 @@ function Settlement({ row, result }: { row: Job; result: Result }) {
     ...row,
     profit: issued.profit,
     baseline_profit: result.baseline?.profit ?? null,
-    hindsight_profit: result.hindsight?.profit ?? null,
     comparisons: result.comparison_status,
   };
-  if (row.template === 'consumer') {
-    const cents = gainInCents({
-      ...outcome,
-      profit: issued.energy_cashflow,
-      baseline_profit: result.baseline?.energy_cashflow ?? null,
-    });
-    return (
-      <>
-        <div className="numbers">
-          <div>
-            Estimated cost<b>{money(row.energy_cost, row.currency)}</b>
-          </div>
-          <div>
-            Baseline cost<b>{money(row.baseline_cost, row.currency)}</b>
-          </div>
-          <div>
-            {cents != null && cents < 0 ? 'Additional cost' : 'Estimated savings'}
-            <b>
-              {cents == null
-                ? outcome.comparisons?.baseline === 'pending'
-                  ? 'Pending'
-                  : '—'
-                : money(Math.abs(cents) / 100, row.currency)}
-            </b>
-          </div>
-        </div>
-        <p>
-          Electricity costs use published prices for the issued schedule and the historical
-          baseline. Differences are calculated before rounding.
-        </p>
-        {Number(issued.consumption_value) !== 0 && (
-          <p>
-            Assigned value of electricity used · {money(issued.consumption_value, row.currency)}.
-            This affects the portfolio comparison and is separate from electricity cost.
-          </p>
-        )}
-      </>
-    );
-  }
+  const { label, amount } = modeledOutcome(outcome);
+  const load = row.template === 'consumer';
+  const baseline = row.source === 'baseline';
+  const savings =
+    load && !baseline
+      ? gainInCents({
+          ...outcome,
+          profit: issued.energy_cashflow,
+          baseline_profit: result.baseline?.energy_cashflow ?? null,
+        })
+      : null;
   const amounts = [
     ['Energy cash flow', issued.energy_cashflow],
     ['Value of electricity used', issued.consumption_value],
@@ -97,57 +70,190 @@ function Settlement({ row, result }: { row: Job; result: Result }) {
     ['Battery wear', -Number(issued.wear)],
     ['Shortfall adjustment', -Number(issued.shortfall_cost)],
   ] as const;
+  const reference = (value: string | number | null | undefined, status?: string) =>
+    value != null ? cash(value) : status === 'pending' ? 'Pending' : 'Unavailable';
   return (
     <>
-      <div className="settled-change">
-        <BaselineChange row={outcome} />
-        <p>
-          Modeled profit uses the issued schedule and published prices. The baseline starts from the
-          same operating state. Hindsight shows the best result with prices known in advance.
-        </p>
+      <div className={styles.metrics}>
+        <div>
+          <h2>{label}</h2>
+          <strong>{amount}</strong>
+        </div>
+        {load && !baseline ? (
+          <div>
+            <span>{savings != null && savings < 0 ? 'Additional cost' : 'Estimated savings'}</span>
+            <b>
+              {reference(
+                savings == null ? null : Math.abs(savings) / 100,
+                outcome.comparisons?.baseline,
+              )}
+            </b>
+          </div>
+        ) : (
+          <BaselineChange row={outcome} />
+        )}
       </div>
-      <ProfitComparison values={outcome} comparisons={outcome.comparisons} />
-      <details>
-        <summary>Profit breakdown</summary>
+      {row.settlement_basis === 'zero-contract-imbalance-benchmark' && (
+        <p>Imbalance prices only. This assumes zero contracted energy.</p>
+      )}
+      {row.settlement_basis === 'contract-and-imbalance' && (
+        <p>Includes contract costs and imbalance charges or credits.</p>
+      )}
+      <details className={styles.calculation}>
+        <summary>How this was calculated</summary>
+        <p>
+          {baseline
+            ? 'This result uses historical scheduling and published prices.'
+            : 'Both schedules use the same starting state and published prices.'}{' '}
+          Actual bills and earnings may differ.
+        </p>
         <dl className="details">
-          {amounts.map(
-            ([name, value]) =>
-              value != null &&
-              Number.isFinite(Number(value)) &&
-              Number(value) !== 0 && (
+          {!load &&
+            amounts.map(([name, value]) =>
+              value != null && Number.isFinite(Number(value)) && Number(value) !== 0 ? (
                 <div key={name}>
                   <dt>{name}</dt>
-                  <dd>{money(value, row.currency)}</dd>
+                  <dd>{cash(value)}</dd>
                 </div>
-              ),
+              ) : null,
+            )}
+          {!baseline && (
+            <div>
+              <dt>{load ? 'Baseline cost' : 'Baseline profit'}</dt>
+              <dd>
+                {reference(
+                  load ? row.baseline_cost : outcome.baseline_profit,
+                  outcome.comparisons?.baseline,
+                )}
+              </dd>
+            </div>
           )}
-          <div>
-            <dt>Modeled profit</dt>
-            <dd>
-              <b>{money(issued.profit, row.currency)}</b>
-            </dd>
-          </div>
+          {!load && (
+            <div>
+              <dt>Best with known prices</dt>
+              <dd>{reference(result.hindsight?.profit, outcome.comparisons?.hindsight)}</dd>
+            </div>
+          )}
         </dl>
+        {load && Number(issued.consumption_value) !== 0 && (
+          <p>
+            The portfolio includes {cash(issued.consumption_value)} in consumption value. This is
+            separate from electricity cost.
+          </p>
+        )}
       </details>
     </>
+  );
+}
+
+function LocalTime({ at }: { at: string }) {
+  return (
+    <time dateTime={at}>{marketTime(at, Intl.DateTimeFormat().resolvedOptions().timeZone)}</time>
+  );
+}
+
+function Pending({ row, editable }: { row: Job; editable: boolean }) {
+  const locked = Date.now() >= Date.parse(row.cutoff);
+  const late = Date.now() >= Date.parse(row.delivery_at);
+  return (
+    <section className={'panel stack ' + styles.pending}>
+      <div className="split">
+        <h2 aria-live="polite">
+          {late ? 'Waiting for schedule' : locked ? 'Preparing schedule' : 'Request received'}
+        </h2>
+        <small>Your local time</small>
+      </div>
+      <dl>
+        {editable && (
+          <div>
+            <dt>
+              <Clock3 size={16} aria-hidden />
+              Edit by
+            </dt>
+            <dd>
+              <LocalTime at={row.cutoff} />
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>
+            <CalendarClock size={16} aria-hidden />
+            {late ? 'Expected delivery' : 'Plan expected'}
+          </dt>
+          <dd>
+            <LocalTime at={row.delivery_at} />
+          </dd>
+        </div>
+        <div>
+          <dt>
+            <ReceiptText size={16} aria-hidden />
+            Price check
+          </dt>
+          <dd>
+            <LocalTime at={row.checkpoint} />
+          </dd>
+        </div>
+      </dl>
+      {editable && (
+        <Link
+          className="btn"
+          href={
+            '/dashboard/schedules/new?asset=' +
+            row.asset +
+            '&product=' +
+            row.mechanism +
+            '&day=' +
+            row.day
+          }
+        >
+          Review request
+        </Link>
+      )}
+    </section>
   );
 }
 
 export default function JobPage() {
   const { job } = useParams<{ job: string }>();
   const { markets, canEdit, user } = useWorkspace();
-  const info = useRead<Job>('jobs/' + job + '?view=summary');
-  const row = info.data;
+  const { data: row, error, refresh } = useRead<Job>('jobs/' + job + '?view=summary');
   const base = row ? 'assets/' + row.asset + '/' : '';
   const suffix = row ? '/' + row.day + '/' + row.mechanism : '';
   const delivery = useRead<Delivery & IntervalPlan>(
     row?.delivery === 'delivered' ? base + 'schedules' + suffix : null,
   );
   const result = useRead<Result>(row?.settlement === 'settled' ? base + 'results' + suffix : null);
-  if (!row) return <Waiting error={info.error} retry={info.refresh} />;
+  const updateResult = result.refresh;
+  useEffect(() => {
+    if (!row) return;
+    const comparing = Object.values(row.comparisons ?? {}).includes('pending');
+    if (row.delivery !== 'pending' && row.settlement !== 'pending' && !comparing) return;
+    function sync() {
+      if (document.hidden) return;
+      refresh();
+      if (comparing) updateResult();
+    }
+    const now = Date.now();
+    const next =
+      row.delivery === 'pending'
+        ? Date.parse(now < Date.parse(row.cutoff) ? row.cutoff : row.delivery_at)
+        : Date.parse(row.checkpoint);
+    const timer = window.setTimeout(
+      sync,
+      next > now ? Math.min(next - now + 500, 86400000) : 60000,
+    );
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [row, refresh, updateResult]);
+
+  if (!row) return <Waiting error={error} retry={refresh} />;
   const plan = delivery.data;
-  const market = markets.find((m) => m.market === row.market);
-  const zone = market?.timezone ?? 'UTC';
+  const zone = markets.find((m) => m.market === row.market)?.timezone ?? 'UTC';
   const editable =
     canEdit &&
     (row.visibility === 'private' || user.role === 'owner') &&
@@ -155,123 +261,100 @@ export default function JobPage() {
     Date.now() < Date.parse(row.cutoff);
   const mismatch =
     (plan && row.plan_id !== plan.plan_id) || (result.data && row.plan_id !== result.data.plan_id);
-  function refresh() {
-    info.refresh();
+  function retry() {
+    refresh();
     delivery.refresh();
     result.refresh();
   }
+  const Visibility = row.visibility === 'public' ? Globe : LockKeyhole;
   return (
     <>
-      <div className="split">
+      <div className={'split ' + styles.heading}>
         <div>
           <h1>{row.asset_name}</h1>
           <p>
             {operatingDate(row.day)} · {marketName(row.market)} · {products[row.mechanism]}
+            {row.delivery === 'pending' && ' · ' + marketZone(zone, row.day)}
           </p>
         </div>
-        <button className="btn secondary" onClick={refresh}>
-          Refresh
-        </button>
+        <div className="actions">
+          <span>
+            <Visibility size={14} aria-hidden />
+            {row.visibility === 'public' ? 'Public' : 'Private'}
+          </span>
+          <Link className="text" href={'/dashboard/assets/' + row.asset}>
+            View asset <ArrowUpRight size={15} aria-hidden />
+          </Link>
+        </div>
       </div>
-      <div className="split">
-        <Link href={'/dashboard/assets/' + row.asset}>View asset</Link>
-        <span>
-          {row.visibility === 'public' ? 'Public' : 'Private'} · {planStatus(row)} ·{' '}
-          {resultStatus(row)}
-        </span>
-      </div>
-      <section className="panel stack">
-        {mismatch ? (
-          <p role="alert">This schedule changed. Refresh before using it.</p>
-        ) : row.delivery === 'delivered' ? (
-          plan ? (
-            <>
-              <Windows
-                plan={plan}
-                start={row.start}
-                minutes={Number(plan.interval_minutes)}
-                zone={zone}
-                applied={result.data?.result.actions}
-                file={row.market + '-' + row.day + '-' + row.mechanism + '-' + row.asset.slice(-6)}
-              />
-              <p>
-                {row.source === 'baseline'
-                  ? row.baseline_requested
-                    ? 'You requested the historical baseline.'
-                    : 'The historical baseline was used because no eligible plan was available by the deadline.'
-                  : 'A qualified planner supplied this schedule.'}
-              </p>
-              <Plan
-                showZone={false}
-                plan={plan}
-                applied={result.data?.result.actions}
-                minutes={Number(plan.interval_minutes)}
-                start={row.start}
-                timeZone={zone}
-              />
-            </>
-          ) : (
-            <Waiting error={delivery.error} retry={delivery.refresh} />
-          )
-        ) : row.delivery === 'unavailable' ? (
-          <p>No schedule could be issued. Choose another operating day.</p>
-        ) : (
-          <>
-            <h2>Request received</h2>
-            <dl className="details">
-              <div>
-                <dt>Input deadline</dt>
-                <dd>{marketTime(row.cutoff, zone)}</dd>
-              </div>
-              <div>
-                <dt>Schedule expected</dt>
-                <dd>{marketTime(row.delivery_at, zone)}</dd>
-              </div>
-            </dl>
-            {editable && (
-              <Link
-                className="btn secondary"
-                href={
-                  '/dashboard/schedules/new?asset=' +
-                  row.asset +
-                  '&product=' +
-                  row.mechanism +
-                  '&day=' +
-                  row.day
-                }
-              >
-                Review request
-              </Link>
-            )}
-          </>
-        )}
-      </section>
-      <section className="panel stack">
-        <h2>{resultStatus(row)}</h2>
-        {row.settlement === 'pending' && (
-          <p>We’ll check for published prices from {marketTime(row.checkpoint, zone)}.</p>
-        )}
-        {row.settlement === 'unavailable' && <p>No schedule was issued for this operating day.</p>}
-        {row.settlement === 'void' && (
-          <p>No verified result is available for this operating day.</p>
-        )}
-        {row.settlement_basis === 'zero-contract-imbalance-benchmark' && (
-          <p>
-            Great Britain · Imbalance benchmark assuming zero contracts. Any contract costs or
-            credits are excluded.
-          </p>
-        )}
-        {row.settlement_basis === 'contract-and-imbalance' && (
-          <p>Includes your contract position and the cost or credit for any imbalance.</p>
-        )}
-        {!mismatch &&
-          row.settlement === 'settled' &&
-          (result.data && plan ? (
-            <Settlement row={row} result={result.data} />
-          ) : (
-            <Waiting error={result.error || delivery.error} retry={refresh} />
-          ))}
-      </section>
+      {mismatch ? (
+        <Waiting error="This schedule changed. Refresh before using it." retry={retry} />
+      ) : row.delivery === 'pending' ? (
+        <Pending row={row} editable={editable} />
+      ) : row.delivery === 'unavailable' ? (
+        <section className="panel stack">
+          <h2>No schedule available</h2>
+          {canEdit && (
+            <Link className="btn" href={'/dashboard/schedules/new?asset=' + row.asset}>
+              Choose another day
+            </Link>
+          )}
+        </section>
+      ) : !plan ? (
+        <Waiting error={delivery.error} retry={retry} />
+      ) : (
+        <>
+          {row.settlement === 'settled' && (
+            <section className="panel stack">
+              {result.data ? (
+                <Settlement row={row} result={result.data} />
+              ) : (
+                <Waiting error={result.error} retry={retry} />
+              )}
+            </section>
+          )}
+          <section className="panel stack">
+            <Windows
+              plan={plan}
+              start={row.start}
+              minutes={Number(plan.interval_minutes)}
+              zone={zone}
+              applied={result.data?.result.actions}
+              file={row.market + '-' + row.day + '-' + row.mechanism + '-' + row.asset.slice(-6)}
+            />
+            <Plan
+              showZone={false}
+              plan={plan}
+              applied={result.data?.result.actions}
+              minutes={Number(plan.interval_minutes)}
+              start={row.start}
+              timeZone={zone}
+            />
+            <div className={styles.source}>
+              {(row.source !== 'baseline' || result.data?.result.profit == null) && (
+                <span>
+                  {row.source !== 'baseline'
+                    ? 'Planner schedule'
+                    : row.baseline_requested
+                      ? 'Baseline requested'
+                      : 'No eligible plan arrived. Baseline used.'}
+                </span>
+              )}
+              {row.settlement === 'pending' &&
+                (Date.parse(row.checkpoint) > Date.now() ? (
+                  <span>
+                    Price check · <LocalTime at={row.checkpoint} />
+                  </span>
+                ) : (
+                  <span>Waiting for verified prices</span>
+                ))}
+              {['void', 'unavailable'].includes(row.settlement) && (
+                <span>No verified result for this day</span>
+              )}
+            </div>
+          </section>
+        </>
+      )}
     </>
   );
 }

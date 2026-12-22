@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { money } from '@/lib/catalog';
 import { request, useAction, useRead, type Asset } from '@/lib/customer';
 import { Feedback } from '../workspace/shell';
+import styles from './request.module.css';
 
 type Access = { planners: string[] };
 type Planner = {
@@ -28,7 +30,7 @@ export type Policy = {
 
 export function planningLabel(policy: Policy) {
   if (policy.planner_selection === 'automatic') return 'Automatic';
-  return policy.authorized_planners?.length ? 'Selected planners' : 'Baseline only';
+  return policy.authorized_planners?.length ? 'Selected planners' : 'Historical prices';
 }
 
 export function privateAccess(form: FormData): Policy {
@@ -41,7 +43,7 @@ export function privateAccess(form: FormData): Policy {
   if (selection === 'automatic') return { ...settings, planner_selection: 'automatic' };
   const planners = form.getAll('planner').map(String);
   if (selection !== 'custom' || !planners.length)
-    throw new Error('Approve a planner or select baseline only.');
+    throw new Error('Approve a planner or choose historical prices.');
   return { ...settings, authorized_planners: planners };
 }
 
@@ -88,10 +90,12 @@ export function PlannerSelection({
   );
   const [limit, setLimit] = useState(String(initial?.max_loss_per_mw ?? ''));
   const [chosen, setChosen] = useState<string[]>(initial?.authorized_planners ?? []);
-  const [updated, setUpdated] = useState<Access>();
+  const [updated, setUpdated] = useState<{ before?: Access; after: Access }>();
+  const [checking, setChecking] = useState<Group[]>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const action = useAction();
   const path = 'assets/' + asset.id + '/planner-access/' + product;
-  const pool = useRead<Access>(path);
+  const pool = useRead<Access>(mode === 'automatic' ? path : null);
   const query = new URLSearchParams({ risk_preference: risk });
   if (limit) query.set('max_loss_per_mw', limit);
   const results = useRead<Group[]>(mode === 'baseline' ? null : 'planners?' + query);
@@ -100,19 +104,35 @@ export function PlannerSelection({
       (g) => g.market === asset.market && g.template === asset.template && g.mechanism === product,
     )?.scores ?? [];
   const qualified = scores.map((s) => s.hotkey);
-  const saved = (updated ?? pool.data)?.planners ?? [];
+  const access = updated && updated.before === pool.data ? updated.after : pool.data;
+  const saved = access?.planners ?? [];
   const available = qualified.filter((key) => saved.includes(key)).length;
   const automatic = mode === 'automatic';
   const error = results.error || (automatic ? pool.error : undefined);
-  const ready = !!results.data && (!automatic || !!(updated ?? pool.data));
+  const ready = !!results.data && (!automatic || !!access);
   const different = available !== saved.length || available !== qualified.length;
   const approved = automatic ? saved.length > 0 : chosen.some((key) => qualified.includes(key));
   const blocked = action.busy || (mode !== 'baseline' && (!ready || !approved));
+  const empty = mode !== 'baseline' && ready && !qualified.length && !approved;
+  const refreshing = !!checking && checking === results.data;
+  const { refresh: refreshAccess } = pool;
+  const { refresh: refreshScores } = results;
+
+  useEffect(() => {
+    if (mode === 'baseline' || action.busy) return;
+    function refresh() {
+      if (document.hidden) return;
+      refreshAccess();
+      refreshScores();
+    }
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [mode, action.busy, refreshAccess, refreshScores]);
 
   function retry() {
-    setUpdated(undefined);
-    pool.refresh();
-    results.refresh();
+    setChecking(results.data);
+    refreshAccess();
+    refreshScores();
   }
 
   function changeAccess(keys: string[]) {
@@ -129,31 +149,38 @@ export function PlannerSelection({
       const result = keys.length
         ? await request<Access>(path, 'PUT', { planners: keys })
         : await request<Access>(path, 'DELETE');
-      setUpdated(result);
+      setUpdated({ before: pool.data, after: result });
+      refreshAccess();
       return keys.length ? 'Planner access saved.' : 'Automatic access revoked.';
     });
   }
 
   return (
     <>
-      <fieldset className="stack planner-access" disabled={action.busy}>
+      <fieldset className={styles.planning} disabled={action.busy}>
         <input type="hidden" name="selection" value={blocked ? '' : mode} />
-        <div>
-          <b>
+        <div className={styles.intro}>
+          <h2 ref={heading} tabIndex={-1} aria-live="polite">
             {mode === 'baseline'
-              ? 'Baseline schedule'
+              ? 'Historical prices'
               : automatic
                 ? 'Automatic planning'
-                : 'Your selected planners'}
-          </b>
-          {mode !== 'baseline' && (
-            <p>
-              At the deadline, one approved planner can receive your operating inputs. If no plan
-              arrives, Alken will try to use a schedule based on past prices.
-            </p>
+                : 'Choose planners'}
+          </h2>
+          {mode === 'baseline' ? (
+            <p>No planner will receive your inputs. Alken uses past prices when available.</p>
+          ) : empty ? (
+            <p aria-live="polite">No planner qualifies for this asset yet.</p>
+          ) : (
+            ready && (
+              <p>
+                One approved planner can receive your inputs at the deadline. If no plan arrives,
+                Alken tries historical prices.
+              </p>
+            )
           )}
         </div>
-        <details>
+        <details className={styles.options}>
           <summary>Planning options{mode !== 'baseline' && ' · ' + risk}</summary>
           <div className="stack">
             <div className="fields">
@@ -168,7 +195,7 @@ export function PlannerSelection({
                 >
                   <option value="automatic">Automatic</option>
                   <option value="custom">Choose planners</option>
-                  <option value="baseline">Baseline only</option>
+                  <option value="baseline">Historical prices</option>
                 </select>
               </label>
               {mode !== 'baseline' && (
@@ -194,8 +221,8 @@ export function PlannerSelection({
                 <summary>Risk settings{limit && ' · ' + money(limit, currency) + '/MW'}</summary>
                 <div className="stack">
                   <p>
-                    {preferences[risk]} Alken compares similar assets over 14 days. Planners must
-                    still beat the baseline without their best day.
+                    {preferences[risk]} Planners must beat the baseline over 14 days, even without
+                    their best day.
                   </p>
                   <label>
                     Maximum historical loss per MW ({currency}, optional)
@@ -211,8 +238,7 @@ export function PlannerSelection({
                       }}
                     />
                     <small>
-                      Excludes planners with a larger loss against baseline. Future losses can
-                      exceed this amount.
+                      Filters past losses against the baseline. Future losses can be higher.
                     </small>
                   </label>
                 </div>
@@ -220,38 +246,39 @@ export function PlannerSelection({
             )}
           </div>
         </details>
-        {mode === 'baseline' ? (
-          <p>
-            No planner will receive these inputs. Alken uses historical prices if enough data is
-            available.
-          </p>
-        ) : error ? (
+        {mode === 'baseline' ? null : error ? (
           <div>
             <p role="alert">{error}</p>
-            <button type="button" className="text" onClick={retry}>
+            <button type="button" className="btn secondary" onClick={retry}>
               Try again
             </button>
           </div>
         ) : !ready ? (
           <p aria-live="polite">Checking available planners…</p>
+        ) : empty ? (
+          <div className={styles.fallback}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setMode('baseline');
+                setChosen([]);
+                heading.current?.focus();
+              }}
+            >
+              Use historical prices
+            </button>
+            <button type="button" className="text" onClick={retry} disabled={refreshing}>
+              <RefreshCw size={14} aria-hidden />
+              {refreshing ? 'Checking…' : 'Check again'}
+            </button>
+          </div>
         ) : automatic ? (
           <div className="planner-list">
-            {!qualified.length && !saved.length ? (
-              <>
-                <p>
-                  No planner currently qualifies. You can request a schedule based on past prices
-                  instead.
-                </p>
-                <button type="button" className="text" onClick={() => setMode('baseline')}>
-                  Use baseline only
-                </button>
-              </>
-            ) : (
-              <p>
-                Approval applies to all upcoming automatic schedules for this asset and product,
-                including recurring requests. You can revoke it before the deadline.
-              </p>
-            )}
+            <p>
+              Approval covers all automatic requests for this asset and product, including recurring
+              ones. You can revoke access before the deadline.
+            </p>
             {qualified.length > 0 && different && (
               <>
                 <details>
@@ -266,7 +293,7 @@ export function PlannerSelection({
                 </details>
                 <button
                   type="button"
-                  className="btn secondary"
+                  className={saved.length ? 'btn secondary' : 'btn'}
                   onClick={() => changeAccess(qualified)}
                 >
                   {saved.length ? 'Replace list with ' : 'Approve '}
@@ -277,11 +304,7 @@ export function PlannerSelection({
           </div>
         ) : (
           <div className="planner-list">
-            <p>
-              {scores.length
-                ? 'Choose who may receive this request. Alken selects one available planner from your choices.'
-                : 'No planners qualify. Adjust the risk settings or select baseline only.'}
-            </p>
+            <p>Select one or more planners for this request.</p>
             {scores.map((planner) => (
               <label className="check" key={planner.hotkey}>
                 <input
@@ -322,12 +345,7 @@ export function PlannerSelection({
                 <p key={key}>{key}</p>
               ))}
             </details>
-            {ready && !available && (
-              <p>
-                If no approved planner qualifies at the cutoff, Alken will try to prepare a
-                baseline.
-              </p>
-            )}
+            {ready && !available && <p>No approved planner currently qualifies.</p>}
             <button type="button" className="text danger" onClick={() => changeAccess([])}>
               Revoke automatic access
             </button>
@@ -340,7 +358,7 @@ export function PlannerSelection({
           </button>
         )}
       </fieldset>
-      {children(blocked)}
+      {!empty && children(blocked)}
     </>
   );
 }

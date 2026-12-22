@@ -1,61 +1,120 @@
 .interval-chart,
 .interval-details,
 .price-insights,
-.performance-summary,
-.baseline-change {
+.schedule-windows {
   min-width: 0;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.interval-chart output {
-  color: #335e9e;
-  font-weight: 530;
+.interval-chart {
+  --discharge: #b66a13;
 }
-.interval-chart .split {
-  gap: 4px 16px;
+.interval-heading,
+.power-key,
+.schedule-windows {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: space-between;
+}
+.interval-heading output {
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 13px;
 }
 .interval-plot {
-  --plot-height: clamp(160px, 20vw, 230px);
+  --plot-height: clamp(170px, 18vw, 240px);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   margin-top: 14px;
   font-size: 12px;
+  line-height: 1;
   color: var(--dim);
 }
-.interval-plot svg {
+.interval-scale,
+.interval-surface {
+  position: relative;
+  height: var(--plot-height);
+}
+.interval-surface {
+  color: var(--accent);
+}
+.interval-surface svg,
+.interval-surface input {
   display: block;
   width: 100%;
-  height: var(--plot-height);
-  touch-action: pan-y;
-  cursor: crosshair;
-  color: #335e9e;
+  height: 100%;
 }
-.interval-scale,
+.interval-surface input {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  margin: 0;
+  opacity: 0;
+  touch-action: pan-y;
+}
+.interval-surface:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 3px;
+}
+.interval-cursor {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: #7d8a9b75;
+}
+.interval-surface[data-discharge='true'] .interval-cursor {
+  color: var(--discharge);
+}
+.interval-cursor::after {
+  content: '';
+  position: absolute;
+  top: var(--reading);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: currentColor;
+  box-shadow: 0 0 0 4px #2359c414;
+}
+.interval-scale span {
+  position: relative;
+  display: block;
+  height: 0;
+  text-align: right;
+  transform: translateY(-0.5em);
+  white-space: nowrap;
+}
 .interval-axis {
   display: flex;
   justify-content: space-between;
-  line-height: 1;
+  padding-top: 10px;
 }
-.interval-scale {
-  flex-direction: column;
-  align-items: end;
-  height: var(--plot-height);
-  padding-block: calc(var(--plot-height) * 0.06 - 6px);
+.power-key {
+  margin-top: 18px;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--dim);
 }
-.interval-scale span:only-child {
-  margin-block: auto;
+.power-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.interval-axis {
-  padding-top: 5px;
+.power-key span::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--accent);
 }
-.interval-plot input {
-  display: block;
-  width: 100%;
-  margin: 0;
-  min-height: 44px;
-  accent-color: #335e9e;
-  cursor: ew-resize;
+.power-key span:last-child::before {
+  background: var(--discharge);
 }
 .interval-details {
   border-top: 1px solid var(--line);
@@ -84,104 +143,102 @@
 }
 .price-insights {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
   border-top: 1px solid var(--line);
   padding-top: 20px;
 }
 .price-insights dt {
-  font-weight: 550;
+  color: var(--dim);
+  font-size: 13px;
 }
 .price-insights dd {
-  color: var(--dim);
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .price-insights b {
   display: block;
-  margin-top: 3px;
-  color: var(--ink);
+  font-size: 16px;
+  letter-spacing: -0.025em;
 }
-.performance-summary {
-  border-top: 1px solid var(--line);
-  padding-top: 22px;
-}
-.performance-summary .split {
-  gap: 4px 24px;
-}
-.performance-summary[data-compact='true'] {
-  border: 0;
-  padding-top: 6px;
-}
-.performance-summary[data-compact='true'] .split + .split {
-  margin-top: 4px;
-}
-.performance-summary .split + .split,
-.performance-summary p,
-.settled-change p {
-  margin-top: 12px;
-}
-.performance-summary .change-amount,
-.settled-change .change-amount {
-  font-size: clamp(22px, 2vw, 30px);
-  letter-spacing: -0.04em;
-}
-.baseline-change {
-  display: flex;
-  gap: 4px 12px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-.baseline-change span,
-.performance-summary span {
+.price-insights span {
+  font-size: 12px;
   color: var(--dim);
 }
-.change-amount.higher {
-  color: #335e9e;
+.schedule-windows {
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
 }
-.change-amount.lower {
-  color: #9a3b28;
+.schedule-windows span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.workspace .schedule-windows h2 {
+  margin-top: 4px;
+  font-size: clamp(21px, 2vw, 28px);
+}
+@media (max-width: 1110px) {
+  .price-insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 520px) {
   .interval-plot {
-    gap: 6px;
+    gap: 8px;
+    font-size: 11px;
   }
   .interval-axis span:nth-child(even) {
     display: none;
   }
-  .interval-chart output {
-    font-size: 13px;
+  .price-insights {
+    grid-template-columns: 1fr;
   }
-  .row .baseline-change {
+  .price-insights > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .price-insights dd {
+    margin: 0;
+    margin-left: auto;
+    text-align: right;
+  }
+  .schedule-windows button {
     width: 100%;
   }
 }
 
-.schedule-windows {
-  display: grid;
-  gap: 12px;
+.market-controls {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 22px;
 }
-.schedule-windows .row {
-  border-top: 1px solid var(--line);
-  padding: 12px 0 0;
+.market-report .numbers {
+  padding: 0 0 20px;
+  border-radius: 0;
+  border-width: 0 0 1px;
 }
-.schedule-windows .row span {
-  color: var(--dim);
-  font-variant-numeric: tabular-nums;
-}
-.schedule-row > div:first-child {
-  flex: 1 1 230px;
-}
-.schedule-row .baseline-change {
-  flex-direction: column;
-  gap: 0;
-}
-@media (max-width: 660px) {
-  .schedule-row,
-  .schedule-windows .row {
-    flex-wrap: wrap;
-    gap: 8px 16px;
+@media (min-width: 380px) and (max-width: 700px) {
+  .market-report .market-controls {
+    display: grid;
+    grid-template-columns: minmax(172px, 1.2fr) minmax(0, 1fr);
+    gap: 14px 12px;
   }
-  .schedule-row > div:first-child {
-    flex-basis: 100%;
+  .market-controls .btn {
+    padding-inline: 8px;
+  }
+  .market-report .numbers {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .market-report .numbers div {
+    display: block;
+  }
+  .market-report .numbers b {
+    font-size: 16px;
+    margin-top: 4px;
   }
 }
