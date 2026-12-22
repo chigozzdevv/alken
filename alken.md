@@ -404,7 +404,7 @@ In GB the public benchmark assumes zero contracted volume. Elexon’s system pri
 
 Verify access to all six scheduled feeds from each validator host with the [preflight command](client/docs/content/docs/bittensor/operators.mdx#verify-trial-coverage). Choose a recent, completed operating day. ERCOT and SPP are outside the trial. [Live feed checks](client/docs/content/docs/architecture/data.mdx#live-feed-checks) cover access, timeliness and report completeness.
 
-For MISO real-time prices, each validator retains five-minute observations and checks the rolling report for missed intervals. Recovery requires all 288 intervals at the same hub, consistent prices and the original operator responses. A missing price keeps the affected scenarios pending. Recovery preserves the original scoring deadline.
+For MISO real-time prices, each validator retains five-minute observations and saves verified repairs from the rolling and previous-day reports. A complete Data Exchange edition can supply the entire day. Validators never combine its prices with public intervals. All 288 intervals must be present for the same hub. If no complete snapshot is certified by the cutoff, the affected scenarios are void. Later corrections can inform historical analysis without rewriting a settled round.
 
 **Normalising: one adapter per market.** Every market publishes in its own format. One small adapter per market converts its files into the same price row:
 

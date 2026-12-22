@@ -1,11 +1,12 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -38,6 +39,26 @@ class MisoRecoveryTests(unittest.TestCase):
                 ],
             }
         ).encode()
+
+    def pricing_body(self, ticks):
+        def local(t):
+            return t.astimezone(miso.ZONE).replace(tzinfo=None).isoformat()
+
+        data = [
+            {
+                "node": self.hub,
+                "timeInterval": {
+                    "start": local(t),
+                    "end": local(t + miso.STEP),
+                    "resolution": "5min",
+                },
+                "lmp": "35.01",
+                "preliminaryFinal": "Preliminary",
+            }
+            for t in ticks
+        ]
+        page = dict(pageNumber=1, totalPages=1, totalElements=len(data), lastPage=True)
+        return json.dumps({"page": page, "data": data}).encode()
 
     def capture(self, index, price="23.54"):
         t = self.ticks[index]
@@ -208,3 +229,89 @@ class MisoRecoveryTests(unittest.TestCase):
             self.assertRaises(IncompleteSeries),
         ):
             miso.capture(self.archive, self.ticks[0])
+
+    def test_recent_archive_prefers_one_complete_keyed_edition(self):
+        self.capture(0, "-4.22")
+        body = self.pricing_body(self.ticks)
+        with (
+            patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": "test-secret"}),
+            patch("alken.markets.datetime", wraps=datetime) as clock,
+            patch.object(miso.requests, "get", return_value=Mock(status_code=200, content=body)),
+            patch.object(miso, "download") as public,
+        ):
+            clock.now.return_value = self.now + timedelta(days=1)
+            report = self.archive.fetch("miso", "real-time", self.day)
+        public.assert_not_called()
+        self.assertEqual(report["intervals"], 288)
+        self.assertNotIn("test-secret", json.dumps(report))
+        self.assertEqual(len(report["sources"]), 1)
+        self.assertEqual(self.archive.read(report["sources"][0]["sha256"]), body)
+        prices = json.loads(self.archive.read(report["digest"]))
+        self.assertEqual({p["price"] for p in prices}, {"35.01"})
+
+    def test_blocked_or_unavailable_pricing_uses_public_day_without_gridstatus(self):
+        with (
+            patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": "test-secret"}),
+            patch("alken.markets.datetime", wraps=datetime) as clock,
+            patch.object(miso.requests, "get", return_value=Mock(status_code=403)),
+            patch.object(
+                miso,
+                "download",
+                side_effect=[
+                    self.body(self.ticks[:-1]),
+                    self.body(self.ticks[-1:]),
+                ],
+            ),
+            patch("alken.markets.north_america.rows") as gridstatus,
+        ):
+            clock.now.return_value = self.now
+            report = self.archive.fetch("miso", "real-time", self.day)
+        gridstatus.assert_not_called()
+        self.assertEqual(report["intervals"], 288)
+        self.assertEqual(
+            {s["locator"] for s in report["sources"]},
+            {miso.BASE + name for name in ("Previous", "Rolling")},
+        )
+
+    def test_public_gap_cannot_be_patched_with_partial_keyed_data(self):
+        hole = self.ticks[228]
+        previous = self.body([t for t in self.ticks[:-1] if t != hole])
+        with (
+            patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": "test-secret"}),
+            patch.object(
+                miso.requests,
+                "get",
+                return_value=Mock(status_code=200, content=self.pricing_body([hole])),
+            ),
+            patch.object(miso, "download", side_effect=[previous, self.body(self.ticks[-1:])]),
+            self.assertRaisesRegex(
+                IncompleteSeries, "1 interval, first start 2026-12-17T00:00:00Z"
+            ),
+        ):
+            miso.fetch_recent(self.archive, self.day, self.hub, self.now)
+        self.assertIsNone(self.archive.latest(f"miso/real-time/{self.hub}/price/{self.day}"))
+        self.capture(228)
+        with patch.object(miso, "download") as download:
+            report = miso.recover(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+        download.assert_not_called()
+        self.assertEqual(report["intervals"], 288)
+        self.assertEqual(len(report["sources"]), 3)
+        self.assertTrue(all(s["locator"].startswith(miso.BASE) for s in report["sources"]))
+
+    def test_pricing_transport_error_redacts_secrets(self):
+        with (
+            patch.dict(os.environ, {"MISO_API_PRICING_SUBSCRIPTION_KEY": "test-secret"}),
+            patch.object(miso.requests, "get", side_effect=requests.Timeout("test-secret")),
+            self.assertRaises(IncompleteSeries) as caught,
+        ):
+            miso.fetch_recent(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+        self.assertNotIn("test-secret", str(caught.exception))
+
+    def test_public_reader_requires_complete_unambiguous_json(self):
+        body = self.body([self.ticks[0]])
+        report = json.loads(body)
+        reordered = json.dumps(dict(data=report["data"], headers=report["headers"]), indent=2)
+        self.assertEqual(miso.points(body, self.hub), miso.points(reordered, self.hub))
+        for malformed in (body[:-1], body + b"x", body[:-1] + b',"data": []}', body[:-2] + b",]}"):
+            with self.assertRaises(IncompleteSeries):
+                miso.points(malformed, self.hub)

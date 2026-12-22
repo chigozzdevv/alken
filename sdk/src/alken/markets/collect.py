@@ -46,7 +46,7 @@ def miso_week(archive, published, body):
     ]
 
 
-def collect(archive, day, days, *, refresh=False):
+def collect(archive, day, days, *, refresh=False, exclude=()):
     def fetch(job):
         market, product, operating = job
         try:
@@ -78,7 +78,7 @@ def collect(archive, day, days, *, refresh=False):
                         yield market, r.mechanism, operating
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        yield from pool.map(fetch, jobs())
+        yield from pool.map(fetch, (job for job in jobs() if job not in exclude))
 
 
 def main():

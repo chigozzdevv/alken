@@ -196,50 +196,22 @@ def _nyiso(day, ahead, location):
 
 
 def _miso_pricing(day, location, ahead, key):
-    """One hub fits on one Data Exchange page. Use its current edition as a unit."""
-    product = "day-ahead" if ahead else "real-time"
-    params = {"node": location}
-    if not ahead:
-        # Filtering on Preliminary loses older operating days once MISO finalizes them.
-        params["timeResolution"] = "5min"
-    response = requests.get(
-        f"https://apim.misoenergy.org/pricing/v1/{product}/{day}/lmp-expost",
-        params=params,
-        headers={"Ocp-Apim-Subscription-Key": key},
-        allow_redirects=False,
-        timeout=30,
-    )
+    from . import IncompleteSeries, miso
+
+    response = miso.pricing_report(day, location, ahead, key)
     if response.status_code in {401, 403}:
         return None
     if response.status_code != 200:
         raise Unavailable(f"miso price unavailable (operator HTTP {response.status_code})")
-    body = response.json(parse_float=Decimal)
-    page, records = body["page"], body["data"]
-    if (
-        page["pageNumber"] != 1
-        or page["totalPages"] != 1
-        or page["lastPage"] is not True
-        or page["totalElements"] != len(records)
-        or not records
-    ):
-        raise Unavailable("incomplete MISO pricing response")
-    if not ahead:
-        editions = {row["preliminaryFinal"] for row in records}
-        if editions not in ({"Preliminary"}, {"Final"}):
-            raise Unavailable("mixed or unknown MISO pricing edition")
-    zone = ZoneInfo(MARKETS["miso"].timezone)
-    prices = []
-    for row in records:
-        interval = row["timeInterval"]
-        if row["node"] != location or interval["resolution"] != ("hourly" if ahead else "5min"):
-            raise Unavailable("wrong MISO pricing location or resolution")
-        # Unlike the rolling public report, Data Exchange gives both endpoints in EST.
-        start = pd.Timestamp(interval["start"]).tz_localize(zone)
-        finish = pd.Timestamp(interval["end"]).tz_localize(zone)
-        if start.date() != day:
-            raise Unavailable("wrong MISO pricing day")
-        prices.append((start, finish, location, row["lmp"]))
-    return pd.DataFrame(prices, columns=["Interval Start", "Interval End", "Location", "LMP"])
+    try:
+        rows = miso.pricing_points(day, location, ahead, response.json(parse_float=Decimal))
+    except IncompleteSeries as exc:
+        raise Unavailable(str(exc)) from exc
+    step = timedelta(hours=1) if ahead else FIVE_MINUTES
+    return pd.DataFrame(
+        [(t, t + step, location, value) for t, value in rows],
+        columns=["Interval Start", "Interval End", "Location", "LMP"],
+    )
 
 
 def _price(market, mechanism, day, location, starts, step):

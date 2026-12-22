@@ -43,7 +43,7 @@ The December 2026 checks below compared normalized interval counts and verified 
 
 MISO labels public prices by interval end. The midnight close belongs to the preceding operating day. Each validator saves the current five-minute report and checks for gaps while the rolling report is still available. Only completed intervals from the same hub can fill a gap.
 
-If the full daily feed fails, the validator can reconstruct either of the last two closed days from saved operator reports. It uses the previous-day report while available, verifies the original responses by hash and rejects conflicting prices. The recovered day gets the actual observation time. Recovery cannot replace an existing complete edition or extend the scoring deadline. Even one missing price keeps the day pending. The public final report can arrive after settlement.
+Validators retain verified repairs even when another gap prevents completion. They can reconstruct either of the last two closed days from saved operator reports, verify the original responses by hash and reject conflicting prices. A recovered day gets its actual observation time. If any of the 288 intervals is still missing at the cutoff and there is no certified complete snapshot, the affected scenarios are void. Late reports cannot change a settled round.
 
 With `MISO_API_PRICING_SUBSCRIPTION_KEY` set, Alken requests each completed day by hub from [MISO Data Exchange](https://help.misoenergy.org/knowledgebase/article/KA-01489/en-us). Its five-minute response specifies both interval endpoints. The adapter accepts a complete preliminary or final edition and rejects mixed editions. The December 12 check confirmed preliminary prices for December 11 and final prices for December 9.
 

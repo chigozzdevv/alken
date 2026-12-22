@@ -138,21 +138,22 @@ class Archive:
                 retain(locator, body)
                 observations.extend(international.parse(market, day, location, body))
         else:
-            from .north_america import Unavailable, rows
-
-            try:
-                observations = rows(
-                    market, mechanism, day, series=series, location=location, archive=retain
-                )
-            except Unavailable as error:
-                if market != "miso" or mechanism != "real-time":
-                    raise
+            if market == "miso" and mechanism == "real-time":
                 from . import miso
 
-                try:
-                    return miso.recover(self, day, location, datetime.now(UTC))
-                except IncompleteSeries as missing:
-                    raise Unavailable(f"{error}. Recovery failed: {missing}") from error
+                now = datetime.now(UTC)
+                if (now.astimezone(miso.ZONE).date() - day).days in (1, 2):
+                    try:
+                        return miso.fetch_recent(self, day, location, now)
+                    except IncompleteSeries as exc:
+                        from .north_america import Unavailable
+
+                        raise Unavailable(str(exc)) from exc
+            from .north_america import rows
+
+            observations = rows(
+                market, mechanism, day, series=series, location=location, archive=retain
+            )
         return self._record(market, mechanism, day, location, series, observations, sources)
 
     def fetch_generation(self, day):

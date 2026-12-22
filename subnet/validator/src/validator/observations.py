@@ -17,11 +17,8 @@ from alken.rounds import ACTIVE_LOCATIONS, intervals, on
 log = logging.getLogger(__name__)
 
 
-def refresh(archive, now):
-    yesterday = now.date() - timedelta(days=1)
-    for result in collect(archive, yesterday, 1):
-        if result["status"] == "unavailable":
-            log.warning("Report pending %s", result["series"])
+def refresh(archive, now, *, history=True):
+    attempted = set()
     for offset in range(-2, 2):
         day = now.date() + timedelta(days=offset)
         for r in on(day):
@@ -29,34 +26,50 @@ def refresh(archive, now):
                 ticks = intervals(day, market, r.mechanism)
                 close = ticks[-1] + (ticks[1] - ticks[0])
                 start = r.commit_at if r.mechanism == "day-ahead" else close
-                if start <= now < r.checkpoint("storage"):
+                if now < start:
+                    attempted.add((market, r.mechanism, day))
+                    continue
+                if now < r.checkpoint("storage"):
+                    attempted.add((market, r.mechanism, day))
                     try:
                         archive.fetch(market, r.mechanism, day, location=ACTIVE_LOCATIONS[market])
                     except (ValueError, OSError, ArithmeticError, KeyError) as error:
                         log.warning("%s prices pending for %s: %s", market, r.id, error)
         california = intervals(day, "caiso", "day-ahead")
+        if now < on(day)[1].checkpoint("producer"):
+            attempted.add(("caiso", "generation", day))
         if california[-1] + timedelta(hours=1) <= now < on(day)[1].checkpoint("producer"):
             try:
                 archive.fetch_generation(day)
             except (ValueError, OSError, ArithmeticError, KeyError) as error:
                 log.warning("CAISO generation pending for %s: %s", day, error)
+    if history:
+        yesterday = now.date() - timedelta(days=1)
+        for result in collect(archive, yesterday, 1, exclude=attempted):
+            if result["status"] == "unavailable":
+                log.warning("Report pending %s", result["series"])
 
 
 async def collect_days(archive):
-    next_backfill = 0
+    next_history = 0
     while True:
+        history = time.monotonic() >= next_history
         try:
-            await asyncio.to_thread(refresh, archive, datetime.now(UTC))
+            await asyncio.to_thread(refresh, archive, datetime.now(UTC), history=history)
+            if history:
+                next_history = time.monotonic() + 3600
         except Exception:
             log.exception("Market collection failed")
-        # Keep large Rolling downloads out of the daily report batch.
-        if time.monotonic() >= next_backfill:
-            next_backfill = time.monotonic() + 3600
-            try:
-                await asyncio.to_thread(miso.backfill, archive, datetime.now(UTC))
-            except Exception:
-                log.exception("MISO gap recovery unavailable")
         await asyncio.sleep(900)
+
+
+async def recover_miso(archive):
+    while True:
+        try:
+            await asyncio.to_thread(miso.backfill, archive, datetime.now(UTC))
+        except Exception:
+            log.exception("MISO gap recovery unavailable")
+        await asyncio.sleep(1800)
 
 
 async def collect_miso(archive):
@@ -72,6 +85,7 @@ async def maintain(archive):
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(collect_days(archive))
         tasks.create_task(collect_miso(archive))
+        tasks.create_task(recover_miso(archive))
 
 
 def sources(archive, rounds, now):
