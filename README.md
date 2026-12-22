@@ -36,7 +36,7 @@ curl -fsSL https://alken.web.app/network/status.json | uv run python -m deploy.t
 | Run a miner or validator | [Node setup and local chain](client/docs/content/docs/bittensor/operators.mdx) |
 | Find the SDK, services and client | [Repository layout](alken.md#20-folder-structure) |
 | Run checks | `make test` for Python tests or `make verify` to include lint, type checks and both site builds |
-| Build the public website and docs together | `pnpm build:hosting` exports the Firebase site to `.firebase/alken` |
+| Build the website, dashboard and docs | `pnpm build:hosting` exports the Firebase site to `.firebase/alken` |
 | Preview the docs alongside the app | `pnpm --filter @alken/docs dev --port 3001` |
 
 Keep credentials, wallet keys and private asset data out of version control.

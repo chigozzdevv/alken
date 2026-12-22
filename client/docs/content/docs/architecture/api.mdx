@@ -9,7 +9,9 @@ Alken returns recommendations and modeled results. The operator decides whether 
 
 ## Accounts and teams
 
-The [customer workspace](https://alken.web.app/dashboard) uses an HTTP-only session cookie through its own `/customer` routes. The `/v1` endpoints below belong to the customer API. Use `http://127.0.0.1:8080` locally or the HTTPS API origin supplied by your service operator for integrations.
+The [customer workspace](https://alken.web.app/dashboard) sends browser requests to `https://alken.trydepth.xyz/customer`. Signing in requires a browser that accepts partitioned cookies. The gateway keeps the session token in a secure HTTP-only cookie.
+
+For integrations, use the `/v1` endpoints below with the HTTPS API origin supplied by your service operator. The local API runs at `http://127.0.0.1:8080`.
 
 Send JSON with `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Signup, login and password resets work without a session. Profile and team management require a session.
 

@@ -909,11 +909,14 @@ Follow the [quick start](README.md#run-locally) from the repository root. The [n
 | `make test` | Run protocol, simulator, market and customer tests. |
 | `make verify` | Run Python lint and tests, type-check the client workspace and build both sites. |
 | `pnpm --filter @alken/web test:customer` | Run the customer browser tests with Chrome, a temporary database and an isolated API. |
+| `pnpm test:hosting` | Test sign-in, private schedules and saved links on separate sites using Chrome and the Firebase CLI. |
 | `pnpm start` | Serve the built web app. The static documentation is in `client/docs/out`. |
 
 For a [historical replay](client/docs/content/docs/architecture/data.mdx#historical-replay), collect complete operator reports first. To include replay in the customer browser tests, set `ALKEN_REPLAY_ARCHIVE` to an absolute archive path and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy.
 
-**Web configuration.** The web server forwards `/customer` requests to `/v1` at `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`). The session cookie is HTTP-only and scoped to `/customer`. Behind a reverse proxy, set `ALKEN_WEB_ORIGIN` to the exact public HTTPS origin without a trailing slash at build time and runtime. Set `ALKEN_NETWORK_ORIGIN` and `NEXT_PUBLIC_DOCS_URL` at build time to override the public results feed and documentation URL.
+**Web configuration.** Firebase Hosting serves the website, sign-in pages, dashboard and documentation at `https://alken.web.app`. The dashboard requests customer data from `https://alken.trydepth.xyz/customer`. The gateway forwards approved requests to the private `/v1` service. The public network snapshot is available separately at `/network/status.json`.
+
+Set `NEXT_PUBLIC_CUSTOMER_ORIGIN` to the gateway origin when building a separately hosted client. For cross-site sessions, set `ALKEN_CROSS_SITE=1` on the gateway and `ALKEN_WEB_ORIGIN` to the exact frontend HTTPS origin without a trailing slash. The browser must accept secure, partitioned HTTP-only cookies. Local development uses a same-origin cookie scoped to `/customer` and forwards requests to `ALKEN_API_ORIGIN` (default `http://127.0.0.1:8080`).
 
 **Password resets and schedule emails.** Set the same `ALKEN_WEB_ORIGIN` on the customer API. Configure `ALKEN_SMTP_HOST`, `ALKEN_SMTP_FROM` (a verified sender address), `ALKEN_SMTP_USER` and `ALKEN_SMTP_PASSWORD` before starting `alken-api serve`. The default `ALKEN_SMTP_PORT` is `587` with STARTTLS. Port `465` uses implicit TLS. Keep credentials in the API service’s secret store.
 

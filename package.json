@@ -8,6 +8,7 @@
     "start": "pnpm --filter @alken/web start",
     "build": "pnpm -r --workspace-concurrency=1 run build",
     "build:hosting": "node deploy/web/build-hosting.mjs",
+    "test:hosting": "pnpm --filter @alken/web build && ALKEN_TEST_HOSTING=1 pnpm build:hosting && ALKEN_TEST_HOSTING=1 ALKEN_TEST_CUSTOMER=1 pnpm --filter @alken/web test tests/hosting.spec.ts tests/assets.spec.ts",
     "typecheck": "pnpm -r --workspace-concurrency=1 run typecheck"
   }
 }

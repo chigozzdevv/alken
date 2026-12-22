@@ -6,11 +6,6 @@
     "trailingSlash": false,
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.map"],
     "redirects": [
-      {
-        "regex": "^/(login|signup|join|recover|confirm-notifications|dashboard(/.*)?)$",
-        "destination": "https://alken.trydepth.xyz/:1",
-        "type": 302
-      },
       { "source": "/network/index.html", "destination": "/network", "type": 302 },
       { "source": "/leaderboard", "destination": "/network#leaderboard", "type": 302 },
       {
@@ -18,6 +13,10 @@
         "destination": "https://alken.trydepth.xyz/network/status.json",
         "type": 302
       }
+    ],
+    "rewrites": [
+      { "regex": "^/dashboard/assets/[a-zA-Z0-9_-]+(/edit)?$", "destination": "/dashboard/assets.html" },
+      { "regex": "^/dashboard/schedules/[a-zA-Z0-9_-]+$", "destination": "/dashboard/schedules.html" }
     ],
     "headers": [
       {

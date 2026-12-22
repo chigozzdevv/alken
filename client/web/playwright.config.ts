@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 const isolated = process.env.ALKEN_TEST_CUSTOMER === '1';
 const production = process.env.ALKEN_TEST_PRODUCTION === '1';
-const port = Number(process.env.ALKEN_TEST_PORT || (isolated ? 3328 : 3210));
+const hosting = process.env.ALKEN_TEST_HOSTING === '1';
+const port = hosting ? 5344 : Number(process.env.ALKEN_TEST_PORT || (isolated ? 3328 : 3210));
 const baseURL = 'http://127.0.0.1:' + port;
 const apiPort = Number(process.env.ALKEN_TEST_API_PORT || 8438);
 if (isolated && !process.env.TEST_WORKER_INDEX)
@@ -26,11 +27,29 @@ export default defineConfig({
           gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
         },
         {
-          command: 'pnpm ' + (production ? 'start' : 'dev') + ' --hostname 127.0.0.1 --port ' + port,
-          env: { ALKEN_API_ORIGIN: 'http://127.0.0.1:' + apiPort, ALKEN_WEB_ORIGIN: baseURL },
-          port,
+          command:
+            'pnpm ' +
+            (production || hosting ? 'start' : 'dev') +
+            ' --hostname 127.0.0.1 --port ' +
+            (hosting ? 3345 : port),
+          env: {
+            ALKEN_API_ORIGIN: 'http://127.0.0.1:' + apiPort,
+            ALKEN_WEB_ORIGIN: baseURL,
+            ALKEN_CROSS_SITE: hosting ? '1' : '0',
+          },
+          port: hosting ? 3345 : port,
           gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
         },
+        ...(hosting
+          ? [
+              {
+                command:
+                  'cd ../../.firebase && firebase emulators:start --config firebase.test.json --only hosting --project demo-alken',
+                port,
+                gracefulShutdown: { signal: 'SIGINT' as const, timeout: 5000 },
+              },
+            ]
+          : []),
       ]
     : undefined,
   use: {
