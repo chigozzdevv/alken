@@ -19,6 +19,7 @@ import numpy as np
 from alken.simulator.model import GRID, number, series, wire
 
 from .exact import _integer_inventory
+from .storage_bounds import exchange_bounds, inventory_bounds
 
 
 @dataclass(frozen=True)
@@ -201,7 +202,7 @@ def _feasible(branch):
 
 
 def _delay_charging(domains, periods, a, b, low):
-    qlo, qhi, slo, _ = domains
+    _, qhi, slo, _ = domains
     for i in range(1, len(periods)):
         if (
             periods[i - 1].price > periods[i].price
@@ -316,22 +317,20 @@ def _advance(segments, following, low, high, next_low, next_high):
         length = end - start + 1
         span = length + (width - 1) * step
         rows = ceil(F(span, step))
-        values = np.full((rows, step), _UNREACHABLE, dtype=np.int64)
+        values = np.full((rows + (-rows % width), step), _UNREACHABLE, dtype=np.int64)
         first, last = max(anchor, next_low), min(anchor + span - 1, next_high)
         values.ravel()[first - anchor : last - anchor + 1] = following[
             first - next_low : last - next_low + 1
         ]
         if slope:
-            values -= slope * np.arange(rows, dtype=np.int64)[:, None]
-        if width > 1:
-            extra = -rows % width
-            if extra:
-                values = np.pad(values, ((0, extra), (0, 0)), constant_values=_UNREACHABLE)
-            blocks = values.reshape(-1, width, step)
-            suffix = np.maximum.accumulate(blocks[:, ::-1], axis=1)[:, ::-1].reshape(-1, step)
-            prefix = np.maximum.accumulate(blocks, axis=1).reshape(-1, step)
-            count = rows - width + 1
-            values = np.maximum(suffix[:count], prefix[width - 1 : width - 1 + count])
+            values[:rows] -= slope * np.arange(rows, dtype=np.int64)[:, None]
+        blocks = values.reshape(-1, width, step)
+        prefix = np.maximum.accumulate(blocks, axis=1).reshape(-1, step)
+        # Reuse the input buffer for suffix maxima and the combined window.
+        np.maximum.accumulate(blocks[:, ::-1], axis=1, out=blocks[:, ::-1])
+        values = values[: rows - width + 1]
+        np.maximum(values, prefix[width - 1 : rows], out=values)
+        del blocks, prefix
         if slope:
             values += slope * (np.arange(len(values), dtype=np.int64)[:, None] + width - 1)
         values += base
@@ -551,26 +550,30 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
         return None
     multipliers, incumbent, actions = relaxation
     domains = _restrict(periods, a, b, low, high, sale, purchase, multipliers, incumbent)
+    storage = scenario["template"] == "storage"
     if sum(y - x for x, y in zip(domains[2], domains[3], strict=True)) > 5_000_000:
         # Quickly improve the lower bound near the rounded LP trajectory.
         # Only the subsequent unrestricted proof can certify a score.
         qlo, qhi, slo, shi = (v.copy() for v in domains)
         state = 0
-        radius = min(4 * b, 4000)
+        radius = min(12 * b, 12_000) if storage else min(4 * b, 4000)
         for i, q in enumerate(actions, 1):
             state += _delta(q, a, b)
             slo[i], shi[i] = max(slo[i], state - radius), min(shi[i], state + radius)
         corridor = _propagate(a, b, qlo, qhi, slo, shi)
         pilot = _lattice(periods, a, b, sale, purchase, corridor, deadline, pilot=True)
         if pilot and pilot[2] > incumbent:
-            domains = _restrict(periods, a, b, low, high, sale, purchase, multipliers, pilot[2])
-    if scenario["template"] == "storage":
+            incumbent = pilot[2]
+            domains = _restrict(periods, a, b, low, high, sale, purchase, multipliers, incumbent)
+        if storage:
+            inventory_bounds(periods, a, b, low, high, sale, purchase, domains, incumbent, deadline)
+            _propagate(a, b, *domains)
+            exchange_bounds(periods, a, b, low, high, domains)
+    if storage:
         domains = _delay_charging(domains, periods, a, b, low)
         if len(set(price)) < len(price):
             domains = _earlier_storage(domains, price, a, b, high, deadline)
-    solved = _partition(
-        periods, a, b, sale, purchase, domains, deadline, scenario["template"] == "storage"
-    )
+    solved = _partition(periods, a, b, sale, purchase, domains, deadline, storage)
     if solved is None:
         return None
     actions, shares, tick_cash = solved
