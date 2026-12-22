@@ -26,16 +26,32 @@ def aligned(s, start, values):
     return [values[i] for i in indices]
 
 
-def blend(target, profiles):
+def _load_scale(target, profiles, typical):
+    """Limit curtailment from stale high prices after a sustained price drop."""
+    latest = profiles[0][0]
+    if len(profiles) < 3 or not 1 <= (target - latest).days <= 2:
+        return Decimal(1)
+    if any((latest - day).days != i for i, (day, _) in enumerate(profiles[:3])):
+        return Decimal(1)
+    levels = [median(prices) for _, prices in profiles[:3]]
+    seasonal = median(map(median, typical))
+    if min(levels) <= 0 or max(levels) >= seasonal:
+        return Decimal(1)
+    return max(Decimal("0.5"), levels[0] / seasonal)
+
+
+def blend(target, profiles, *, flexible_load=False):
     """Combine recent prices with a typical profile for the same kind of day."""
     recent = profiles[0][1]
     comparable = [
         prices for day, prices in profiles if (day.weekday() < 5) == (target.weekday() < 5)
     ]
     typical = comparable[:5] if len(comparable) >= 2 else [p for _, p in profiles[:5]]
+    scale = _load_scale(target, profiles, typical) if flexible_load else Decimal(1)
+    seasonal = map(median, zip(*typical, strict=True))
     return [
-        ((latest + median(history)) / 2).quantize(Decimal("0.01"))
-        for latest, history in zip(recent, zip(*typical, strict=True), strict=True)
+        ((latest + (price * scale if price > 0 else price)) / 2).quantize(Decimal("0.01"))
+        for latest, price in zip(recent, seasonal, strict=True)
     ]
 
 
@@ -60,7 +76,7 @@ def predict(s, archive, *, historical=False):
     for day, revision in snapshots:
         rows = json.loads(archive.read(revision))
         profiles.append((day, aligned(s, rows[0]["interval_start"], read_series(s, rows, day))))
-    return blend(r.day, profiles)
+    return blend(r.day, profiles, flexible_load=s["template"] == "consumer")
 
 
 def storage_plan(s, archive, *, historical=False):
