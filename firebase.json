@@ -29,6 +29,10 @@
         ]
       },
       {
+        "regex": "^/(index\\.html|dashboard(\\.html|/.*)?)?$",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
         "regex": "^/(login|signup|recover|join|confirm-notifications)(\\.html)?$",
         "headers": [{ "key": "Cache-Control", "value": "no-store" }]
       },

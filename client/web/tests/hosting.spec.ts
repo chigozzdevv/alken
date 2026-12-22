@@ -8,6 +8,14 @@ test.skip(
 
 const api = 'http://localhost:3345/customer';
 
+test('homepage and dashboard revalidate their HTML on each visit', async ({ request }) => {
+  for (const path of ['/', '/dashboard', '/dashboard/assets', '/dashboard/schedules']) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()['cache-control'], path).toContain('no-cache');
+  }
+});
+
 test('account forms load the current password policy on each visit', async ({ request }) => {
   for (const path of [
     '/recover',
