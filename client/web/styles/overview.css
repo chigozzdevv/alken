@@ -1,6 +1,6 @@
 .overview {
-  --rhythm: clamp(22px, 2.6vw, 38px);
-  --column-gap: clamp(24px, 3.1vw, 52px);
+  --rhythm: clamp(20px, 2.3vw, 32px);
+  --column-gap: clamp(18px, 2vw, 26px);
 }
 .next-step,
 .plan-meta,
@@ -17,7 +17,7 @@
   padding-bottom: var(--rhythm);
 }
 .next-step h1 {
-  font-size: clamp(28px, 2.65vw, 40px);
+  font-size: clamp(26px, 2.6vw, 34px);
   letter-spacing: -0.052em;
   margin-bottom: 8px;
   line-height: 1.14;
@@ -60,8 +60,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1.9fr) minmax(275px, 1fr);
   gap: var(--column-gap);
-  padding-block: var(--rhythm);
-  border-top: 1px solid var(--line);
+  align-items: start;
+  margin-bottom: var(--rhythm);
 }
 .overview-grid .split {
   gap: 8px;
@@ -80,7 +80,7 @@
 .overview-grid h2,
 .activity h2 {
   letter-spacing: -0.035em;
-  font-size: 20px;
+  font-size: 18px;
 }
 .overview-grid dl {
   gap: 16px clamp(18px, 3vw, 46px);
@@ -97,6 +97,49 @@
   font-size: clamp(17px, 1.45vw, 22px);
   letter-spacing: -0.04em;
   line-height: 1.25;
+}
+.market-glance,
+.overview-facts > section {
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.portfolio-empty {
+  padding-top: 12px;
+}
+.portfolio-empty p {
+  font-size: 13px;
+}
+.supported-assets {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin-top: 5px;
+}
+.supported-assets li > :is(a, span) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  padding: 13px 0;
+}
+.supported-assets a:hover,
+.supported-assets a:hover svg {
+  color: var(--accent);
+}
+.supported-assets a svg:last-child {
+  margin-inline-start: auto;
+  width: 16px;
+}
+.supported-assets li + li {
+  border-top: 1px solid var(--line);
+}
+.supported-assets svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  stroke-width: 1.6;
+  color: var(--dim);
 }
 .market-glance {
   grid-area: 1 / 1;
@@ -135,6 +178,10 @@
   margin-top: 2px;
   font-size: 13px;
 }
+.market-glance .report-unavailable {
+  margin-top: 24px;
+  max-width: 44ch;
+}
 .market-glance dl {
   margin: 19px 0 25px;
 }
@@ -145,16 +192,9 @@
   margin-block: 10px -10px;
 }
 .overview-facts {
-  border-left: 1px solid var(--line);
-  padding-left: var(--column-gap);
-  display: flex;
-  flex-direction: column;
-  gap: var(--rhythm);
+  display: grid;
+  gap: var(--column-gap);
   min-width: 0;
-}
-.overview-facts section + section {
-  border-top: 1px solid var(--line);
-  padding-top: calc(var(--rhythm) - 8px);
 }
 .overview-facts .split {
   margin-block: 0 8px;
@@ -177,72 +217,37 @@
   font-size: 13px;
 }
 .activity {
-  padding-top: calc(var(--rhythm) - 10px);
-  border-top: 1px solid var(--line);
+  padding-top: 2px;
 }
 .activity > .split {
   margin-bottom: 12px;
 }
-@media (max-width: 1150px) and (min-width: 921px), (max-width: 830px) {
+@media (max-width: 1160px) and (min-width: 921px), (max-width: 830px) {
   .overview-grid {
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
   .overview-facts {
-    border-left: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 0 0 var(--column-gap);
-    flex-direction: row;
-    gap: var(--column-gap);
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   }
-  .overview-facts section {
-    flex: 1;
+  .portfolio:only-child .supported-assets {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
   }
-  .overview-facts section + section {
-    border-top: 0;
-    border-left: 1px solid var(--line);
-    padding: 0 0 0 var(--column-gap);
-  }
-  .overview-facts dl {
-    margin-top: 10px;
-  }
-  .portfolio:only-child {
-    display: flex;
-    justify-content: space-between;
-    gap: 15px;
-  }
-  .portfolio:only-child dl {
-    margin-top: 0;
-  }
-  .portfolio:only-child .split {
-    margin: 0;
-    gap: 22px;
+  .portfolio:only-child .supported-assets li {
+    border: none;
+    padding-bottom: 0;
   }
 }
 @media (max-width: 670px) {
   .overview {
     --rhythm: 22px;
   }
-  .overview-facts {
-    display: block;
-  }
-  .overview-facts section + section {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    padding: 14px 0 0;
-    margin-top: 19px;
-  }
-  .overview-facts dl {
-    margin-top: 6px;
-  }
-  .overview-facts .split {
-    margin-bottom: 4px;
-  }
-  .portfolio:only-child {
-    display: block;
-  }
-  .portfolio:only-child .split {
-    margin-bottom: 6px;
+  .portfolio:only-child .supported-assets {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
   .overview .portfolio dl {
     display: grid;
@@ -250,7 +255,7 @@
     gap: 8px;
   }
   .portfolio dt {
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
   .next-step p {
     display: block;

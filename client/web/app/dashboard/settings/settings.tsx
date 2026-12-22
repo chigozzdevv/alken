@@ -265,7 +265,7 @@ export default function Settings() {
   return (
     <>
       <h1>Settings</h1>
-      <nav aria-label="Settings" className={styles.sections}>
+      <nav aria-label="Settings" className={styles.sections + " account-sections"}>
         {available.map(([key, title]) => (
           <a key={key} href={'#' + key} aria-current={current === key ? 'page' : undefined}>
             {title}

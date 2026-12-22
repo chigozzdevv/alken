@@ -65,3 +65,53 @@ test('overview separates portfolio outcomes from published market data', async (
   expect((await page.request.get('/customer/customers/2026-12-16/day-ahead-1')).status()).toBe(404);
   expect((await page.request.get('/customer/planner/jobs')).status()).toBe(404);
 });
+
+test('customer pages fit the viewport and keep short text fields compact', async ({ page }) => {
+  test.skip(process.env.ALKEN_TEST_CUSTOMER !== '1', 'Uses an isolated workspace');
+  await page.goto('/signup');
+  await page.getByLabel('Full name').fill('Amina Bello');
+  await page.getByLabel('Organization').fill('North Energy');
+  await page.getByLabel('Email').fill(randomUUID() + '@example.invalid');
+  await page.getByLabel('Password').fill(randomUUID());
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL('**/dashboard');
+  for (const path of [
+    'settings',
+    'integrations',
+    'notifications',
+    'assets',
+    'schedules',
+    'results',
+    'replay',
+    'markets',
+  ]) {
+    await page.goto('/dashboard/' + path);
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    if (path === 'settings') await expect(page.getByLabel('Full name')).toBeVisible();
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 860 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        path,
+      ).toBeLessThanOrEqual(width);
+      for (const input of await page
+        .locator('input:is([name="name"], [name="display_name"]):visible')
+        .all()) {
+        expect(await input.evaluate((el) => el.clientWidth), path).toBeLessThanOrEqual(360);
+        if (width === 1440) {
+          const offset = await input.evaluate((el) => {
+            const button = el.closest('form')!.querySelector('button')!;
+            return el.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom;
+          });
+          expect(Math.abs(offset), path).toBeLessThan(1);
+        }
+      }
+      if (process.env.ALKEN_OVERVIEW_SHOTS && (width === 1440 || width === 390)) {
+        await page.screenshot({
+          path: process.env.ALKEN_OVERVIEW_SHOTS + '/' + path + '-' + width + '.png',
+          fullPage: true,
+        });
+      }
+    }
+  }
+});

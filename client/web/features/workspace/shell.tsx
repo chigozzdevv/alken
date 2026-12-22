@@ -96,7 +96,7 @@ function Today() {
       window.removeEventListener('focus', update);
     };
   }, []);
-  return <span>{date}</span>;
+  return <span className="workspace-today">{date}</span>;
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -106,6 +106,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const action = useAction();
   const path = usePathname();
   const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    try {
+      setCompact(localStorage.getItem('alken.sidebar') === 'compact');
+    } catch {}
+  }, []);
+  function toggleSidebar() {
+    setCompact(!compact);
+    try {
+      localStorage.setItem('alken.sidebar', compact ? 'expanded' : 'compact');
+    } catch {}
+  }
   const [menuOpen, showMenu] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -206,7 +217,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={href}
                   href={href}
-                  className={slug === 'notifications' ? 'workspace-tools' : undefined}
+                  className={slug === 'notifications' ? 'workspace-tools' : slug === 'markets' ? 'workspace-analysis' : undefined}
                   title={compact ? title : undefined}
                   onClick={() => showMenu(false)}
                   aria-current={selected ? 'page' : undefined}
@@ -250,7 +261,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
                 aria-expanded={!compact}
                 aria-controls="workspace-nav"
-                onClick={() => setCompact(!compact)}
+                onClick={toggleSidebar}
               >
                 <PanelLeft size={18} aria-hidden />
               </button>

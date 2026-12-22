@@ -26,7 +26,6 @@ function ApiKeys() {
   return (
     <section className="panel stack">
       <h2>API keys</h2>
-      <p>Only the workspace owner can publish a schedule.</p>
       <form
         className="filters"
         onSubmit={(event) => {
@@ -126,7 +125,7 @@ export default function Integrations() {
   const { canEdit, user } = useWorkspace();
   return (
     <>
-      <h1>Integrations</h1>
+      <h1 className="account-sections">Integrations</h1>
       {canEdit ? <Webhooks /> : <p>Ask a workspace owner to manage integrations.</p>}
       {user.role === 'owner' && <ApiKeys />}
     </>

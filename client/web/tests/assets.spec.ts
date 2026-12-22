@@ -20,6 +20,93 @@ async function battery(page: Page) {
   await page.getByLabel('Wear cost').fill('6.723');
 }
 
+test('add asset keeps the originating screen, restores focus and supports deep links', async ({
+  page,
+}) => {
+  const dialog = page.getByRole('dialog', { name: 'Add asset' });
+  const name = dialog.getByLabel('Asset name');
+  await expect(name).toBeFocused();
+  await expect(dialog).toHaveJSProperty('open', true);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/assets$/);
+  const add = page.getByRole('link', { name: 'Add asset' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(name).toBeFocused();
+  await expect(page).toHaveURL(/\/dashboard\/assets\/new$/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(add).toBeFocused();
+  await page.goto('/dashboard');
+  await page.getByRole('link', { name: 'Register asset' }).click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(dialog).toHaveCount(0);
+  await page.goForward();
+  await expect(dialog).toBeVisible();
+  await page.reload();
+  await expect(name).toBeFocused();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/assets$/);
+});
+
+test('the portfolio opens the right equipment and market without losing the overview', async ({
+  page,
+}) => {
+  await page.goto('/dashboard');
+  const dialog = page.getByRole('dialog', { name: 'Add asset' });
+  for (const [label, kind] of [
+    ['Flexible load', 'consumer'],
+    ['Renewable plant with battery', 'producer'],
+    ['Battery', 'storage'],
+  ]) {
+    const link = page.getByRole('link', { name: label, exact: true });
+    await link.click();
+    await expect(dialog.getByLabel('Equipment')).toHaveValue(kind);
+    if (kind === 'producer') await expect(dialog.getByLabel('Market')).toHaveValue('caiso');
+    await page.keyboard.press('Escape');
+    await expect(link).toBeFocused();
+  }
+});
+
+test('the editor fits short screens and keeps the controls reachable', async ({ page }) => {
+  const dialog = page.getByRole('dialog');
+  const name = dialog.getByLabel('Asset name');
+  await dialog.getByLabel('Market').selectOption('caiso');
+  await dialog.getByLabel('Equipment').selectOption('producer');
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 600 });
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Register asset' })).toBeInViewport();
+    expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+    expect(await name.evaluate((input) => input.clientWidth)).toBeLessThan(400);
+    await dialog.getByLabel('Wear cost').focus();
+    await expect(dialog.getByLabel('Wear cost')).toBeInViewport();
+    await name.focus();
+    await expect(name).toBeInViewport();
+  }
+});
+
+test('registering from a request returns to scheduling with the new asset selected', async ({
+  page,
+}) => {
+  await page.goto('/dashboard/schedules/new');
+  const add = page.getByRole('link', { name: 'Add asset' });
+  await add.click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/new$/);
+  await add.click();
+  await page.getByLabel('Asset name').fill('West battery');
+  await battery(page);
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/new\?asset=.+/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toContainText(
+    'West battery',
+  );
+});
+
 test('edit a battery in place and stop or resume scheduling on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 810 });
   await page.getByLabel('Asset name').fill('Ontario battery');
@@ -31,6 +118,7 @@ test('edit a battery in place and stop or resume scheduling on mobile', async ({
   await expect(page.getByText('87.3%', { exact: true })).toBeVisible();
   await expect(page.getByText(/CAD\s*6\.723\/MWh/)).toBeVisible();
   await page.getByRole('link', { name: 'Edit asset' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit asset' })).toBeVisible();
   await expect(page.getByLabel('Round-trip efficiency')).toHaveValue('87.3');
   await page.getByLabel('Asset name').fill('East battery');
   await page.getByLabel('Energy capacity').fill('8');
@@ -51,6 +139,15 @@ test('edit a battery in place and stop or resume scheduling on mobile', async ({
   await resume.click();
   await expect(schedule).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto(address + '/edit');
+  await expect(page.getByRole('dialog', { name: 'Edit asset' })).toBeVisible();
+  await expect(page.getByLabel('Asset name')).toHaveValue('East battery');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(address);
+  await page.getByRole('link', { name: 'Back to assets' }).click();
+  const row = page.getByRole('link', { name: /East battery/ });
+  await expect(row).toContainText('2 MW');
+  await expect(row).toContainText('Active');
 });
 
 test('show the feasible daily energy and keep other load inputs intact', async ({ page }) => {
@@ -64,7 +161,7 @@ test('show the feasible daily energy and keep other load inputs intact', async (
   await page.getByLabel('Maximum change').fill('1');
   const register = page.getByRole('button', { name: 'Register asset' });
   await register.click();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText('24 MWh');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('24 MWh');
   await expect(energy).toBeFocused();
   await energy.fill('12');
   await register.click();
@@ -87,13 +184,14 @@ test('enforce the plant connection limit and retain battery details when editing
   await battery(page);
   const register = page.getByRole('button', { name: 'Register asset' });
   await register.click();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText(
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
     'cannot exceed plant capacity',
   );
   await expect(grid).toBeFocused();
   await grid.fill('3');
   await register.click();
   await expect(page.getByRole('heading', { name: 'Wind farm', exact: true })).toBeVisible();
+  await expect(page.getByText('3 MW', { exact: true })).toHaveCount(2);
   await page.getByRole('link', { name: 'Edit asset' }).click();
   await expect(page.getByLabel('Allow charging from the grid')).toBeChecked();
   await expect(page.getByLabel('Power source')).toHaveValue('wind');

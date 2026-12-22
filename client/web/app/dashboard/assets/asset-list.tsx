@@ -1,6 +1,6 @@
 'use client';
-import { BatteryCharging, ChevronRight, Factory, Plus, Sun } from 'lucide-react';
-import styles from './asset-list.module.css';
+import { BatteryCharging, ChevronRight, Factory, Plus, Sun, Warehouse } from 'lucide-react';
+import styles from './assets.module.css';
 import Link from 'next/link';
 import { useState } from 'react';
 import { marketName, templates } from '@/lib/catalog';
@@ -8,6 +8,8 @@ import { useRead, type Asset } from '@/lib/customer';
 import { Waiting, useWorkspace } from '@/features/workspace/shell';
 
 const icons = { storage: BatteryCharging, producer: Sun, consumer: Factory };
+const power = { storage: 'power_mw', producer: 'connection_mw', consumer: 'max_mw' };
+const capacity = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 6 });
 
 function AssetRow({ asset }: { asset: Asset }) {
   const Icon = icons[asset.template];
@@ -23,7 +25,10 @@ function AssetRow({ asset }: { asset: Asset }) {
         </div>
       </div>
       <span className={styles.market}>{marketName(asset.market)}</span>
-      <span className={styles.status}>
+      <span className={styles.capacity}>
+        {capacity.format(Number(asset.asset[power[asset.template]]))} MW
+      </span>
+      <span className={styles.status} data-active={asset.status === 'active'}>
         {asset.status === 'active' ? 'Active' : 'Scheduling stopped'}
       </span>
       <ChevronRight size={16} aria-hidden />
@@ -40,20 +45,27 @@ export default function Assets() {
       <div className="split">
         <h1>Assets</h1>
         {canEdit && (
-          <Link className="btn" href="/dashboard/assets/new">
+          <Link className="btn" href="/dashboard/assets/new" scroll={false} aria-haspopup="dialog">
             <Plus size={16} aria-hidden /> Add asset
           </Link>
         )}
       </div>
       {!data ? (
         <Waiting error={error} retry={refresh} />
+      ) : !data.length && offset ? (
+        <p>No more assets.</p>
       ) : !data.length ? (
-        <p>{offset ? 'No more assets.' : 'No assets yet.'}</p>
+        <div className={styles.empty}>
+          <Warehouse size={26} strokeWidth={1.6} aria-hidden />
+          <h2>No assets yet</h2>
+          {canEdit && <p>Add a battery, renewable plant or flexible load to request a schedule.</p>}
+        </div>
       ) : (
-        <section aria-label="Registered assets">
+        <section aria-label="Registered assets" className={styles.list}>
           <div className={styles.labels} aria-hidden>
             <span>Asset</span>
             <span>Market</span>
+            <span>Capacity</span>
             <span>Status</span>
           </div>
           {data.slice(0, 50).map((asset) => (

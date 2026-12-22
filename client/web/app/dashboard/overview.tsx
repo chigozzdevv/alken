@@ -2,8 +2,17 @@
 
 import Link from 'next/link';
 import { useEffect } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, Plus } from 'lucide-react';
-import { marketName, marketTime, money, operatingDate, products } from '@/lib/catalog';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  Plus,
+  Battery,
+  Sun,
+  Factory,
+  ChevronRight,
+} from 'lucide-react';
+import { marketName, marketTime, money, operatingDate, products, templates } from '@/lib/catalog';
 import { useRead, type Usage, type Job, type Asset } from '@/lib/customer';
 import { useWorkspace, Waiting } from '@/features/workspace/shell';
 import { MarketOverview } from '@/features/workspace/market-overview';
@@ -50,7 +59,7 @@ function NextStep({ active, job }: { active: number; job?: Job | null }) {
                   ? 'Plan your next operating day'
                   : 'Add your first asset'}
             </h1>
-            {canEdit && !active && <p>Start with a battery, renewable plant or flexible load.</p>}
+            {canEdit && !active && <p>Set its operating limits to request a private schedule.</p>}
           </>
         )}
       </div>
@@ -64,6 +73,8 @@ function NextStep({ active, job }: { active: number; job?: Job | null }) {
           <Link
             className={job ? 'btn secondary' : 'btn'}
             href={active ? '/dashboard/schedules/new' : '/dashboard/assets/new'}
+            scroll={active ? undefined : false}
+            aria-haspopup={active ? undefined : 'dialog'}
           >
             <Plus size={16} aria-hidden /> {active ? 'Request schedule' : 'Register asset'}
           </Link>
@@ -107,7 +118,11 @@ function LatestResult({ job }: { job: Job }) {
   );
 }
 
+const equipment = { storage: Battery, producer: Sun, consumer: Factory };
+
 function Portfolio({ usage }: { usage: Usage }) {
+  const { canEdit, markets } = useWorkspace();
+  const available = new Set(markets.flatMap((market) => market.templates));
   return (
     <section className="portfolio">
       <div className="split">
@@ -116,18 +131,51 @@ function Portfolio({ usage }: { usage: Usage }) {
           View assets <ArrowUpRight size={15} aria-hidden />
         </Link>
       </div>
-      <dl>
-        <div>
-          <dt>Active assets</dt>
-          <dd>{usage.active_assets}</dd>
+      {usage.active_assets === 0 ? (
+        <div className="portfolio-empty">
+          <p>{canEdit ? 'Choose equipment to add' : 'Supported equipment'}</p>
+          <ul className="supported-assets">
+            {Array.from(available, (kind) => {
+              const Icon = equipment[kind];
+              const label = (
+                <>
+                  <Icon aria-hidden />
+                  {templates[kind]}
+                </>
+              );
+              return (
+                <li key={kind}>
+                  {canEdit ? (
+                    <Link
+                      aria-haspopup="dialog"
+                      scroll={false}
+                      href={'/dashboard/assets/new?equipment=' + kind}
+                    >
+                      {label}
+                      <ChevronRight aria-hidden />
+                    </Link>
+                  ) : (
+                    <span>{label}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        <div>
-          <dt>Capacity</dt>
-          <dd>
-            {Number(usage.registered_mw).toLocaleString('en-GB')} <span>MW</span>
-          </dd>
-        </div>
-      </dl>
+      ) : (
+        <dl>
+          <div>
+            <dt>Active assets</dt>
+            <dd>{usage.active_assets}</dd>
+          </div>
+          <div>
+            <dt>Capacity</dt>
+            <dd>
+              {Number(usage.registered_mw).toLocaleString('en-GB')} <span>MW</span>
+            </dd>
+          </div>
+        </dl>
+      )}
     </section>
   );
 }

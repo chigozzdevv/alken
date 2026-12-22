@@ -83,6 +83,13 @@ export function MarketOverview({
           </dl>
           <PriceChart data={data} timeZone={market.timezone} />
         </>
+      ) : error && !day ? (
+        <div className="report-unavailable">
+          <p role="status">{error} Try another market or explore an earlier date.</p>
+          <button className="text" type="button" onClick={refresh}>
+            Try again
+          </button>
+        </div>
       ) : (
         <Waiting error={error} retry={refresh} />
       )}

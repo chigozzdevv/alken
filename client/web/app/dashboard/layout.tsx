@@ -5,6 +5,17 @@ export const metadata = {
   title: { default: 'Workspace', template: '%s · Alken' },
   robots: { index: false, follow: false },
 };
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return <Shell>{children}</Shell>;
+export default function Layout({
+  children,
+  modal,
+}: {
+  children: React.ReactNode;
+  modal: React.ReactNode;
+}) {
+  return (
+    <Shell>
+      {children}
+      {modal}
+    </Shell>
+  );
 }

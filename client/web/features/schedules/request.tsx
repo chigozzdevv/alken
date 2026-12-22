@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CalendarClock, Clock3 } from 'lucide-react';
 import {
@@ -86,9 +87,14 @@ function Request({ query, test }: { query: URLSearchParams; test: boolean }) {
         <Waiting error={assets.error} retry={assets.refresh} />
       ) : !selected ? (
         <div className="actions">
-          <a className="btn" href="/dashboard/assets/new">
+          <Link
+            className="btn"
+            href={'/dashboard/assets/new?from=' + (test ? 'replay' : 'request')}
+            scroll={false}
+            aria-haspopup="dialog"
+          >
             Add asset
-          </a>
+          </Link>
           {assets.data.length > 0 && (
             <a className="text" href="/dashboard/assets">
               View assets

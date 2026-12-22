@@ -159,7 +159,7 @@ export default function Notifications() {
   const { canEdit, user } = useWorkspace();
   return (
     <>
-      <div className={styles.heading}>
+      <div className={styles.heading + " account-sections"}>
         <h1>Notifications</h1>
         <p>
           Get notified when a schedule is ready or unavailable

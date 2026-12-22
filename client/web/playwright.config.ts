@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const isolated = process.env.ALKEN_TEST_CUSTOMER === '1';
+const production = process.env.ALKEN_TEST_PRODUCTION === '1';
 const port = Number(process.env.ALKEN_TEST_PORT || (isolated ? 3328 : 3210));
 const baseURL = 'http://127.0.0.1:' + port;
-const apiPort = 8438;
+const apiPort = Number(process.env.ALKEN_TEST_API_PORT || 8438);
 if (isolated && !process.env.TEST_WORKER_INDEX)
   process.env.ALKEN_TEST_MAILBOX = join(tmpdir(), 'alken-mail-' + randomUUID() + '.jsonl');
 
@@ -25,7 +26,7 @@ export default defineConfig({
           gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
         },
         {
-          command: 'pnpm dev --hostname 127.0.0.1 --port ' + port,
+          command: 'pnpm ' + (production ? 'start' : 'dev') + ' --hostname 127.0.0.1 --port ' + port,
           env: { ALKEN_API_ORIGIN: 'http://127.0.0.1:' + apiPort, ALKEN_WEB_ORIGIN: baseURL },
           port,
           gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },
