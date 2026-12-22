@@ -178,6 +178,29 @@ test('Solutions jumps to the home section and keeps the selected solution', asyn
   await expect(page.locator('#solutions-heading')).toBeInViewport();
 });
 
+test('Solutions only accepts tab changes when the matching schedule can render', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const section = page.locator('#solutions');
+  const load = section.getByRole('tab', { name: 'Flexible Consumption' });
+  try {
+    await page.goto('/#solutions', { waitUntil: 'commit' });
+    await expect(load).toBeDisabled();
+  } finally {
+    release();
+  }
+  await load.click();
+  await expect(load).toHaveAttribute('aria-selected', 'true');
+  await expect(section.getByRole('link', { name: 'Testnet evaluation' })).toHaveAttribute(
+    'href',
+    '/network?scenario=' + schedules.consumer.scenario,
+  );
+});
+
 test('solutions compare hourly schedules with their published prices', async ({ page }) => {
   await page.goto('/solutions');
   await expect(page).toHaveURL(/\/#solutions$/);

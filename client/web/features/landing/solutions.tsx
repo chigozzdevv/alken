@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, BatteryCharging, Factory, Sun } from 'lucide-react';
 import { ScheduleChart } from './schedule-chart';
 import '@/styles/solutions.css';
@@ -33,9 +33,12 @@ const solutions = [
 ] as const;
 
 export function Solutions() {
+  const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState(0);
   const tabs = useRef<HTMLButtonElement[]>([]);
   const current = solutions[selected];
+
+  useEffect(() => setReady(true), []);
 
   function move(event: KeyboardEvent<HTMLButtonElement>) {
     const count = solutions.length;
@@ -65,6 +68,7 @@ export function Solutions() {
               }}
               id={`tab-${kind}`}
               role="tab"
+              disabled={!ready}
               aria-controls="solution-panel"
               aria-selected={index === selected}
               tabIndex={index === selected ? 0 : -1}
