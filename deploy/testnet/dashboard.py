@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import bittensor as bt
@@ -432,6 +433,40 @@ async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=No
     }
 
 
+def archive_identity(data, captured):
+    stamp = datetime.fromtimestamp(captured, UTC).strftime("%Y%m%dT%H%M%SZ")
+    key = digest([data["registrations"], data["roundSeeds"], data["evaluations"]])
+    return stamp, key
+
+
+def archive(root, data):
+    """Keep each change in public evidence at its actual observation time."""
+    if not data["scores"] or not data["registrations"] or not data["leaderboard"]:
+        return
+    captured = int(time.time())
+    rounds = campaign(as_day(data["firstDay"]))
+    final = rounds[-1].checkpoint("storage") + timedelta(hours=1)
+    if not rounds[0].seed_at.timestamp() <= captured < final.timestamp():
+        return
+    if not data["blockTime"] <= data["updated"] <= captured:
+        raise ValueError("Invalid publication time")
+    folder = root / data["firstDay"]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp, key = archive_identity(data, captured)
+    latest = max(folder.glob("*.json"), default=None)
+    if latest and latest.stem.endswith(key):
+        return
+    if latest and latest.stem.split("-")[0] >= stamp:
+        raise ValueError("Snapshot timestamps must advance")
+    path = folder / f"{stamp}-{key}.json"
+    with NamedTemporaryFile(mode="w", dir=folder) as temp:
+        temp.write(
+            json.dumps({**data, "observedAt": captured}, separators=(",", ":"), allow_nan=False)
+        )
+        temp.flush()
+        path.hardlink_to(temp.name)
+
+
 async def update(args):
     previous = json.loads(args.output.read_text()) if args.output.exists() else None
     keys = json.loads(args.keys.read_text())
@@ -442,6 +477,11 @@ async def update(args):
         raise ValueError("RPC returned an older finalized height")
     data["credits"] = credit_evidence(previous, data)
     publish(args.output, data)
+    if args.history:
+        try:
+            archive(args.history, data)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).exception("Could not archive public observations")
     print(json.dumps({k: data[k] for k in ("height", "firstEmission", "scores")}))
     for p in data["participants"]:
         if p["role"] != "validator":
@@ -455,4 +495,5 @@ if __name__ == "__main__":
     parser.add_argument("--first-day", type=as_day, required=True)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--history", type=Path, help="Store changed public snapshots by campaign")
     asyncio.run(asyncio.wait_for(update(parser.parse_args()), 65))

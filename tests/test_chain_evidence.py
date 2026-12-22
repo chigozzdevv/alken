@@ -135,6 +135,18 @@ class EvidenceTests(unittest.TestCase):
             ]
         )
 
+    def test_copied_commitment_cannot_reassign_a_revealed_bundle(self):
+        copier = ReplayKey().ss58_address
+        ctx = dataclasses.replace(self.ctx, miners=(self.miner, copier))
+        copied = dataclasses.replace(self.commit, index=1, signer=copier)
+        events = [self.commit, copied]
+        reveal = dict(self.reveal, hotkey=copier)
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            sign_batch(ctx, events, self.db, [reveal], self.signers[0])
+        reveal["bundle"] = dict(reveal["bundle"], hotkey=copier)
+        with self.assertRaisesRegex(ValueError, "no matching timely commitment"):
+            sign_batch(ctx, events, self.db, [reveal], self.signers[0])
+
     def test_empty_batch_and_absent_batch_differ(self):
         key = settlement_key(self.ctx, self.r, "ieso", "storage", 300)
 

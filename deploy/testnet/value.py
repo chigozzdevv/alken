@@ -83,7 +83,11 @@ def summary(rows, uid, cohort):
     counts = {"matched": len(rows), "submitted": len(submitted), "paired": len(paired)}
     if not paired:
         return counts
-    changes = [r.profits[uid] - r.baseline for r in paired]
+    return {**counts, **outcomes(paired, [r.profits[uid] for r in paired])}
+
+
+def outcomes(paired, profits):
+    changes = [p - r.baseline for r, p in zip(paired, profits, strict=True)]
     daily = defaultdict(int)
     for r, change in zip(paired, changes, strict=True):
         daily[r.scenario["day"]] += change
@@ -91,14 +95,13 @@ def summary(rows, uid, cohort):
         -delta / rated_mw(r.scenario) for delta, r in zip(changes, paired, strict=True)
     )
     return {
-        **counts,
         "days": len(daily),
         "positive_days": sum(value > 0 for value in daily.values()),
         "wins": sum(delta > 0 for delta in changes),
         "ties": changes.count(ZERO),
         "losses": sum(delta < 0 for delta in changes),
         "baseline": money(sum(r.baseline for r in paired)),
-        "miner": money(sum(r.profits[uid] for r in paired)),
+        "miner": money(sum(profits)),
         "change": money(sum(changes)),
         "median_change": money(median(changes)),
         "total_losses": money(-sum((delta for delta in changes if delta < 0), ZERO)),
@@ -110,8 +113,7 @@ def summary(rows, uid, cohort):
     }
 
 
-@fixed_context
-def report(status, miners=(), breakdown=False):
+def participants(status, miners=()):
     nodes, registered = {}, {}
     hotkeys = set()
     for p in status["participants"]:
@@ -126,6 +128,12 @@ def report(status, miners=(), breakdown=False):
         registered[uid] = datetime.fromisoformat(entry["at"])
     if not nodes or not set(miners) <= nodes.keys() or len(miners) != len(set(miners)):
         raise ValueError("Select distinct registered miner names")
+    return nodes, registered
+
+
+@fixed_context
+def report(status, miners=(), breakdown=False):
+    nodes, registered = participants(status, miners)
     records = matched(status, registered)
     cohort = {str(nodes[node]["uid"]) for node in miners}
     results = {}

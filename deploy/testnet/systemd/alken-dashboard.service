@@ -11,7 +11,9 @@ User=alken-web
 WorkingDirectory=/opt/alken/current
 Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
 EnvironmentFile=/etc/alken/period
-ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.dashboard --first-day ${FIRST_DAY} --keys /etc/alken/participants.json --reports /var/lib/alken-reports --output /opt/alken/public/status.json
+StateDirectory=alken-dashboard
+StateDirectoryMode=0700
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.dashboard --first-day ${FIRST_DAY} --keys /etc/alken/participants.json --reports /var/lib/alken-reports --output /opt/alken/public/status.json --history /var/lib/alken-dashboard
 UMask=0077
 NoNewPrivileges=yes
 ProtectHome=yes
