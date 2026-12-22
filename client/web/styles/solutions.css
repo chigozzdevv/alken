@@ -174,7 +174,7 @@
 }
 .schedule-cursor {
   width: 1px;
-  border-left: 1px dashed #ffffff55;
+  border-left: 1px dashed #0f0f0f69;
 }
 .schedule-cursor span {
   position: absolute;

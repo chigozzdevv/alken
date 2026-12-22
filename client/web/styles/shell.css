@@ -1,3 +1,18 @@
+:root:has(.dashboard) {
+  color-scheme: light;
+  --ink: #101114;
+  --dim: #566171;
+  --line: #e2e6eb;
+  --paper: #fff;
+  --panel: #fff;
+  --control: #f2f5f9;
+  --control-border: #cfd5de;
+  --accent: #245eda;
+  --tint: #e9effe;
+  --warning: #ae650b;
+  --error: #a33325;
+  --deep: #303030;
+}
 .workspace {
   --gutter: clamp(24px, 3.65vw, 64px);
   --inset: max(var(--gutter), (100% - 1180px) / 2);
@@ -6,7 +21,7 @@
   grid-template-columns: var(--sidebar) minmax(0, 1fr);
 }
 .workspace > aside {
-  background: var(--panel);
+  background: #f8f9fb;
   border-right: 1px solid var(--line);
   color: var(--ink);
   position: sticky;
@@ -65,10 +80,10 @@
 }
 .workspace > aside nav :is(a, button):hover {
   color: var(--ink);
-  background: var(--control);
+  background: #edf0f4;
 }
 .workspace > aside nav [aria-current='page'] {
-  background: var(--control);
+  background: var(--panel);
   color: var(--ink);
   font-weight: 580;
   box-shadow:

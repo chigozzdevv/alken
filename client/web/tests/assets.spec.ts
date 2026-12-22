@@ -27,6 +27,8 @@ test('add asset keeps the originating screen, restores focus and supports deep l
   const name = dialog.getByLabel('Asset name');
   await expect(name).toBeFocused();
   await expect(dialog).toHaveJSProperty('open', true);
+  await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(name).toHaveCSS('color-scheme', 'light');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/\/dashboard\/assets$/);
   const add = page.getByRole('link', { name: 'Add asset' });

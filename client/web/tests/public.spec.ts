@@ -158,6 +158,16 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await expect(page.getByRole('heading', { name: 'How schedules compete' })).toHaveCount(0);
 });
 
+test('the homepage alternates light sections with the dark walkthrough', async ({ page }) => {
+  await page.goto('/');
+  for (const id of ['solutions', 'workflow-example', 'performance']) {
+    await expect(page.locator('#' + id)).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+    await expect(page.locator('#' + id)).toHaveCSS('color', 'rgb(15, 15, 15)');
+  }
+  await expect(page.locator('#how-it-works')).toHaveCSS('background-color', 'rgb(5, 5, 5)');
+  await expect(page.locator('#faq')).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+});
+
 test('Solutions jumps to the home section and keeps the selected solution', async ({ page }) => {
   await page.goto('/');
   const primary = page.getByRole('navigation', { name: 'Primary' });

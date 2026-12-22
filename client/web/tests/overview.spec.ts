@@ -11,6 +11,8 @@ test('overview separates portfolio outcomes from published market data', async (
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   await expect(page).toHaveTitle('Overview · Alken');
+  await expect(page.locator('.workspace')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.workspace > aside')).toHaveCSS('background-color', 'rgb(248, 249, 251)');
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
   await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveAttribute(
     'aria-current',

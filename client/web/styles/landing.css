@@ -2,6 +2,21 @@ html:has(main > .hero) {
   background: #101010;
   overscroll-behavior-y: none;
 }
+.solutions,
+.workflow-example,
+.performance,
+.faq {
+  color-scheme: light;
+  --ink: #0f0f0f;
+  --dim: #505050;
+  --line: #e3e3e3;
+  --paper: #fafafa;
+  --panel: #f2f2f2;
+  --control-border: #ccc;
+  --accent: #1f2de6;
+  --deep: #303030;
+  color: var(--ink);
+}
 .hero h1,
 .coverage h2,
 .intro :is(h1, h2) {

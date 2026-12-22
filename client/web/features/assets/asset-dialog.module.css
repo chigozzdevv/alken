@@ -12,20 +12,6 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 22px 72px #0007;
-  overflow: hidden;
-}
-
-.dialog {
-  --edge: 26px;
-  width: min(572px, calc(100% - 24px));
-  max-width: none;
-  max-height: calc(100dvh - 32px);
-  padding: 0;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
   box-shadow:
     0 22px 72px #12182329,
     0 4px 12px #1218230f;
@@ -39,7 +25,7 @@
 }
 
 .dialog::backdrop {
-  background: #0009;
+  background: rgb(14 21 32 / 40%);
 }
 
 @keyframes enter {
