@@ -98,6 +98,7 @@ export function dayAt(timeZone: string, offset: number) {
 }
 
 let workspace: string | null = null;
+const api = process.env.NEXT_PUBLIC_CUSTOMER_ORIGIN || '';
 const sessions =
   typeof window !== 'undefined' && 'BroadcastChannel' in window
     ? new BroadcastChannel('alken-session')
@@ -124,8 +125,9 @@ export async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch('/customer/' + path, {
+  const response = await fetch(api + '/customer/' + path, {
     method,
+    credentials: 'include',
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
     headers: {
@@ -138,6 +140,15 @@ export async function request<T>(
   const payload = await response.json();
   if (!response.ok) {
     if (payload.code === 'workspace_changed') location.replace('/dashboard');
+    if (
+      api &&
+      path === 'auth/session' &&
+      response.status === 401 &&
+      !location.pathname.startsWith('/dashboard')
+    )
+      throw new Error(
+        'Your browser did not keep the session. Allow cookies for Alken, then log in again.',
+      );
     if (response.status === 401 && location.pathname.startsWith('/dashboard'))
       location.replace(
         location.pathname === '/dashboard'
@@ -148,6 +159,10 @@ export async function request<T>(
   }
   if (path === 'auth/session' && !signal?.aborted)
     workspace = response.headers.get('X-Alken-Workspace');
+  if (api && method === 'POST' && ['auth/login', 'auth/signup', 'team/accept'].includes(path)) {
+    workspace = null;
+    await request('auth/session');
+  }
   if (
     method === 'POST' &&
     [

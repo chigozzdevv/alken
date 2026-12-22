@@ -2,13 +2,8 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !package.json
-!client/ui/logo.tsx
 !client/ui/package.json
-!client/web/app/**
-!client/web/features/**
-!client/web/lib/**
-!client/web/styles/**
-!client/web/public/**
+!client/web/app/customer/**
 !client/web/next.config.mjs
 !client/web/tsconfig.json
 !client/web/package.json

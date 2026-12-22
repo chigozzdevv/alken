@@ -1,7 +1,7 @@
 services:
-  workspace:
-    image: alken-workspace:${RELEASE:?set release}
-    container_name: alken-workspace
+  gateway:
+    image: alken-gateway:${RELEASE:?set release}
+    container_name: alken-gateway
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -17,6 +17,7 @@ services:
     environment:
       ALKEN_WEB_ORIGIN: ${ALKEN_WEB_ORIGIN:?set HTTPS origin}
       ALKEN_API_SOCKET: /run/alken-workspace/registry.sock
+      ALKEN_CROSS_SITE: '1'
     volumes:
       - /run/alken-workspace:/run/alken-workspace:ro
     networks: [edge]

@@ -8,22 +8,28 @@ alken.trydepth.xyz {
 		Referrer-Policy same-origin
 		Content-Security-Policy "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
 	}
-	@docs path /docs /docs/*
-	redir @docs https://alken.web.app{uri} 302
-	@prices path /network/status.json /status.json
-	handle @prices {
+	@feed path /network/status.json /status.json
+	handle @feed {
 		header Access-Control-Allow-Origin https://alken.web.app
 		header Cache-Control no-cache
 		rewrite * /status.json
 		reverse_proxy alken-demo:8080
 	}
-	handle {
-		reverse_proxy alken-workspace:3000 {
+	handle /customer/* {
+		reverse_proxy alken-gateway:3000 {
 			header_up X-Real-IP {client_ip}
 		}
+	}
+	@pages path / /about /solutions /login /signup /join /recover /confirm-notifications /dashboard /dashboard/* /docs /docs/* /network /network/index.html /leaderboard
+	handle @pages {
+		redir https://alken.web.app{uri} 302
+	}
+	handle {
+		header Content-Type application/json
+		respond `{"error":"Route not found."}` 404
 	}
 }
 
 alken-app.144-91-113-54.sslip.io {
-	redir https://alken.trydepth.xyz{uri} 302
+	redir https://alken.web.app{uri} 302
 }
