@@ -195,11 +195,17 @@ def _save(archive, now, location, kind, body, rows):
     table = CACHE[kind]
     ref = archive.put(body)
     with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute(f"""CREATE TABLE IF NOT EXISTS {table}(
             location TEXT, start TEXT, price TEXT, digest TEXT, PRIMARY KEY(location,start))""")
+        for t, p in rows.items():
+            previous = db.execute(
+                f"SELECT price FROM {table} WHERE location=? AND start=?", (location, utc_text(t))
+            ).fetchone()
+            if previous and Decimal(previous[0]) != Decimal(p):
+                raise IncompleteSeries("MISO reports disagree")
         db.executemany(
-            f"""INSERT INTO {table} VALUES(?,?,?,?)
-            ON CONFLICT(location,start) DO UPDATE SET price=excluded.price,digest=excluded.digest""",
+            f"INSERT OR IGNORE INTO {table} VALUES(?,?,?,?)",
             [(location, utc_text(t), str(p), ref) for t, p in rows.items()],
         )
         db.execute(f"DELETE FROM {table} WHERE start < ?", (utc_text(now - timedelta(days=4)),))
@@ -248,15 +254,11 @@ def backfill(archive, now):
         missing.remove(midnight)
     if not missing:
         return
-    _rescue(archive, now, location, "Rolling", download("Rolling"), saved, missing)
+    body = download("Rolling")
+    _rescue(archive, now, location, "Rolling", body, points(body, location), saved, missing)
 
 
-def _rescue(archive, now, location, kind, body, saved, missing):
-    rows = points(body, location)
-    if kind == "Previous":
-        yesterday = now.astimezone(ZONE).date() - timedelta(days=1)
-        if any((t + STEP).astimezone(ZONE).date() != yesterday for t in rows):
-            raise IncompleteSeries("wrong day in MISO Previous")
+def _rescue(archive, now, location, kind, body, rows, saved, missing):
     if any(rows[t] != saved[t][0] for t in rows.keys() & saved.keys()):
         raise IncompleteSeries("MISO reports disagree")
     rescued = {t: rows[t] for t in missing & rows.keys()}
@@ -290,13 +292,20 @@ def recover(archive, day, location, now):
     if age == 1 and missing:
         # Keep every verified repair even when a different gap prevents settlement.
         for kind in ("Previous", "Rolling"):
-            if not missing or (kind == "Rolling" and ticks[-1] not in missing):
+            if not missing:
                 break
+            if kind == "Previous" and missing == {ticks[-1]}:
+                continue
+            if kind == "Rolling" and ticks[-1] not in missing:
+                continue
             try:
                 body = download(kind)
+                rows = points(body, location)
             except (OSError, IncompleteSeries):
                 continue
-            _rescue(archive, now, location, kind, body, saved, missing)
+            if kind == "Previous" and any((t + STEP).astimezone(ZONE).date() != day for t in rows):
+                continue
+            _rescue(archive, now, location, kind, body, rows, saved, missing)
             del body
             saved = _saved(archive, location, ticks[0], ticks[-1])
             missing = set(ticks) - saved.keys()

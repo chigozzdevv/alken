@@ -1,0 +1,22 @@
+[Unit]
+Description=Compare public MISO price sources for the Illinois hub
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=alken-v1
+WorkingDirectory=/opt/alken/current
+Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
+StateDirectory=alken-miso-watch
+StateDirectoryMode=0700
+ExecStart=/opt/alken/current/.venv/bin/python -B -m deploy.testnet.miso_watch --archive /var/lib/alken-v1/markets.sqlite --display /var/lib/alken-miso-watch/display.sqlite
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/var/lib/alken-v1/registry.sqlite -/var/lib/alken-v1/.bittensor
+CPUQuota=35%
+MemoryMax=200M
+TimeoutStartSec=55

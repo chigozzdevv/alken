@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe MISO consolidated real-time prices
+
+[Timer]
+OnCalendar=*-*-* *:0/2:30 UTC
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

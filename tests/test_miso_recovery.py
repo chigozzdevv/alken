@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import requests
-
 from alken.markets import Archive, IncompleteSeries, miso
 from alken.markets.north_america import Unavailable
 from alken.rounds import intervals
@@ -57,7 +56,7 @@ class MisoRecoveryTests(unittest.TestCase):
             }
             for t in ticks
         ]
-        page = dict(pageNumber=1, totalPages=1, totalElements=len(data), lastPage=True)
+        page = {"pageNumber": 1, "totalPages": 1, "totalElements": len(data), "lastPage": True}
         return json.dumps({"page": page, "data": data}).encode()
 
     def capture(self, index, price="23.54"):
@@ -179,6 +178,36 @@ class MisoRecoveryTests(unittest.TestCase):
             miso.recover(self.archive, self.day, self.hub, self.now)
         with self.assertRaisesRegex(IncompleteSeries, "286 intervals"):
             miso.recover(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+
+    def test_duplicate_capture_cannot_silently_overwrite_the_price(self):
+        self.capture(0)
+        with self.assertRaisesRegex(IncompleteSeries, "disagree"):
+            self.capture(0, "-4")
+        with closing(sqlite3.connect(self.archive.path)) as db:
+            self.assertEqual(db.execute("SELECT price FROM miso_current").fetchall(), [("23.54",)])
+
+    def test_rollover_keeps_midnight_even_if_previous_is_malformed_or_stale(self):
+        close = self.body(self.ticks[-1:])
+        for previous in (b"{}", self.body([self.ticks[0] - 2 * miso.STEP])):
+            with self.subTest(previous=previous):
+                with (
+                    patch.object(miso, "download", side_effect=[previous, close]),
+                    self.assertRaisesRegex(IncompleteSeries, "287 intervals"),
+                ):
+                    miso.recover(self.archive, self.day, self.hub, self.now)
+                with closing(sqlite3.connect(self.archive.path)) as db, db:
+                    self.assertEqual(
+                        db.execute("SELECT count(*) FROM miso_rolling").fetchone()[0], 1
+                    )
+                    db.execute("DELETE FROM miso_rolling")
+
+    def test_only_midnight_missing_skips_the_full_previous_report(self):
+        body = self.body(self.ticks[:-1])
+        miso._save(self.archive, self.now, self.hub, "Previous", body, miso.points(body, self.hub))
+        with patch.object(miso, "download", return_value=self.body(self.ticks[-1:])) as fetch:
+            report = miso.recover(self.archive, self.day, self.hub, self.now)
+        fetch.assert_called_once_with("Rolling")
+        self.assertEqual(report["intervals"], 288)
 
     def test_missing_close_rejects_timeout_malformed_rows_and_conflicts(self):
         self.capture(0)
@@ -310,7 +339,7 @@ class MisoRecoveryTests(unittest.TestCase):
     def test_public_reader_requires_complete_unambiguous_json(self):
         body = self.body([self.ticks[0]])
         report = json.loads(body)
-        reordered = json.dumps(dict(data=report["data"], headers=report["headers"]), indent=2)
+        reordered = json.dumps({"data": report["data"], "headers": report["headers"]}, indent=2)
         self.assertEqual(miso.points(body, self.hub), miso.points(reordered, self.hub))
         for malformed in (body[:-1], body + b"x", body[:-1] + b',"data": []}', body[:-2] + b",]}"):
             with self.assertRaises(IncompleteSeries):
