@@ -268,6 +268,42 @@ def _compute(ctx, events, store, expected, scenarios, solver_seconds):
     return records
 
 
+def _matches_proof(store, ctx, r, s, key, certificate, payload):
+    proof = store.get(certificate)
+    sid = s["id"]
+    if (
+        proof["key"] != key
+        or proof["seed"] != ctx.seed
+        or proof["round"] != r.id
+        or proof["market"] != s["market"]
+        or proof["template"] != s["template"]
+        or proof["operating_day"] != r.day.isoformat()
+        or proof["mechanism"] != r.mechanism
+        or proof["model_version"] != MODEL_VERSION
+        or proof["benchmark_version"] != BENCHMARK_VERSION
+        or proof["adapter_version"] != "alken-markets/1"
+        or proof["scoring_version"] != "alken/2"
+        or set(proof["scenarios"]) != {sid}
+        or proof["scenarios"][sid]["scenario_digest"] != digest(s)
+        or proof["result_digest"] != digest(payload)
+    ):
+        return False
+    source = dict(proof, key=key[:-1], scoring_version="alken/1")
+    del source["result_digest"]
+    if store.choice(["proved", digest(source)]) != certificate:
+        return False
+    status = proof["scenarios"][sid]["status"]
+    if status == "void":
+        return payload == []
+    return (
+        status == "scored"
+        and isinstance(payload, list)
+        and len(payload) == 1
+        and payload[0]["scenario"] == s
+        and payload[0]["commit_time"] == r.commit_at.isoformat()
+    )
+
+
 class Journal:
     """Atomically store one group per certified settlement key, including empty groups."""
 
@@ -281,6 +317,35 @@ class Journal:
                 );
                 CREATE INDEX IF NOT EXISTS groups_by_day ON groups(mechanism,day);
             """)
+
+    def completed(self, ctx, scenarios, store):
+        """Resume verified local work. Weight submission still reconciles chain certificates."""
+        finished = set()
+        with closing(sqlite3.connect(self.path)) as db:
+            for s in scenarios:
+                r = get(s["round"])
+                if (
+                    r.id not in ctx.rounds
+                    or r.commit_at.timestamp() != ctx.commit_at
+                    or r.reveal_at.timestamp() != ctx.reveal_at
+                ):
+                    continue
+                cutoff = int(r.checkpoint(s["template"]).timestamp())
+                key = settlement_key(ctx, r.id, s["market"], s["template"], cutoff) + [s["id"]]
+                identity = f"{ctx.genesis}/{ctx.netuid}/{digest(key)}"
+                row = db.execute(
+                    "SELECT certificate, outcomes FROM groups "
+                    "WHERE identity=? AND mechanism=? AND day=?",
+                    (identity, r.mechanism, r.day.isoformat()),
+                ).fetchone()
+                if row is None:
+                    continue
+                try:
+                    if _matches_proof(store, ctx, r, s, key, row[0], json.loads(row[1])):
+                        finished.add(s["id"])
+                except (Pending, ValueError, TypeError, KeyError):
+                    continue
+        return finished
 
     def record(
         self, ctx, events, store, expected, checkpoint_height, scenarios, *, solver_seconds=90
@@ -296,22 +361,25 @@ class Journal:
         )
         payload = [_write_result(x) for x in records]
         identity = f"{ctx.genesis}/{ctx.netuid}/{digest(expected['key'])}"
+        certificate = digest(expected)
+        fields = expected["mechanism"], expected["operating_day"], json.dumps(payload)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                "INSERT OR IGNORE INTO groups VALUES (?,?,?,?,?)",
-                (
-                    identity,
-                    expected["mechanism"],
-                    expected["operating_day"],
-                    digest(expected),
-                    json.dumps(payload),
-                ),
+                "INSERT OR IGNORE INTO groups(identity,certificate,mechanism,day,outcomes) "
+                "VALUES (?,?,?,?,?)",
+                (identity, certificate, *fields),
             )
-            (existing,) = db.execute(
-                "SELECT certificate FROM groups WHERE identity=?", (identity,)
+            existing = db.execute(
+                "SELECT certificate,mechanism,day,outcomes FROM groups WHERE identity=?",
+                (identity,),
             ).fetchone()
-            if existing != digest(expected):
+            if existing[0] != certificate:
                 raise ValueError("conflicting finalized settlement")
+            if existing[1:] != fields and expected.get("result_digest") == digest(payload):
+                db.execute(
+                    "UPDATE groups SET mechanism=?,day=?,outcomes=? WHERE identity=? AND certificate=?",
+                    (*fields, identity, certificate),
+                )
         return records
 
     def ranking(
