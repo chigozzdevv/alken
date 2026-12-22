@@ -1,4 +1,4 @@
-const network = process.env.ALKEN_NETWORK_ORIGIN || 'https://alken.144-91-113-54.sslip.io';
+const network = process.env.ALKEN_NETWORK_ORIGIN || 'https://alken.trydepth.xyz';
 
 export default {
   ...(process.env.ALKEN_STANDALONE === '1' && { output: 'standalone' }),

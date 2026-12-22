@@ -1,4 +1,4 @@
-alken-app.144-91-113-54.sslip.io {
+alken.trydepth.xyz {
 	encode zstd gzip
 	request_body {
 		max_size 512000
@@ -8,7 +8,22 @@ alken-app.144-91-113-54.sslip.io {
 		Referrer-Policy same-origin
 		Content-Security-Policy "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
 	}
-	reverse_proxy alken-workspace:3000 {
-		header_up X-Real-IP {remote_host}
+	@docs path /docs /docs/*
+	redir @docs https://alken.web.app{uri} 302
+	@prices path /network/status.json /status.json
+	handle @prices {
+		header Access-Control-Allow-Origin https://alken.web.app
+		header Cache-Control no-cache
+		rewrite * /status.json
+		reverse_proxy alken-demo:8080
 	}
+	handle {
+		reverse_proxy alken-workspace:3000 {
+			header_up X-Real-IP {client_ip}
+		}
+	}
+}
+
+alken-app.144-91-113-54.sslip.io {
+	redir https://alken.trydepth.xyz{uri} 302
 }

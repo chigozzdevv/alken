@@ -8,14 +8,14 @@
     "redirects": [
       {
         "regex": "^/(login|signup|join|recover|confirm-notifications|dashboard(/.*)?)$",
-        "destination": "https://alken-app.144-91-113-54.sslip.io/:1",
+        "destination": "https://alken.trydepth.xyz/:1",
         "type": 302
       },
       { "source": "/network/index.html", "destination": "/network", "type": 302 },
       { "source": "/leaderboard", "destination": "/network#leaderboard", "type": 302 },
       {
         "source": "/network/status.json",
-        "destination": "https://alken.144-91-113-54.sslip.io/status.json",
+        "destination": "https://alken.trydepth.xyz/network/status.json",
         "type": 302
       }
     ],
