@@ -92,8 +92,8 @@ def label(name):
 
 
 def _hash(password, salt):
-    if not isinstance(password, str) or not 12 <= len(password) <= 256:
-        raise ValueError("password must be 12 to 256 characters")
+    if not isinstance(password, str) or not 8 <= len(password) <= 256:
+        raise ValueError("password must be 8 to 256 characters")
     if not _hash_slots.acquire(blocking=False):
         raise APIError(429, "retry authentication later")
     try:

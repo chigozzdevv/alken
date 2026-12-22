@@ -132,6 +132,18 @@ class Workspace(unittest.TestCase):
         self.assertEqual(recipient, email.casefold())
         return {"token": token, "password": "a new password"}
 
+    def test_password_length_limits_for_signup_login_and_reset(self):
+        account = {"email": "length@example.com", "organization": "Plant"}
+        for length in (7, 257):
+            self.call("POST", "auth/signup", account | {"password": "a" * length}, expected=422)
+        self.call("POST", "auth/signup", account | {"password": "a" * 8}, expected=201)
+        login = {"email": account["email"], "password": "a" * 8}
+        self.call("POST", "auth/login", login)
+        reset = self.request_link(account["email"])
+        self.call("POST", "auth/reset-password", reset | {"password": "b" * 7}, expected=422)
+        self.call("POST", "auth/reset-password", reset | {"password": "b" * 8})
+        self.call("POST", "auth/login", login | {"password": "b" * 8})
+
     def test_reset_revokes_all_memberships_sessions_and_queued_links(self):
         email = "member@example.com"
         original = {"email": email, "password": "a test password"}
@@ -231,7 +243,7 @@ class Workspace(unittest.TestCase):
         for _ in range(3):
             self.call("POST", "auth/forgot-password", target, expected=202)
         self.call("POST", "auth/forgot-password", target, expected=429)
-        invalid = {"password": "too short", "token": "x" * 43}
+        invalid = {"password": "short", "token": "x" * 43}
         for _ in range(10):
             self.call("POST", "auth/reset-password", invalid, expected=422)
         self.call("POST", "auth/reset-password", invalid, expected=429)
@@ -572,13 +584,13 @@ class Workspace(unittest.TestCase):
             self.call(
                 "POST",
                 "auth/login",
-                {"email": "test@example.com", "password": "too short"},
+                {"email": "test@example.com", "password": "short"},
                 expected=422,
             )
         self.call(
             "POST",
             "auth/login",
-            {"email": "test@example.com", "password": "too short"},
+            {"email": "test@example.com", "password": "short"},
             expected=429,
         )
         self.now += timedelta(minutes=6)

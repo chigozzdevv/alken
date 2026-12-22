@@ -6,7 +6,7 @@ test.skip(process.env.ALKEN_TEST_CUSTOMER !== '1', 'Requires the isolated custom
 
 test('a new invitee joins the intended team without creating a workspace', async ({ page }) => {
   const email = randomUUID() + '@example.invalid';
-  const password = randomUUID();
+  const password = randomUUID().slice(0, 8);
   await page.goto('/signup');
   await page.getByLabel('Organization').fill('Wind farm');
   await page.getByLabel('Email').fill(randomUUID() + '@example.invalid');

@@ -17,10 +17,10 @@ Send JSON with `Authorization: Bearer <token>` for a session or `X-API-Key: <key
 
 | Request | How to use it |
 | --- | --- |
-| `POST /v1/auth/signup` | Send `email`, `password` (12–256 characters) and an `organization` name to create an owner account. Optionally include `display_name` (1–80 printable characters) |
+| `POST /v1/auth/signup` | Send `email`, `password` (8–256 characters) and an `organization` name to create an owner account. Optionally include `display_name` (1–80 printable characters) |
 | `POST /v1/auth/login` | Send `email` and `password`. Login opens the last workspace you used unless you supply an accessible `organization` ID. Signup and login return a 12-hour session `token` |
 | `POST /v1/auth/forgot-password` | Send `email` to request a reset link. Accepted requests return `202` whether or not the account exists |
-| `POST /v1/auth/reset-password` | Send the reset link’s `token` and a new `password` (12–256 characters) in the JSON body |
+| `POST /v1/auth/reset-password` | Send the reset link’s `token` and a new `password` (8–256 characters) in the JSON body |
 | `GET /v1/auth/session` | Read your `display_name` (null if unset), role and memberships in `organizations` |
 | `POST /v1/auth/profile` | Send `display_name` to update your full name across organizations |
 | `POST /v1/auth/switch` | Send the membership’s `org` ID as `organization`. Replace your token with the returned one. Its expiry stays the same |

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { request, useAction } from '@/lib/customer';
+import { passwordLength } from './password';
 import styles from './recovery.module.css';
 
 export function sendResetLink(email: string) {
@@ -83,10 +84,9 @@ function NewPassword({ token, onSuccess }: { token: string; onSuccess: () => voi
           type="password"
           required
           autoComplete="new-password"
-          minLength={12}
-          maxLength={256}
+          {...passwordLength}
         />
-        <small>Use at least 12 characters.</small>
+        <small>Use at least {passwordLength.minLength} characters.</small>
       </label>
       <label>
         Confirm password
@@ -95,8 +95,7 @@ function NewPassword({ token, onSuccess }: { token: string; onSuccess: () => voi
           type="password"
           required
           autoComplete="new-password"
-          minLength={12}
-          maxLength={256}
+          {...passwordLength}
         />
       </label>
       {action.error && <p role="alert">{action.error}</p>}

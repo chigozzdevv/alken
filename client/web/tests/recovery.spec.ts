@@ -15,7 +15,9 @@ async function signup(page: Page, name?: string) {
   if (name) await page.getByLabel('Full name').fill(name);
   await page.getByLabel('Organization').fill('Test plant');
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(randomUUID());
+  const password = page.getByLabel('Password');
+  await expect(password).toHaveAttribute('minlength', '8');
+  await password.fill(randomUUID().slice(0, 8));
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.waitForURL('**/dashboard');
   return email;
@@ -55,7 +57,9 @@ test('the email link changes the password once and signs out the account', async
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   const link = await deliveredLink(email);
   await openLink(page, link);
-  const password = randomUUID();
+  const password = randomUUID().slice(0, 8);
+  await expect(page.getByLabel('New password')).toHaveAttribute('minlength', '8');
+  await expect(page.getByLabel('Confirm password')).toHaveAttribute('minlength', '8');
   await page.getByLabel('New password').fill(password);
   await page.getByLabel('Confirm password').fill(randomUUID());
   const reset = page.getByRole('button', { name: 'Reset password' });

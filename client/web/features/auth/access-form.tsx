@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Logo } from '../landing/header';
 import { request, useAction } from '@/lib/customer';
+import { passwordLength } from './password';
 import '@/styles/workspace.css';
 
 export function AccessLayout({ children }: { children: React.ReactNode }) {
@@ -102,13 +103,12 @@ export function AccessForm({
             Password
             <input
               required
-              minLength={12}
-              maxLength={256}
+              {...passwordLength}
               type="password"
               autoComplete={signup ? 'new-password' : 'current-password'}
               name="password"
             />
-            {signup && <small>Use at least 12 characters.</small>}
+            {signup && <small>Use at least {passwordLength.minLength} characters.</small>}
           </label>
           {!signup && (
             <p>
