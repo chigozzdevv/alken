@@ -7,6 +7,7 @@ import time
 from collections import defaultdict
 from contextlib import nullcontext
 from datetime import UTC, timedelta
+from functools import partial
 
 from alken.catalog import MissingRevision, from_snapshots
 from alken.chain.evidence import Pending, Store, digest, eligible_batches, encode, sign_batch
@@ -82,6 +83,7 @@ class Validator:
         self.capacity = asyncio.Semaphore(args.workers)
         self.finished = set()
         self.registries = {}
+        self.prefetch = {}
 
     async def registry(self, chain, ctx, r):
         if r.id in self.registries:
@@ -119,20 +121,92 @@ class Validator:
                 solver_seconds=seconds,
             )
 
+    def queue_proof(self, ctx, events, source, scenario, reference):
+        if reference not in self.proofs:
+            receipts = [e for e in events if e.kind in ("commit", "receipt")]
+            self.proofs[reference] = asyncio.create_task(
+                self.prove(ctx, receipts, source, scenario)
+            )
+        return self.proofs[reference]
+
+    def manifest(self, ctx, events, scenario):
+        return from_snapshots(
+            ctx,
+            events,
+            self.store,
+            self.exchange.archive,
+            scenario["round"],
+            scenario["market"],
+            scenario["template"],
+            [scenario],
+        )
+
+    def backoff(self, reference):
+        _, previous = self.retry_after.get(reference, (0, 0))
+        delay = min(max(300, 2 * previous), 3600)
+        self.retry_after[reference] = time.monotonic() + delay, delay
+
+    def finish_prefetch(self, reference, sid, task):
+        if self.proofs.get(reference) is not task:
+            return
+        self.proofs.pop(reference)
+        if task.cancelled():
+            return
+        if error := task.exception():
+            self.backoff(reference)
+            log.warning("Precomputation pending %s: %s", sid, error)
+            return
+        try:
+            self.store.bind(["proved", reference], self.store.put(task.result()))
+            self.retry_after.pop(reference, None)
+        except Exception:
+            log.exception("Cannot cache precomputed proof for %s", sid)
+
+    async def precompute(self, chain, groups, checkpoint, first):
+        """Start at most one local proof after serving the current reveal window."""
+        if self.capacity.locked():
+            return
+        for rounds in groups:
+            key = checkpoint, rounds[0].id
+            if rounds[0].reveal_at > checkpoint:
+                continue
+            if key not in self.prefetch:
+                cases = [
+                    s
+                    for r in rounds
+                    for s in self.registries.get(r.id, ())
+                    if s["id"] not in self.finished and r.checkpoint(s["template"]) == checkpoint
+                ]
+                if not cases:
+                    continue
+                # Skip unavailable history until ordinary settlement instead of retrying each tick.
+                self.prefetch[key] = None
+                ctx = await self.context(chain, rounds)
+                events, end = await history(chain, ctx, self.store, rounds[0].seed_at.timestamp())
+                if end < first:
+                    raise Pending("proof history predates the checkpoint")
+                self.prefetch[key] = ctx, events, cases
+            if self.prefetch[key] is None:
+                continue
+            ctx, events, cases = self.prefetch[key]
+            if not cases:
+                continue
+            scenario = cases.pop()
+            source = await asyncio.to_thread(self.manifest, ctx, events, scenario)
+            reference = digest(source)
+            scope = ["proved", reference]
+            retry_at, _ = self.retry_after.get(reference, (0, 0))
+            if reference in self.proofs or time.monotonic() < retry_at or self.store.choice(scope):
+                return
+
+            task = self.queue_proof(ctx, events, source, scenario, reference)
+            task.add_done_callback(partial(self.finish_prefetch, reference, scenario["id"]))
+            return
+
     async def settlement(self, chain, ctx, events, end, scenario, first):
-        rid = scenario["round"]
         while True:
             try:
-                source = from_snapshots(
-                    ctx,
-                    events,
-                    self.store,
-                    self.exchange.archive,
-                    rid,
-                    scenario["market"],
-                    scenario["template"],
-                    [scenario],
-                )
+                source = self.manifest(ctx, events, scenario)
                 break
             except MissingRevision as missing:
                 await self.exchange.recover_source(ctx, missing.reference)
@@ -141,23 +215,17 @@ class Validator:
         scope = ["proved", reference]
         ref = self.store.choice(scope)
         if ref is None:
-            retry_at, delay = self.retry_after.get(reference, (0, 0))
+            retry_at, _ = self.retry_after.get(reference, (0, 0))
             if time.monotonic() < retry_at:
                 return "proof retry scheduled"
-            if reference not in self.proofs:
-                receipts = [e for e in events if e.kind in ("commit", "receipt")]
-                self.proofs[reference] = asyncio.create_task(
-                    self.prove(ctx, receipts, source, scenario)
-                )
-            task = self.proofs[reference]
+            task = self.queue_proof(ctx, events, source, scenario, reference)
             if not task.done() and not self.args.once:
                 return "proving"
             try:
                 expected = await task
             except Exception:
                 if not self.args.once:
-                    delay = min(max(300, 2 * delay), 3600)
-                    self.retry_after[reference] = time.monotonic() + delay, delay
+                    self.backoff(reference)
                 raise
             finally:
                 self.proofs.pop(reference, None)
@@ -194,7 +262,7 @@ class Validator:
             return "scored" if records else "void"
         return status
 
-    async def group(self, chain, rounds, now):
+    async def context(self, chain, rounds):
         r = rounds[0]
         ids = [x.id for x in rounds]
         ctx = await chain.context(
@@ -207,6 +275,12 @@ class Validator:
         self.store.bind(["validator-network", self.address], [ctx.genesis, ctx.netuid])
         if self.address not in ctx.permits:
             raise Pending("hotkey lacks a seed-block permit")
+        return ctx
+
+    async def group(self, chain, rounds, now):
+        r = rounds[0]
+        ids = [x.id for x in rounds]
+        ctx = await self.context(chain, rounds)
         if not self.args.submit:
             return {"rounds": ids, "status": "permit verified, publication disabled"}
         if r.commit_at <= now < r.reveal_at:
@@ -223,12 +297,16 @@ class Validator:
             }
 
         report = {"rounds": ids}
-        if now < r.commit_at:
-            for active in rounds:
-                try:
-                    await self.registry(chain, ctx, active)
-                except (OSError, ValueError, Pending) as exc:
-                    report[active.id] = str(exc)
+        for active in rounds:
+            if active.id in self.registries or now >= active.checkpoint("storage"):
+                continue
+            scope = ["registry", ctx.genesis, ctx.netuid, ctx.seed, active.id]
+            if now >= r.commit_at and self.store.choice(scope) is None:
+                continue
+            try:
+                await self.registry(chain, ctx, active)
+            except (OSError, ValueError, Pending) as exc:
+                report[active.id] = str(exc)
         events, end = await history(chain, ctx, self.store, r.seed_at.timestamp())
         if now < max(x.checkpoint("producer") for x in rounds):
             report["published"] = await publish(
@@ -304,9 +382,12 @@ class Validator:
         end = await chain.client.finalized_block()
         now = (await chain.client.timestamp(block=end)).astimezone(UTC)
         report = {"height": end, "groups": []}
-        for rounds in deadlines(self.args.first_day, now):
-            if last_day and rounds[0].day > last_day:
-                continue
+        groups = [
+            rounds
+            for rounds in deadlines(self.args.first_day, now)
+            if not last_day or rounds[0].day <= last_day
+        ]
+        for rounds in groups:
             if all(r.id in self.finished for r in rounds):
                 continue
             try:
@@ -315,7 +396,18 @@ class Validator:
                 entry = {"rounds": [r.id for r in rounds], "pending": str(exc)}
             report["groups"].append(entry)
             if rounds[0].commit_at <= now < rounds[0].reveal_at:
+                if (
+                    entry.get("status") == "receipt finalized"
+                    and not self.args.once
+                    and now < rounds[0].reveal_at - timedelta(minutes=5)
+                ):
+                    try:
+                        async with asyncio.timeout(5):
+                            await self.precompute(chain, groups, rounds[0].commit_at, end)
+                    except Exception:
+                        log.info("Deferring proof preparation to settlement", exc_info=True)
                 return report
+        self.prefetch.clear()
         if self.args.submit and now >= on(self.args.first_day)[0].seed_at:
             report["weights"] = await self.weights(chain, now, end)
         return report

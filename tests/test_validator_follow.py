@@ -1,7 +1,7 @@
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 
 from alken.chain.evidence import Event, RoundContext, Store
 from alken.chain.signing import ReplayKey, public_key
@@ -32,7 +32,13 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
             async def anchor(kind, data, signer):
                 events.append(Event(31 + len(events), 0, 60, signer.ss58_address, kind, data))
 
-            chain = SimpleNamespace(anchor=anchor)
+            async def finalized():
+                return head
+
+            head = 39
+            chain = SimpleNamespace(
+                anchor=anchor, client=SimpleNamespace(finalized_block=finalized)
+            )
 
             async def cycle(i, height):
                 return await advance(
@@ -49,9 +55,16 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
                 )
 
             self.assertEqual(await cycle(1, 30), "waiting for proposer")
+            self.assertEqual(await cycle(0, 30), "proposal window closed")
+            self.assertEqual(events, [])
+            head = 30
             self.assertEqual(await cycle(0, 30), "proposed")
             self.assertEqual(await cycle(0, 31), "waiting for quorum")
             self.assertEqual(await cycle(1, 31), "waiting for proposer to anchor quorum")
+            head = 49
+            self.assertEqual(await cycle(0, 31), "certificate window closed")
+            self.assertEqual(len(events), 1)
+            head = 31
             self.assertEqual(await cycle(0, 31), "anchored quorum")
             self.assertEqual(await cycle(1, 32), "certified")
             states[0] = Store(root / "node-0.sqlite")

@@ -43,6 +43,12 @@ def exchange_vote(directory, signer, ctx, payload, signature):
     return result
 
 
+async def can_anchor(chain, end, stop):
+    # A previous transaction in the same pass may have consumed the remaining blocks.
+    height = await chain.client.finalized_block()
+    return end <= height and height + 1 < stop
+
+
 async def advance(chain, ctx, events, store, wallet, signer, expected, first, end, directory):
     key = expected["key"]
     if signer.ss58_address not in ctx.permits:
@@ -53,12 +59,15 @@ async def advance(chain, ctx, events, store, wallet, signer, expected, first, en
     if elapsed < 0:
         return "waiting for checkpoint"
     attempt, offset = divmod(elapsed, ctx.tempo)
+    start = first + attempt * ctx.tempo
     proposer = sorted(ctx.permits, key=public_key)[attempt % len(ctx.permits)]
     current = proposal_in_attempt(ctx, events, key, first, attempt)
     local = store.put(expected)
     if not current:
         if proposer != signer.ss58_address or offset >= (ctx.tempo + 1) // 2:
             return "waiting for proposer"
+        if not await can_anchor(chain, end, start + (ctx.tempo + 1) // 2):
+            return "proposal window closed"
         store.bind(["served-manifest", local], True)
         await chain.anchor("proposal", {"key": key, "attempt": attempt, "digest": local}, wallet)
         return "proposed"
@@ -74,6 +83,8 @@ async def advance(chain, ctx, events, store, wallet, signer, expected, first, en
         return "waiting for quorum"
     if proposer != signer.ss58_address and offset < (ctx.tempo + 1) // 2:
         return "waiting for proposer to anchor quorum"
+    if not await can_anchor(chain, end, start + ctx.tempo):
+        return "certificate window closed"
     await chain.anchor(
         "certificate",
         {"key": key, "attempt": attempt, "proposal": current.ref, "signatures": signatures},
