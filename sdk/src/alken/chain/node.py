@@ -16,6 +16,7 @@ from alken.rounds import get, on
 
 from .evidence import Event, Pending, digest
 from .signing import public_key
+from .subtensor import expand_settlement
 
 
 def read_json(path):
@@ -113,7 +114,9 @@ async def remarks(chain, ctx, store, start, end):
                     (ctx.genesis, start, stop, json.dumps(rows)),
                 )
                 db.commit()
-            events.extend(Event(**e) for e in rows if e["height"] <= stop)
+            for row in rows:
+                if row["height"] <= stop:
+                    events.extend(expand_settlement(Event(**row)))
             start = stop + 1
         return events
 

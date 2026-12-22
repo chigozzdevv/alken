@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 
 from bittensor import calls, storage
 from bittensor.intents.weights import SetWeights
@@ -13,6 +14,9 @@ from .evidence import Event, Pending, RoundContext, encode, hash32
 
 PREFIX = b"alken/evidence/1\x00"
 KINDS = {"receipt", "snapshot", "proposal", "certificate"}
+SETTLEMENT_BATCH = "settlement_batch_v1"
+MAX_PACKET_ITEMS = 12
+MAX_PACKET_BYTES = 8192
 
 
 def commitment_call(netuid, hashes):
@@ -23,10 +27,101 @@ def commitment_call(netuid, hashes):
     )
 
 
+def _remark_bytes(kind, data):
+    return PREFIX + encode({"kind": kind, "data": data})
+
+
 def remark_call(kind, data):
     if kind not in KINDS:
         raise ValueError("unsupported evidence type")
-    return calls.System.remark_with_event(PREFIX + encode({"kind": kind, "data": data}))
+    return calls.System.remark_with_event(_remark_bytes(kind, data))
+
+
+def _natural(value):
+    return type(value) is int and value >= 0
+
+
+def _check_items(kind, items):
+    if kind not in ("proposal", "certificate"):
+        raise ValueError("only settlement proposals or certificates can be packed")
+    fields = (
+        {"key", "attempt", "digest"}
+        if kind == "proposal"
+        else {"key", "attempt", "proposal", "signatures"}
+    )
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or item.keys() != fields or not _natural(item["attempt"]):
+            raise ValueError(f"invalid settlement {kind}")
+        key = item["key"]
+        if (
+            not isinstance(key, list)
+            or len(key) not in (6, 7)
+            or not hash32(key[0])
+            or not _natural(key[1])
+            or not _natural(key[5])
+            or not all(isinstance(s, str) and s for s in key[2:5] + key[6:])
+            or tuple(key) in seen
+        ):
+            raise ValueError("invalid or duplicate settlement key")
+        seen.add(tuple(key))
+        if kind == "proposal":
+            if not hash32(item["digest"]):
+                raise ValueError("invalid proposal digest")
+        else:
+            ref, signatures = item["proposal"], item["signatures"]
+            if not isinstance(ref, list) or len(ref) != 2 or not all(map(_natural, ref)):
+                raise ValueError("invalid proposal reference")
+            if (
+                not isinstance(signatures, dict)
+                or not signatures
+                or not all(
+                    isinstance(k, str) and k and isinstance(v, str) and v
+                    for k, v in signatures.items()
+                )
+            ):
+                raise ValueError("invalid certificate signatures")
+
+
+def settlement_packets(kind, items):
+    """Yield (remark data, item count) in input order, retaining legacy singletons."""
+    items = list(items)
+    _check_items(kind, items)
+    if any(len(_remark_bytes(kind, item)) > MAX_PACKET_BYTES for item in items):
+        raise ValueError("settlement item exceeds the packet byte limit")
+    start = 0
+    while start < len(items):
+        count = min(MAX_PACKET_ITEMS, len(items) - start)
+        while count > 1:
+            packet = {SETTLEMENT_BATCH: items[start : start + count]}
+            if len(_remark_bytes(kind, packet)) <= MAX_PACKET_BYTES:
+                break
+            count -= 1
+        yield (packet if count > 1 else items[start]), count
+        start += count
+
+
+def expand_settlement(event):
+    """The key and digest bind each vote independently to the shared extrinsic reference."""
+    data = event.data
+    if not isinstance(data, dict):
+        return []
+    if (
+        event.kind not in ("proposal", "certificate")
+        or "key" in data
+        or SETTLEMENT_BATCH not in data
+    ):
+        return [event]
+    items = data[SETTLEMENT_BATCH]
+    if len(data) != 1 or not isinstance(items, list) or not 2 <= len(items) <= MAX_PACKET_ITEMS:
+        return []
+    try:
+        _check_items(event.kind, items)
+        if len(_remark_bytes(event.kind, data)) > MAX_PACKET_BYTES:
+            return []
+    except (TypeError, ValueError, RecursionError):
+        return []
+    return [replace(event, data=item) for item in items]
 
 
 def _blob(value):
@@ -34,6 +129,8 @@ def _blob(value):
         if value.startswith("0x"):
             return bytes.fromhex(value[2:])
         return value.encode()
+    if isinstance(value, int):
+        raise TypeError("expected bytes")
     return bytes(value)
 
 
@@ -113,7 +210,8 @@ def decode_block(info, records, ctx):
                     hashes.append(None)
             kind = "commit"
             data = {"netuid": ctx.netuid, "rounds": list(ctx.rounds), "hashes": hashes}
-        out.append(Event(info.number, i, info.timestamp.timestamp(), signer, kind, data))
+        event = Event(info.number, i, info.timestamp.timestamp(), signer, kind, data)
+        out.extend(expand_settlement(event))
     return out
 
 
