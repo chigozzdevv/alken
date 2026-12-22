@@ -1,6 +1,6 @@
 import asyncio
 import unittest
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -25,7 +25,7 @@ from alken.rounds import ACTIVE_LOCATIONS, intervals, on
 from alken.scenarios import derive
 from miner.runner import load_planner, validate_plans
 from validator.exchange import Exchange
-from validator.observations import publish
+from validator.observations import publish, refresh
 from validator.runner import Validator, deadlines, receipt
 
 
@@ -198,6 +198,64 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         for peer in (self.a, self.b):
             self.assertEqual(await settle(peer), "scored")
             self.assertEqual(await settle(peer), "scored")
+
+    async def test_failed_proof_backs_off_without_blocking_other_inputs(self):
+        args = SimpleNamespace(
+            workers=1,
+            journal=self.root / "journal",
+            once=False,
+            customer_api="https://customer.example",
+        )
+        worker = Validator(args, self.a.signer, self.a)
+        worker.prove = AsyncMock(side_effect=[Pending("time limit"), {"proof": 1}, {"proof": 2}])
+        cases = derive(self.r, self.ctx.seed)
+
+        async def step(s):
+            return await worker.settlement(self.chain, self.ctx, [], 2, s, 1)
+
+        with (
+            patch("validator.runner.time") as clock,
+            patch(
+                "validator.runner.from_snapshots", side_effect=lambda *a: {"key": [a[-1][0]["id"]]}
+            ),
+            patch("validator.runner.certified_digest", return_value=None),
+            patch("validator.runner.advance", new=AsyncMock(return_value="proposed")),
+        ):
+            clock.monotonic.return_value = 10
+            self.assertEqual(await step(cases[0]), "proving")
+            await asyncio.sleep(0)
+            with self.assertRaisesRegex(Pending, "time limit"):
+                await step(cases[0])
+            clock.monotonic.return_value = 309
+            self.assertEqual(await step(cases[0]), "proof retry scheduled")
+            self.assertEqual(await step(cases[1]), "proving")
+            await asyncio.sleep(0)
+            self.assertEqual(await step(cases[1]), "proposed")
+            self.assertEqual(worker.prove.await_count, 2)
+            clock.monotonic.return_value = 310
+            self.assertEqual(await step(cases[0]), "proving")
+            await asyncio.sleep(0)
+            self.assertEqual(await step(cases[0]), "proposed")
+            self.assertFalse(worker.retry_after)
+
+    def test_live_miso_is_fetched_once_and_never_before_market_close(self):
+        now = datetime(2026, 12, 22, 1, tzinfo=UTC)
+        seen = []
+
+        def capture(market, mechanism, day, **kwargs):
+            if (market, mechanism) == ("miso", "real-time"):
+                seen.append(day.day)
+
+        with (
+            patch.object(self.a.archive, "fetch", side_effect=capture),
+            patch.object(self.a.archive, "fetch_generation"),
+        ):
+            refresh(self.a.archive, now)
+            self.assertEqual(seen.count(20), 1)
+            self.assertNotIn(21, seen)
+            seen.clear()
+            refresh(self.a.archive, now, history=False)
+            self.assertEqual(seen, [20])
 
     async def test_snapshot_requires_independent_approval_and_recovers_by_digest(self):
         loc = ACTIVE_LOCATIONS["ieso"]

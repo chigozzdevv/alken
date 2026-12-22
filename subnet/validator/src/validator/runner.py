@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from collections import defaultdict
 from contextlib import nullcontext
 from datetime import UTC, timedelta
@@ -77,6 +78,7 @@ class Validator:
         self.journal = Journal(args.journal)
         self.endpoint = origin(args.customer_api)
         self.proofs = {}
+        self.retry_after = {}
         self.capacity = asyncio.Semaphore(args.workers)
         self.finished = set()
         self.registries = {}
@@ -139,6 +141,9 @@ class Validator:
         scope = ["proved", reference]
         ref = self.store.choice(scope)
         if ref is None:
+            retry_at, delay = self.retry_after.get(reference, (0, 0))
+            if time.monotonic() < retry_at:
+                return "proof retry scheduled"
             if reference not in self.proofs:
                 receipts = [e for e in events if e.kind in ("commit", "receipt")]
                 self.proofs[reference] = asyncio.create_task(
@@ -149,8 +154,14 @@ class Validator:
                 return "proving"
             try:
                 expected = await task
+            except Exception:
+                if not self.args.once:
+                    delay = min(max(300, 2 * delay), 3600)
+                    self.retry_after[reference] = time.monotonic() + delay, delay
+                raise
             finally:
                 self.proofs.pop(reference, None)
+            self.retry_after.pop(reference, None)
             self.store.bind(scope, self.store.put(expected))
         else:
             expected = self.store.get(ref)

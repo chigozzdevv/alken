@@ -67,7 +67,9 @@ Replace `--once` with `--submit` before the first seed to serve peers, sign evid
 
 Validators independently check reveals, market revisions and [settlement certificates](/docs/architecture/data#settlement-manifest). They replay eligible public schedules and update each mechanism’s weights from the 14-day window. Private assignments never enter these rankings.
 
-A timed-out proof retries separately. A missing finalized certificate in the local journal blocks that mechanism’s weight update until recovery. Preserve all three databases across restarts. Adjust `--workers` and `--solver-seconds` after measuring memory and settlement times.
+Each failed proof retries independently after five minutes. Repeated failures double the delay up to an hour. A new input revision can proceed immediately. A missing finalized certificate in the local journal blocks that mechanism’s weight update until recovery. Preserve all three databases across restarts.
+
+Size `--workers` and `--solver-seconds` from measured memory and settlement times. The testnet validators use one solver worker each. On hosts with enough spare memory, install `deploy/testnet/systemd/validator-limits.conf` as a drop-in for each validator instance. It starts reclaiming memory at 1,792 MiB and caps each instance at 2,304 MiB. Leave miner limits unchanged.
 
 ## Local chain
 
