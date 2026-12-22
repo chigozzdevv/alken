@@ -1,60 +1,46 @@
 ---
 title: Roadmap
-description: Local verification, the six-market Bittensor testnet trial and acceptance criteria.
+description: How Alken evaluates public scheduling, customer delivery and readiness for mainnet.
 ---
 
 <Timeline
   milestones={[
     {
-      date: 'December 2026',
-      title: 'Local verification',
+      title: 'Asset scheduling',
       status: 'done',
       items: [
-        'Replay public schedules with two local validator journals',
-        'Exercise encrypted weights and a miner credit on a disposable chain',
+        'Request one operating day or set a recurring private schedule.',
+        'Compare the delivered plan with a historical baseline and the best feasible plan in hindsight.',
       ],
     },
     {
-      date: '16–29 December 2026',
-      title: 'Public testnet trial',
+      title: 'Public testnet verification',
       status: 'now',
       items: [
-        'Run four rounds a day across six markets',
-        'Compare both validators’ certified results and check on-chain miner credits separately',
+        'Measure agreement between validators across six markets.',
+        'Check miner credits against finalized chain records.',
       ],
     },
     {
-      date: 'Before mainnet',
-      title: 'Independent verification',
+      title: 'Independent validation',
       status: 'next',
       items: [
-        'Reproduce the public results on independently operated hosts',
-        'Verify delivery and settlement for customer assets',
-        'Compare schedules with standalone strategies on the same operating days',
+        'Reproduce results on independently operated validator hosts.',
+        'Verify customer deliveries and compare performance with standalone strategies.',
       ],
     },
   ]}
 />
 
-The [HackQuest schedule](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon) lists the working prototype checkpoint on December 22, 2026 and final submission on January 19, 2027. The acceptance criteria below apply independently of those dates.
+## Public testnet
 
-## Local implementation and verification
+Subnet 713 runs four rounds per operating day with equal shares of miner incentives for day-ahead and real-time scheduling. The [network dashboard](https://alken.web.app/network) tracks participation, matched results and credits. The [chain snapshot](https://alken.web.app/network/status.json) reports miner incentives. Customer outcomes remain private unless the asset owner opts into a public round.
 
-The repository includes functioning miners, validators, market adapters, three asset simulators and the customer API. Two local validators certified a reveal, a market snapshot and a settlement on a disposable development subnet. In a fresh local payout run, the two validators used qualifying synthetic results and an independently registered miner. All four encrypted weights revealed at block 365. The miner received 20.500114400 local alpha from each mechanism, with 41.000228800 credited by finalized block 371.
-
-An offline replay for December 9–12 used historical operator reports, five miner roles and two local validator journals. The journals matched on 201 of 216 scheduled scenarios (93.1%). Twelve cases lacked complete market data and three battery proofs timed out. The 95% trial target remains open.
-
-[Public testnet subnet 713](https://alken.web.app/network#leaderboard) runs two mechanisms with equal shares of miner incentives. The December 16–29 trial covers 56 rounds across six markets and 756 benchmark scenarios. Both validators agreed on all 16 cases due at the first checkpoint. The trial began with two validators and five registered miners on one host. The independence requirement remains open.
-
-Registration finalized in transaction `8654677-0007` and the owner started the subnet in `8656728-0008`. Emissions began at block 8,656,729. At block 8,657,934 both validators assigned all weight to the owner on both mechanisms because no miner qualified yet.
-
-The leaderboard counts results only when both validators agree. Check the [finalized snapshot](https://alken.144-91-113-54.sslip.io/status.json) for active weights and miner credits. The dashboard recorded the first stake increases for the forecast and clone miners between finalized blocks 8,692,121 and 8,692,127. Each gained 36.900206010 testnet alpha. These are miner rewards. Customer performance is measured separately.
-
-The first three December 21 rounds retain four permit holders and require three signatures. Starting with that day’s second real-time round, [voter enrollment](/docs/bittensor/commitments#receipts-and-recovery) limits certification to the two designated validators. The coverage target includes the earlier rounds.
+The 14-day trial covers 56 rounds and 756 benchmark scenarios. Coverage counts only matching, certified scores. Missing, pending and void cases remain in the denominator. [Voting eligibility](/docs/bittensor/commitments#receipts-and-recovery) is fixed at each round’s seed block. The two trial validators share one host, so agreement alone cannot establish independent operation.
 
 ## Testnet acceptance criteria
 
-Alken is ready for mainnet when all of these hold on testnet:
+Mainnet readiness requires all the following checks. See [Running a node](/docs/bittensor/operators#verify-trial-coverage) for the coverage audit.
 
 | Criterion           | Target                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------ |

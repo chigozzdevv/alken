@@ -31,42 +31,27 @@ PJM reads `PJM_API_KEY`. ERCOT’s registered API reads `ERCOT_API_USERNAME`, `E
 
 ## Live feed checks
 
-The December 2026 checks below compared normalized interval counts and verified original report digests. Some requests for ERCOT and NYISO returned HTTP 403 and some SPP requests timed out. A later check from a US connection returned the following results. Test each validator host against the relevant deadline.
+Run the following command from each validator host. Set `DAY` to a recent completed operating day in `YYYY-MM-DD` format. A successful fetch reports the interval count, the digest of normalized rows and the source report digests. A missing or unexpected interval fails the check.
 
-| Market and location | Operating day | Day-ahead | Real-time | Remaining issue |
-| --- | --- | --- | --- | --- |
-| ERCOT HB_NORTH | Dec 11 | 24/24 | 96/96 | Solar and wind still require registered API credentials. |
-| MISO ILLINOIS.HUB | Dec 11 | 24/24 | 288/288 | Both public and authenticated feeds passed. Two real-time prices differed between the reports. Use the same source and certified revision on both validators. |
-| SPP SPPNORTH_HUB | Dec 6 | 24/24 | 288/288 | The [daily files](https://portal.spp.org/pages/rtbm-lmp-by-location) for Dec 1–6 appeared five days after each operating day. The Dec 9 and 11 daily downloads returned 404. One Dec 11 five-minute file passed. Full coverage from individual files by the two-day deadline is unverified. |
-| NYISO N.Y.C. | Dec 6 | 24/24 | 288/288 | Dec 11 had all 24 hourly prices, but its real-time file contained 14 additional timestamps alongside the expected 288. The validator rejects that day pending a rule for irregular intervals. |
-| PJM WESTERN HUB | Dec 11 | No key | No key | A registered Data Miner key is required. |
-
-MISO labels public prices by interval end. The midnight close belongs to the preceding operating day. Each validator saves the current five-minute report and checks for gaps while the rolling report is still available. Only completed intervals from the same hub can fill a gap.
-
-If only the midnight close is missing, recovery fetches the rolling report directly. A stale or malformed previous-day response cannot prevent the validator from retaining a valid close. A conflicting price cannot overwrite a saved observation.
-
-The optional `alken-miso-watch.timer` compares the [consolidated display](https://public-api.misoenergy.org/) with Illinois hub observations. It stores four days of original responses in a separate database. Its reports distinguish missing public intervals, display-only observations and disagreements. Display prices never fill gaps in the settlement series.
-
-Validators retain verified repairs even when another gap prevents completion. They can reconstruct either of the last two closed days from saved operator reports, verify the original responses by hash and reject conflicting prices. A recovered day gets its actual observation time. If any of the 288 intervals is still missing at the cutoff and there is no certified complete snapshot, the affected scenarios are void. Late reports cannot change a settled round.
-
-With `MISO_API_PRICING_SUBSCRIPTION_KEY` set, Alken requests each completed day by hub from [MISO Data Exchange](https://help.misoenergy.org/knowledgebase/article/KA-01489/en-us). Its five-minute response specifies both interval endpoints. The adapter accepts a complete preliminary or final edition and rejects mixed editions. The December 12 check confirmed preliminary prices for December 11 and final prices for December 9.
-
-Run `make replay-yesterday` with the key in the root `.env` to score a local test battery against the latest available edition of yesterday's Illinois Hub prices. This exercise cannot establish which revision was available at the original cutoff.
-
-Run the following from each validator, choosing a recent, completed operating day.
-
-```bash
-uv run alken fetch --market miso --mechanism real-time --day 2026-12-11 --archive .alken/feed-check.sqlite
+```sh
+uv run alken fetch --market miso --mechanism real-time --day "$DAY" --archive .alken/feed-check.sqlite
 ```
 
-Choose the market and mechanism to check. Add `--location` to select a hub or `--series solar` or `--series wind` for regional generation in CAISO and ERCOT. Each successful fetch reports the interval count, normalized digest and source report digests. Missing intervals cause the command to fail.
+Use `--location` to select a hub. For CAISO or ERCOT generation, select `--series solar` or `--series wind`. ERCOT generation requires registered credentials. Feed access and publication times can vary. Check the timestamps against the relevant [settlement deadlines](/docs/architecture/rounds) before relying on a source.
+
+### MISO real-time prices
+
+A complete day requires 288 five-minute intervals for one hub. Public reports use interval end times, so a midnight close belongs to the preceding day. Validators save completed intervals from the rolling and previous-day reports. They retain verified repairs, check original report digests and reject conflicting observations. A recovered day carries the time it was actually observed.
+
+With `MISO_API_PRICING_SUBSCRIPTION_KEY` set, the adapter can request a complete preliminary or final edition from [MISO Data Exchange](https://help.misoenergy.org/knowledgebase/article/KA-01489/en-us). It never mixes editions or fills a public report with Data Exchange prices. The optional `alken-miso-watch.timer` compares the [consolidated display](https://public-api.misoenergy.org/) against the Illinois hub archive. Display readings are diagnostic only.
+
+Without a certified complete snapshot by the cutoff, affected scenarios are void. A later report can support historical replay. It cannot change a certified result.
 
 ## Historical replay
 
-Choose a completed operating day. From the repository root, collect operator reports and the history needed to build the baseline. Use the same archive path when starting the [customer API](/docs/architecture/api#market-data-and-replay) to test a past day.
+Set `DAY` to a completed operating day in `YYYY-MM-DD` format. From the repository root, collect operator reports and the history needed to build the baseline. Use the same archive path when starting the [customer API](/docs/architecture/api#market-data-and-replay) to test a past day.
 
 ```sh
-DAY=2026-12-12
 mkdir -p .alken
 uv run python -m alken.markets.collect --archive .alken/prices.sqlite --through "$DAY" --days 1
 ```
@@ -95,20 +80,21 @@ Every adapter turns its market's files into the same row:
 
 | Field            | Example                        |
 | ---------------- | ------------------------------ |
-| `market`         | `ercot`                        |
-| `location`       | `HB_NORTH`                     |
+| `market`         | `caiso`                        |
+| `location`       | `TH_NP15_GEN-APND`             |
 | `product`        | `da` or `rt`                   |
 | `interval_start` | `2026-12-23T06:00:00Z`, in UTC |
 | `minutes`        | `60`                           |
 | `price`          | `31.42`                        |
 | `currency`       | `USD`, `CAD`, `AUD` or `GBP`   |
-| `fetched_at`     | `2026-12-23T23:41:07Z`         |
+
+The archive records `observed_at`, source references and the revision digest separately from the normalized rows.
 
 Storage and consumer settlement use price rows. Producers also need generation rows and their historical scaling series.
 
 ## Generation data
 
-Producer scenarios need the plant's available output each interval. We build it from each market's published solar or wind output for a region, scaled to the plant (see [Asset models](/docs/architecture/assets)). A negative net renewable reading represents no deliverable generation. The adapter records zero available output for that reading before averaging over the market interval and keeps the original response in the local archive. ERCOT and CAISO publish this data, and producer scenarios start there. Other markets join the producer template as each one's generation data is checked.
+Only CAISO currently supports producer scheduling. For each interval, the simulator scales regional solar or wind generation to the plant’s capacity using the previous 30 days of generation history. Negative net readings contribute zero available output before interval averaging. The archive retains the original response. See [Asset models](/docs/architecture/assets).
 
 ## Settlement manifest
 
@@ -120,7 +106,7 @@ For a versioned feed, select the latest official publication at or before **that
 
 **Completeness.** A verified gap in the official report or an operator notice confirming non-publication supports `void` for every miner on the affected scenario. A validator that only has a timeout or cannot recover an eligible revision retries and abstains while it cannot verify. A round with no qualifying receipt batch records a receipt-service outage. An anchored empty batch records a working round with zero submissions. The full rules are in [Receipts and recovery](/docs/bittensor/commitments#receipts-and-recovery).
 
-**How validators finalize one result.** The settlement key includes the chain, subnet, round, market, template, scheduled checkpoint and scenario ID. Each validator proves the result before voting. A solver timeout leaves that scenario pending. Before updating weights, the validator checks its journal against every finalized certificate in the window. The voter set is the permitted validator hotkeys at the finalized round seed block. A quorum is strictly more than two thirds by count, two of two on a two-validator testnet.
+**How validators finalize one result.** The settlement key includes the chain, subnet, round, market, template, scheduled checkpoint and scenario ID. Each validator proves the result before voting. A solver timeout leaves that scenario pending. Before updating weights, the validator checks its journal against every finalized certificate in the window. The finalized seed block fixes the [voting set](/docs/bittensor/commitments#receipts-and-recovery). A quorum requires strictly more than two thirds of that set. During the enrollment period on subnet 713, both designated validators must hold permits and both must sign.
 
 1. Start attempt zero at the first finalized-chain block timestamped at or after the scheduled checkpoint. Each attempt spans the subnet tempo in blocks as fixed at the seed block. Take the validator hotkeys in ascending public-key byte order and rotate the proposer by attempt number, starting with the first hotkey. The proposer publishes the full manifest for download and anchors its key, attempt number and digest on chain. Only that proposer’s first well-formed proposal for each key in the first half of the attempt is eligible, using finalized transaction order.
 2. Each voter reads the chosen anchor and independently verifies its complete receipt list, source revisions, digests and scenario outcomes. It signs at most once per key in that attempt, binding its vote to the key, attempt, proposal block and transaction index, and manifest digest. Other proposals receive no votes. Any payer may anchor the quorum certificate (key, attempt, proposal reference and signatures by hotkey) with `System.remark_with_event` before the attempt ends.
@@ -138,6 +124,6 @@ Readers discard malformed packets. For a valid packet, expand the items in order
 
 ## Licences
 
-We read each launch market's data terms. ERCOT's website terms allow use and redistribution of public data, and its portal terms bar only overloading the service and accounts registered by bots. Elexon's licence allows commercial use with this attribution, which the leaderboard carries:
+Check each operator’s terms before sharing market data. GB uses Elexon’s system prices.
 
 > Contains BMRS data © Elexon Limited copyright and database right 2026.

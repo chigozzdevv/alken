@@ -3,43 +3,26 @@ title: Markets
 description: Six markets in the competition and five additional data adapters.
 ---
 
-## Five tests
+## Scheduled markets
 
-A market is covered only when it passes all five.
+A schedule uses one price location per market. Storage and flexible loads are available in all six markets. CAISO also supports solar and wind plants with a battery.
 
-| Test                                                                                        | Why                                                     |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Real spot prices, hourly or finer, set by a market rather than a regulator                   | Schedules are scored against them                       |
-| Prices a script can fetch: free, reliable and soon after delivery                           | Every validator must get the same prices on its own     |
-| Terms that let validators use prices to score algorithms, without anyone republishing them  | Licence trouble can stop a subnet after launch          |
-| Enough flexible assets and paying buyers                                                    | No buyers means no revenue                              |
-| Timing that fits a mechanism                                                                | Decides whether a market feeds day-ahead, real-time or both |
+| Market | Price location | Day-ahead | Real-time |
+| --- | --- | --- | --- |
+| CAISO · California | `TH_NP15_GEN-APND` | Hourly | 5 min |
+| MISO · Midwest US | `ILLINOIS.HUB` | Hourly | 5 min |
+| IESO · Ontario | `Ontario Zonal Price` | Hourly | 5 min |
+| GB · Great Britain | `GB` | — | 30 min |
+| NEM · Eastern Australia | `NSW1` | — | 5 min |
+| WEM · Western Australia | `WEM` | — | 5 min |
 
-## Competition markets
+Use `GET /v1/markets` to check [supported equipment and products](/docs/architecture/api#register-and-supply-the-operating-state) before registering an asset. The [round schedule](/docs/architecture/rounds) lists deadlines in UTC.
 
-CAISO, MISO and IESO support both mechanisms. NEM, WEM and GB run in real time. ERCOT, SPP, NYISO, ISO-NE and PJM remain available for independent feed checks.
+GB uses Elexon’s half-hourly imbalance price. Public benchmarks assume a zero contract position. A private schedule can include an operator’s contract so the imbalance price applies only to the difference between the simulated and contracted volumes. See [GB settlement](/docs/architecture/assets#gb-imbalance-settlement).
 
-## Adapter inventory
+## Additional adapters
 
-| Market                  | Grid batteries | Day-ahead | Real-time | Price data                                     |
-| ----------------------- | -------------- | --------- | --------- | ---------------------------------------------- |
-| ERCOT (Texas)           | 18.7 GW        | Yes       | Yes       | Zipped CSV reports; served only to US connections |
-| CAISO (California)      | 18.9 GW        | Yes       | Yes       | API returning zipped CSV                       |
-| PJM (mid-Atlantic)      | 0.6 GW         | Yes       | Yes       | JSON API with a free key                        |
-| MISO (Midwest)          | 0.78 GW        | Yes       | Yes       | Daily CSV files                                |
-| SPP (central US)        | —              | Yes       | Yes       | CSV file API; served only to US connections    |
-| NYISO (New York)        | 0.27 GW        | Yes       | Yes       | Daily CSV files                                |
-| ISO-NE (New England)    | 1.0 GW         | Yes       | Yes       | CSV files and a REST API                       |
-| IESO (Ontario)          | —              | Yes       | Yes       | XML and CSV reports                            |
-| NEM (eastern Australia) | 9 GW+          | No        | Yes       | Zipped CSV every 5 minutes                     |
-| WEM (Western Australia) | 1.4 GW         | No        | Yes       | Yearly CSV files                               |
-| GB (Great Britain)      | 8.5 GW         | No        | Yes       | JSON API, open licence                         |
-
-Battery figures are operating power, from reports dated December 2025 to November 2026. The total is about 59 GW.
-
-GB joins the real-time competition using Elexon's half-hourly imbalance price. Public scenarios assume a zero contract position. An operator with a contract settles only its residual imbalance at this price. [GB settlement basis](/docs/architecture/assets#gb-imbalance-settlement)
-
-GB and Australia join only the real-time mechanism. GB's day-ahead prices belong to the power exchanges and need a licence, and Australia's markets have no day-ahead auction.
+The [data adapters](/docs/architecture/data#sources) for ERCOT, SPP, NYISO, ISO-NE and PJM support feed checks only. Downloading a report does not enable customer scheduling or add the market to a competition round.
 
 ## Expanding coverage
 

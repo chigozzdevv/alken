@@ -52,7 +52,7 @@ If a mechanism has no eligible positive scores, including when no group meets it
 
 ### Set the weights
 
-The validator submits both vectors with commit-reveal, so they stay hidden until the chain opens them one tempo later. It sets them every tempo, even when scores haven't changed, so the chain sees it as active.
+The validator submits both vectors with commit-reveal, so they stay hidden until the chain opens them one tempo later. The validator targets one submission per mechanism per tempo, even when scores are unchanged. Live receipts take priority and a mechanism with unreconciled certificates waits for [recovery](/docs/bittensor/operators#settlement-and-recovery).
 
 </Step>
 </Steps>

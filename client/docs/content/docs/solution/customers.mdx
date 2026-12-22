@@ -13,7 +13,10 @@ description: How operators request schedules, control access and compare modeled
 
 ## Receiving a schedule
 
-Register the asset’s market, location and operating limits. Approve private access once for each mechanism and choose a risk preference. For each date, supply the measured or expected starting state. Recurring jobs can reuse expected inputs.
+1. Open [Assets](https://alken.web.app/dashboard/assets) and choose **Add asset**. Set the market and equipment limits. [Market coverage](/docs/solution/markets) lists available asset types.
+2. Choose the operating day and product. Supply the measured or expected starting state. Recurring private jobs can reuse expected inputs.
+3. Choose **Automatic** to approve a set of planners for this asset and product, or select specific planners for the request. If no planners qualify and you have no saved approvals, choose **Use historical prices** for a baseline schedule or **Check again** later.
+4. Open the schedule after [delivery](/docs/architecture/rounds). Check the plan source, interval times and actions before using it.
 
 Alken checks [reliability, consistency and historical losses](/docs/architecture/api#customer-qualification) before choosing one approved planner. If no suitable proposal arrives, the service returns a feasible baseline or explains why delivery is unavailable. Public participation requires separate consent for each operating day and mechanism.
 

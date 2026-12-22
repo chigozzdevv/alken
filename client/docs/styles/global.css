@@ -11,6 +11,9 @@
 
 @theme {
   --color-alken-ink: #0f0f0f;
+  --color-diagram-blue: #245eda;
+  --color-diagram-amber: #bb660b;
+  --color-diagram-cyan: #087c93;
 
   --color-fd-background: #ffffff;
   --color-fd-foreground: #0f0f0f;
@@ -31,6 +34,10 @@
 }
 
 .dark {
+  --color-diagram-blue: #85adff;
+  --color-diagram-amber: #ffbb68;
+  --color-diagram-cyan: #5ecde1;
+
   --color-fd-background: #0f0f0f;
   --color-fd-foreground: #ededed;
   --color-fd-muted: #1a1a1a;

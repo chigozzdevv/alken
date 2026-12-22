@@ -11,7 +11,7 @@ Starting values are set for testnet and tuned before mainnet. Subnet settings ch
 | ----------------------------- | ------------------------------------------------ | --------------- |
 | Rounds a day                  | 4                                                | Validator code  |
 | Commit times                  | 08:00, 13:00, 13:00, 22:00 UTC                   | Validator code  |
-| Receipt and settlement quorum | Strictly more than two thirds of the permitted validator hotkeys at the finalized seed block | Validator code |
+| Receipt and settlement quorum | Strictly more than two thirds of the [voting set](/docs/bittensor/commitments#receipts-and-recovery) at the finalized seed block. Enrolled rounds on subnet 713 require both designated validators. | Validator code |
 | Reveal window                 | 30 minutes                                       | Validator code  |
 | Scenario seed                 | First block at or after commit time − 24 h       | Validator code  |
 | Scenarios per market per round | 6 synthetic scenarios, with producer slots reassigned where generation is unsupported                             | Validator code  |

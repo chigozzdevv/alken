@@ -1,16 +1,15 @@
 import { cn } from '@site/lib/cn';
 
 export type Milestone = {
-  date: string;
   title: string;
   status: 'done' | 'now' | 'next';
   items: string[];
 };
 
-const dot = {
-  done: 'bg-fd-foreground/60 border-transparent',
-  now: 'bg-fd-primary border-fd-primary ring-4 ring-fd-primary/20',
-  next: 'bg-fd-background border-fd-foreground/30',
+const phase = {
+  done: { label: 'Available', dot: 'bg-diagram-cyan border-transparent' },
+  now: { label: 'In progress', dot: 'bg-diagram-blue border-diagram-blue ring-4 ring-diagram-blue/15' },
+  next: { label: 'Before mainnet', dot: 'bg-fd-background border-diagram-amber' },
 };
 
 export function Timeline({ milestones }: { milestones: Milestone[] }) {
@@ -22,11 +21,11 @@ export function Timeline({ milestones }: { milestones: Milestone[] }) {
             aria-hidden
             className={cn(
               'absolute -start-[6.5px] top-1.5 size-3 rounded-full border',
-              dot[m.status],
+              phase[m.status].dot,
             )}
           />
-          <p className="text-xs font-medium tracking-wide text-fd-muted-foreground uppercase">
-            {m.date}
+          <p className="text-sm font-medium text-fd-muted-foreground">
+            {phase[m.status].label}
           </p>
           <h3 className="mt-1 font-display text-base font-semibold text-fd-foreground">
             {m.title}

@@ -5,7 +5,7 @@ description: Alken is a Bittensor subnet where miners compete to schedule batter
 
 Miners submit schedules for batteries, renewable plants with storage and flexible loads before prices are known. Validators replay the schedules using official market data. [Public scores](/docs/architecture/scoring) count full gains and losses against the baseline, with separate penalties for missed submissions.
 
-Customers can authorize [automatic private selection](/docs/architecture/api#automatic-private-selection) or opt into a public round. Delivery requires a separate check of coverage, consistency and downside on comparable jobs.
+Customers can authorize [automatic private selection](/docs/architecture/api#automatic-private-selection), request a baseline schedule from historical prices or opt into a public round. A planner must pass separate checks for coverage, consistency and downside risk on comparable jobs.
 
 <SystemDiagram />
 
@@ -17,40 +17,37 @@ Customers can authorize [automatic private selection](/docs/architecture/api#aut
 | Solar or wind plant with a battery       | Independent power producers                            | Sell, store or curtail                                    |
 | Flexible load                            | Data centers, factories, crypto miners                 | Consume or cut back, while meeting the day's energy need  |
 
-All three run on one simulator, in both of Alken's [mechanisms](/docs/bittensor/subnet): day-ahead and real-time.
+All three use the same simulator for [day-ahead and real-time scheduling](/docs/bittensor/subnet).
 
-## Coverage at launch
+## Market coverage
 
-The competition uses CAISO, MISO, Ontario’s IESO, Great Britain, Australia’s NEM and WEM. [Market coverage](/docs/solution/markets) lists the five additional adapters kept for feed verification.
+Alken supports battery and flexible load schedules in CAISO, MISO, IESO, GB, NEM and WEM. Solar and wind plants with a battery are supported in CAISO. [Markets](/docs/solution/markets) lists the products and price locations available for each asset type.
 
-## What Alken is not
+## Using a schedule
 
-- **A price forecast feed.** Miners may forecast however they like. Alken scores the decision, in money, and customers receive schedules, never raw prices.
-- **A trading venue.** Alken never bids into a market. Customers decide whether to follow a schedule.
-- **A controller.** Alken sends schedules. It never connects to a physical asset.
-- **Paid for ancillary services, capacity or demand response at launch.** Launch scoring covers energy prices only. The other revenue streams are on the [roadmap](/docs/roadmap).
+The [customer workspace](https://alken.web.app/dashboard) delivers a plan for one asset and operating day. Operators decide whether to follow the schedule or submit bids. Alken sends no equipment commands. Comparisons use published energy prices and the asset’s operating limits. They exclude ancillary services, capacity payments and demand response.
 
-## The four sections
+## Explore the documentation
 
 <Cards>
   <Card
-    title="Proposed Solution"
+    title="Scheduling"
     href="/docs/solution/problem"
     description="The scheduling problem, who Alken serves and which markets it covers."
   />
   <Card
-    title="Technical Architecture"
+    title="Architecture"
     href="/docs/architecture/components"
     description="Components, rounds, scenarios, asset models, scoring, data and threats."
   />
   <Card
-    title="Bittensor Integration Plan"
+    title="Bittensor"
     href="/docs/bittensor/subnet"
     description="Mechanisms, commit and reveal, weights, emissions and running a node."
   />
   <Card
-    title="Initial Roadmap"
+    title="Roadmap"
     href="/docs/roadmap"
-    description="From the localnet prototype to testnet, mainnet and more markets."
+    description="Testnet coverage, independent verification and mainnet criteria."
   />
 </Cards>

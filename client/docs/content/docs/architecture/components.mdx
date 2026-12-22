@@ -15,7 +15,7 @@ description: The parts of Alken, what each one does, and which record is the sou
 | Simulator | Derives feasible schedules or conditional producer policies from the frozen starting state and replays those same decisions to compute modeled profit. |
 | Market adapters | Fetch and normalize official [prices and generation](/docs/architecture/data), resolve report revisions and verify their digests. |
 | Customer API | Freezes operating inputs for each mechanism, assigns private jobs, publishes only opted-in customer scenarios, and records the issued plan and its simulated result. |
-| Leaderboard | Publishes public scores grouped by mechanism, market and asset type, and the evidence needed to reproduce them. |
+| Leaderboard | Publishes public scores by mechanism, market and asset type with certificate references. Replaying a result also requires the full reveals, receipt proofs, manifest and matching market data. |
 | Bittensor chain | Records miner commitments, receipt anchors, registrations, weights and stake. Yuma consensus determines emissions. |
 
 Each validator must have access to the six scheduled market feeds. The same shared simulator runs in miner, validator and customer delivery software.
@@ -31,7 +31,7 @@ Each validator must have access to the six scheduled market feeds. The same shar
 | Customer delivery | Immutable plan ID and delivery record with day, mechanism, frozen input revision, simulator version, source and the actual schedule or conditional policy issued |
 | Weights, stake and emissions | Finalized Bittensor chain state |
 
-A validator with an incomplete local download retries. It can score a public result after verifying its inputs against the shared manifest. Receipt signers retain full public bundles for recovery. Private assignments and results are visible only to the operator, customer service and authorized assigned planner. They contribute no public scores or weights.
+A validator with an incomplete local download retries. It can score a public result after verifying its inputs against the shared manifest. Receipt signers retain full public bundles for recovery. A planner credential allows a worker to renew its availability, read its own assignments and submit proposals. It does not grant access to customer results. Private jobs and outcomes contribute no public scores or weights.
 
 ## Software
 

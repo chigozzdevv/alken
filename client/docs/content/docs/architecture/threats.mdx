@@ -15,7 +15,7 @@ The public competition and private assignment service face different risks. A pu
 | Skipping hard rounds         | Take part only on days that look easy                                       | A miss costs the available gap and lowers [mechanism reliability](/docs/bittensor/weights#check-eligibility). Below 95%, the miner loses all weight in that mechanism. Skipping can still cost less than a large loss.                             |
 | Clones                       | Run one strategy on many hotkeys to multiply its weight                     | Near-duplicate miners share one miner's weight; each hotkey costs a registration                               |
 | Tuning to one asset          | Overfit to a fixed battery at a fixed hub                                    | New random assets every round, drawn from a block hash                                                          |
-| Gaming the baseline          | Submit the baseline itself, or something close                              | Scores 0, so earns nothing                                                                                       |
+| Gaming the baseline          | Submit the baseline or a close variant                              | Matching baseline profit contributes zero. Small gains and losses count at their full value.                                                                                       |
 | Winning on noise             | A lucky day in one small market                                             | Public scores count full losses over 14 days. Customer selection also tests performance after removing the best day.    |
 | Breaking the simulator       | Charge and discharge at once, or exceed limits                              | One net value per interval; every value clipped to what the asset can do; the benchmark uses the same rules    |
 | Treating customer assets differently | Spot real customers and give them worse schedules                  | Real assets appear in public bundles only with explicit opt-in. The public label identifies them, and outcomes are visible. Private jobs are delivered separately and earn no public weight |
@@ -45,7 +45,7 @@ Automatic selection uses the approvals for that asset and mechanism in force imm
 | Attack                         | Defence                                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | Copying other validators' weights | Commit-reveal on weights: weights stay hidden until the chain opens them                                              |
-| Lazy or wrong scoring          | Scores are reproducible from public inputs. Yuma consensus clips weights that stray from the stake-weighted consensus, and the validator's dividends fall |
+| Lazy or wrong scoring          | Validators can replay verified market revisions and retained submissions. Yuma consensus can clip weights above the stake-weighted consensus. |
 | Ignoring a miner's reveal      | A quorum verifies and retains each batch before a receipt is anchored on chain. Any signer can supply the bundle and inclusion proof after the deadline |
 | Using different prices         | A quorum certifies the same operator revisions, content digests and completeness decision. Validators who cannot reproduce the inputs abstain                                                    |
 
@@ -54,7 +54,7 @@ Automatic selection uses the approvals for that asset and mechanism in force imm
 | Risk                                 | Defence                                                                                                               |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | Steering the scenario seed           | The seed is the hash of a block 24 hours before the deadline. Producing a block with a chosen hash is not practical  |
-| Attacking a miner's endpoint during the reveal | A miner can push its reveal to several validators, and validators relay what they receive               |
+| Interrupting reveal delivery | Miners push signed bundles directly to voting validators. Once a batch is anchored, peers can recover the accepted reveals from a signer. |
 | A market's data feed goes down       | Affected results stay pending until validators can certify the inputs or a common source gap. A certified gap voids only the affected scenarios                                                              |
 | The owner injecting fake customer assets | The public list is signed before the round, contains only opt-in assets, and is auditable. Private jobs are excluded from public scores         |
 | No miner beats the baseline          | The [owner fallback](/docs/bittensor/weights) applies when no eligible miner earns positive weight            |

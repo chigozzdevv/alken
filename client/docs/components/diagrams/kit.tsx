@@ -2,12 +2,11 @@ import type { ReactNode } from 'react';
 import { cn } from '@site/lib/cn';
 
 type Point = readonly [number, number];
-type Tone = 'default' | 'accent' | 'muted';
-
-const boxTone: Record<Tone, string> = {
-  default: 'fill-fd-card stroke-fd-foreground/15',
-  accent: 'fill-fd-primary/10 stroke-fd-primary',
-  muted: 'fill-fd-background stroke-fd-foreground/15 [stroke-dasharray:4_3]',
+const boxTone = {
+  default: 'fill-fd-card stroke-fd-foreground/25',
+  blue: 'fill-diagram-blue/10 stroke-diagram-blue',
+  cyan: 'fill-diagram-cyan/10 stroke-diagram-cyan',
+  amber: 'fill-diagram-amber/10 stroke-diagram-amber',
 };
 
 export function Figure({
@@ -24,12 +23,12 @@ export function Figure({
   children: ReactNode;
 }) {
   return (
-    <figure className="not-prose my-8 overflow-x-auto rounded-xl border border-fd-border px-4 py-6 sm:px-6">
+    <figure className="not-prose my-8 overflow-x-auto rounded-xl border border-fd-border p-3 sm:p-5">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={label}
-        className="mx-auto block h-auto w-full min-w-[520px] text-fd-foreground/45"
+        className="mx-auto block h-auto w-full min-w-[620px] text-fd-foreground/55"
         style={{ maxWidth }}
       >
         <defs>
@@ -58,14 +57,14 @@ export function Box({
   h = 44,
   label,
   tone = 'default',
-  size = 13,
+  size = 14,
 }: {
   x: number;
   y: number;
   w: number;
   h?: number;
   label: string;
-  tone?: Tone;
+  tone?: keyof typeof boxTone;
   size?: number;
 }) {
   return (
@@ -75,8 +74,8 @@ export function Box({
         y={y}
         width={w}
         height={h}
-        rx={10}
-        strokeWidth={1}
+        rx={7}
+        strokeWidth={1.25}
         className={boxTone[tone]}
       />
       <text
@@ -123,8 +122,8 @@ export function Group({
         <text
           x={x + 14}
           y={y + 18}
-          fontSize={11}
-          className="fill-fd-muted-foreground font-medium tracking-wide uppercase"
+          fontSize={13}
+          className="fill-fd-muted-foreground font-semibold"
         >
           {label}
         </text>
@@ -140,7 +139,6 @@ export function Edge({
   anchor = 'middle',
   dashed,
   both,
-  accent,
   arrow = true,
 }: {
   points: readonly Point[];
@@ -149,13 +147,12 @@ export function Edge({
   anchor?: 'start' | 'middle' | 'end';
   dashed?: boolean;
   both?: boolean;
-  accent?: boolean;
   arrow?: boolean;
 }) {
   const d = points.map(([px, py], i) => `${i ? 'L' : 'M'}${px} ${py}`).join(' ');
   const [lx, ly] = at ?? midpoint(points);
   return (
-    <g className={cn(accent && 'text-fd-primary')}>
+    <g>
       <path
         d={d}
         fill="none"
@@ -176,7 +173,7 @@ export function Label({
   y,
   text,
   anchor = 'middle',
-  size = 11.5,
+  size = 13,
   strong,
 }: {
   x: number;

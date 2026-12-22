@@ -9,7 +9,7 @@ The simulator turns a submitted plan into executable actions and calculates thei
 
 ## Rules for every template
 
-- **One action per market interval.** Day-ahead schedules are hourly. Real-time intervals are 15 minutes in ERCOT, 30 minutes in GB and five minutes in the other covered markets. The market calendar determines the interval count.
+- **One action per market interval.** Day-ahead schedules are hourly. Real-time intervals are 30 minutes in GB and five minutes in the other scheduled markets. The market calendar determines the interval count.
 - **Use feasible MW values.** At each interval, project the requested battery power or load onto the feasible 0.001 MW grid, rounding a physical boundary inwards. Advance the state using the resulting action. Send these same actions to the customer and use them for scoring. If inputs admit no feasible grid value, flag the scenario itself for review.
 - **An explicit idle schedule is a valid decision.** A malformed or missing entry has no executable schedule and receives the missed-submission contribution defined in [Scoring](/docs/architecture/scoring).
 - **Use the product named in the scenario.** Day-ahead and real-time use their respective price series. GB uses the imbalance settlement basis below.
@@ -78,7 +78,7 @@ $$
 
 where $$\kappa$$ is a production credit per MWh generated, such as a renewable energy certificate. With a credit, a plant may keep generating at a slightly negative price; without one, it should curtail.
 
-Producer scenarios start in ERCOT and CAISO. Their day-ahead policy is delivered at the day-ahead reveal close and settles with observed generation at the Real-time 2 checkpoint, 08:00 UTC on D + 2. Two-settlement scoring, where a day-ahead position is settled again at real-time prices, comes in Phase 2.
+CAISO is the only scheduled market for producers. Day-ahead delivery supplies the conditional policy when the reveal window closes. It settles at day-ahead prices using observed generation at the Real-time 2 checkpoint, 08:00 UTC on D + 2.
 
 ## Flexible consumer
 
@@ -108,7 +108,7 @@ If the customer supplies no contract position, return only the labeled benchmark
 
 ## What the simulator leaves out
 
-| Left out at launch                          | Why                                                                         |
+| Excluded from scoring                          | Why                                                                         |
 | ------------------------------------------- | --------------------------------------------------------------------------- |
 | Ancillary services, capacity, demand-response payments | Their prices need separate data and rules; on the [roadmap](/docs/roadmap) |
 | Battery ageing beyond the wear cost         | The wear cost $$\delta$$ is the standard proxy used by optimizers           |

@@ -128,7 +128,7 @@ The trial uses the CAISO solar and wind reports for producer scenarios.
 
 ### 6. The 11 markets
 
-The hackathon schedule uses six of the eleven adapters. Active locations are IESO Ontario Zonal Price, CAISO TH_NP15_GEN-APND, MISO ILLINOIS.HUB, NEM NSW1, WEM and GB. Adding a market or location requires a coordinated schedule change. A local connection failure cannot change the schedule.
+Alken schedules assets in six markets. Five other adapters support data checks. Active locations are IESO Ontario Zonal Price, CAISO TH_NP15_GEN-APND, MISO ILLINOIS.HUB, NEM NSW1, WEM and GB. Adding a market or location requires a coordinated schedule change. A local connection failure cannot change the schedule.
 
 | Market | Where | Currency | Day-ahead | Real-time interval | Rounds |
 |---|---|---|---|---|---|
@@ -143,8 +143,6 @@ The hackathon schedule uses six of the eleven adapters. Active locations are IES
 | NEM | Eastern Australia | AUD | None | 5 min | Real-time 1 |
 | WEM | Western Australia | AUD | None | 5 min | Real-time 1 |
 | GB | Great Britain | GBP | None | 30 min | Real-time 2 |
-
-Together they hold about 59 GW of grid batteries.
 
 **Market selection.** The eleven adapters support feed evaluation. Before activating a market, assess these five criteria.
 1. Real spot prices, hourly or finer, set by a market.
@@ -199,22 +197,10 @@ A round is one batch of scenarios with one deadline. There are four rounds a day
 
 Three rules fix every time:
 1. **Commit before the market's own deadline.** A day-ahead schedule is useful only if the owner can still submit it to the auction. A real-time schedule must be set before its day starts.
-2. **Reveal before any related price is published.** Otherwise a miner could see prices, then decide whether to reveal. This includes neighbouring markets: New York's day-ahead results say a lot about PJM's and New England's, so the two day-ahead reveals close early.
+2. **Reveal before any related price is published.** Otherwise a miner could see prices, then decide whether to reveal. An early publication in a nearby market can also reveal information about the target market.
 3. **Fixed UTC times that work in winter and summer,** because the US, Britain and Australia change their clocks on different dates.
 
-**Timing illustration for the inactive ERCOT adapter in winter**
-
-| Step | UTC | Lagos | Texas |
-|---|---|---|---|
-| Scenarios fixed from the block hash | Mon 13:00 | Mon 14:00 | Mon 07:00 |
-| Commit deadline | Tue 13:00 | Tue 14:00 | Tue 07:00 |
-| Reveal closes; customer receives the schedule | Tue 13:30 | Tue 14:30 | Tue 07:30 |
-| ERCOT day-ahead offers close | Tue 16:00 | Tue 17:00 | Tue 10:00 |
-| ERCOT publishes Wednesday's day-ahead prices | Tue afternoon | Tue evening | Tue early afternoon |
-| Battery price and settlement checkpoint | Wed 00:00 | Wed 01:00 | Tue 18:00 |
-| Wednesday is operated | Wed 06:00 to Thu 06:00 | Wed 07:00 to Thu 07:00 | All of Wednesday |
-
-The day-ahead battery and consumer need only the day-ahead price snapshot to settle. At 00:00 UTC on D, pin the Day-ahead 2 price revision for every scenario location, including locations used only by its producers. A California solar or wind plant then needs all of day D’s actual regional generation. Its day-ahead producer checkpoint is 08:00 UTC on D + 2, Friday for a Wednesday plan. Both templates still deliver on Tuesday. Real-time checkpoints allow 24 hours after the last market day ends. Results finalize only once the [settlement manifest](#11-price-data) is certified.
+**Example for a Wednesday in California.** For a day-ahead schedule, inputs to the public round freeze on Monday at 13:00 UTC. Miners commit by Tuesday at 13:00 UTC and the customer can retrieve the delivery decision at 13:30 UTC. Price revisions for all locations are fixed at Wednesday 00:00 UTC, including those used by producers. Batteries and flexible loads can settle then. A solar or wind plant also needs the actual generation report for Wednesday, so its checkpoint is Friday at 08:00 UTC. Results finalize once validators certify the [settlement manifest](#11-price-data).
 
 **Checking the deadline.** A commitment counts if it's in a block whose timestamp is earlier than the commit time. Blocks come about every 12 seconds and each carries its timestamp, so every validator applies the same cut-off. Day-ahead 2 and Real-time 1 share the 13:00 deadline, so a miner posts three commitments a day, one per deadline. A public reveal requires a batch receipt anchored in a successful chain transaction inside the reveal window. Historical finalized block timestamps govern inclusion even if a proof arrives locally later. Section 16 specifies the quorum and recovery rules.
 
@@ -297,7 +283,7 @@ All times are UTC (ISO 8601), all power values are MW, and money is in the marke
 
 **Interval count.** One value per market interval:
 - Day-ahead: 24 hourly values (23 or 25 on days when the clocks change).
-- Real-time: 96 values for ERCOT (15 min), 48 for GB (30 min), 288 for the 5-minute markets.
+- On a 24-hour day, real-time schedules contain 48 values for GB (30 minutes) or 288 values for the five-minute markets.
 
 **What each template sends:**
 
@@ -373,7 +359,7 @@ H = SHA256( "alken/round/v1" || round || hotkey || canonical(bundle) || salt )
 }
 ```
 
-Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the miner pushes it to `POST /v1/reveal` on a validator's. Every request and response is signed with the sender's hotkey (`btauth/1`).
+The continuous miner pushes the reveal directly to `POST /v1/reveal` on each configured voting validator. Every request and response is signed with the sender's hotkey (`btauth/1`).
 
 **Feasibility and provenance.** Hash verification uses the original submitted bytes. The shared asset model derives the plan that delivery and scoring use. For storage and consumers, project each request onto feasible three-decimal MW values, take the nearest (ties toward zero) and update state from the issued value. A producer plan carries its three-decimal output shares, signed battery requests and the versioned rule limiting actions to observed generation, connection capacity and available stored energy. It remains a conditional policy until actual generation is available. The issued plan retains the frozen inputs, model version and its source reference. Malformed or absent schedules follow the missed-submission rule in section 12 and are ineligible for delivery.
 
@@ -382,7 +368,7 @@ Validators pull it from `GET /v1/reveal/{round}` on the miner's endpoint, or the
 **Who fetches what.**
 - **Miners** fetch whatever they like to make plans: past prices, weather, gas prices, demand forecasts. The SDK includes downloaders for each market's public price history.
 - **Validators** each fetch the official prices themselves, straight from each market operator, using their own free credentials. No validator depends on another's copy.
-- **Public verification.** The leaderboard publishes the certified input identifiers, digests and scores. Each validator keeps licensed raw market data locally.
+- **Public verification.** The leaderboard publishes scores and certificate references. Reproducing a score also requires the signed receipts, revealed plans, settlement manifest and matching market reports. Validators keep licensed market data locally.
 
 **Sources:**
 
@@ -410,22 +396,23 @@ For MISO real-time prices, each validator retains five-minute observations and s
 
 | Field | Example | Rule |
 |---|---|---|
-| `market` | `ercot` | |
-| `location` | `HB_NORTH` | |
+| `market` | `caiso` | |
+| `location` | `TH_NP15_GEN-APND` | |
 | `product` | `da` or `rt` | Day-ahead or real-time |
 | `interval_start` | `2026-12-23T06:00:00Z` | Always UTC; days when clocks change have 23 or 25 hours |
 | `minutes` | `60` | The market's own interval length: 5, 15, 30 or 60 |
 | `price` | `31.42` | Per MWh |
 | `currency` | `USD` | The market's own: USD, CAD, AUD or GBP. Never converted, because scores are ratios |
-| `fetched_at` | `2026-12-23T23:41:07Z` | When the validator fetched it |
+
+The archive records `observed_at` with the source references and digest for each revision, separately from the normalized interval rows.
 
 Storage and consumer settlement use price rows. Producers also need generation rows and their historical scaling series.
 
-**Generation data.** Producer scenarios need each plant's available output per interval. It comes from the market's published solar or wind output for a region, with negative net renewable readings set to zero before interval averaging, divided by its highest value in the last 30 days and scaled to the plant's size. ERCOT and CAISO publish this data, so producer scenarios start there.
+**Generation data.** Producer scenarios need each plant's available output per interval. It comes from the market's published solar or wind output for a region, with negative net renewable readings set to zero before interval averaging, divided by its highest value in the last 30 days and scaled to the plant's size. Only CAISO supports producer schedules. The ERCOT adapter can check generation data separately.
 
 **Settlement manifest.** Each public scenario has its own manifest. It binds the chain, subnet, round, seed block, mechanism, market, template, operating day and checkpoint to every qualifying receipt batch in the finalized reveal window, the scenario outcome and result digest, adapter and scoring versions, and all input revisions. Duplicate receipts for the same reveal count once. Include settlement and baseline prices, operating-day and baseline generation, and the historical generation series used to scale the producer. A producer’s baseline uses the latest prior complete market day for which both prices and generation had been published before commit.
 
-For each input record the operator, report or query, location, product, date, revision, expected interval keys and SHA-256 digest of normalized rows. Sort by series and UTC interval start, use exact decimal strings under the named adapter version and exclude `fetched_at`. Keep original responses, source locators and digests locally, respecting operator terms and rate limits. Select the latest official publication at or before the input cutoff and break equal publication timestamps using the operator’s edition sequence. A real conflict without an official ordering stays pending for authoritative evidence.
+For each input record the operator, report or query, location, product, date, revision, expected interval keys and SHA-256 digest of normalized rows. Sort by series and UTC interval start, use exact decimal strings under the named adapter version and exclude local observation times. Keep original responses, source locators and digests locally, respecting operator terms and rate limits. Select the latest official publication at or before the input cutoff and break equal publication timestamps using the operator’s edition sequence. A real conflict without an official ordering stays pending for authoritative evidence.
 
 For an overwritten feed without recoverable, dated editions, validators independently fetch the rows and sign the chain, subnet, round seed block, source, series, operating day, completeness and digest. Batch the quorum-signed snapshot headers on chain via `System.remark_with_event`. Select the latest qualifying header at or before that input’s cutoff by finalized block number, transaction index and header index. An absence of a quorum snapshot by the cutoff is an objectively unverifiable input and gives a shared void. For a versioned report, a verifiable interval gap or operator notice confirming non-publication also supports a void for that scenario. A local timeout or unavailable eligible revision calls for retry or abstention. Later corrections do not revise certified inputs.
 
@@ -435,7 +422,9 @@ Each validator independently verifies the full receipt list, source revisions, d
 
 **Settlement packets.** A `System.remark_with_event` call can carry one proposal or certificate, or 2–12 items of the same kind with distinct settlement keys. The full remark is limited to 8,192 bytes. Items share the block and transaction index. Each requires its own vote checks, quorum and deadline. Upgrade readers before sending [batched settlement remarks](client/docs/content/docs/architecture/data.mdx#settlement-packets).
 
-**Licences.** ERCOT's terms allow use and redistribution of public data. Elexon's licence allows commercial use with this attribution, which the leaderboard carries: "Contains BMRS data © Elexon Limited copyright and database right 2026."
+**Source attribution.** Check each operator’s terms before sharing market data. GB uses Elexon’s system prices.
+
+> Contains BMRS data © Elexon Limited copyright and database right 2026.
 
 ### 12. Scoring
 
@@ -475,7 +464,7 @@ Floor the charge or discharge bound to the 0.001 MW grid before advancing stored
 
 **The baseline.** Solve this asset on the latest historical operating day for which all required prices and generation inputs were complete and available before commit. The certified manifest identifies those historical inputs. Day-ahead storage often uses D − 1 and real-time storage D − 2. Producers may need an earlier day. For equal optima take the lexicographically smallest numeric action vector in interval order, with producer share before battery power. Replay the plan against the current scenario in local clock time. Match repeated clock intervals in order, repeating a single source occurrence if needed. If the source skipped a target clock interval, use the next available one.
 
-**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. Long battery days can use a continuous relaxation to guide an exact integer inventory search. The worked 24-hour Texas battery passed a separate exhaustive integer-inventory check.
+**The best schedule in hindsight.** Optimize the same model with actual prices, observed generation, executable 0.001 action grids and the scenario's terminal rules. A battery's charge and discharge are mutually exclusive. Use pinned HiGHS settings on one thread. Accept the objective only after proving optimality and replaying the feasible solution. An unresolved benchmark stays pending. Long battery days can use a continuous relaxation to guide an exact integer inventory search. The [scoring guide](client/docs/content/docs/architecture/scoring.mdx#long-battery-schedules) explains proof verification and recovery.
 
 **The scoring rule.** Rule `alken/ranking/full-loss/2` scores each mechanism, market and asset template separately over 14 operating days. Include each certified public scenario with a commit deadline after the miner registered. Let b be baseline profit, h the proven hindsight profit and π the accepted plan’s simulated profit, all in the same currency.
 
@@ -504,7 +493,7 @@ Each validator turns mechanism scores into one weight vector per mechanism.
 2. **Positive weights.** For each eligible miner with a positive mechanism score, multiply the squared score by its reliability. A score of 0.50 and 19 valid plans out of 20 give an initial weight of 0.25 × 0.95 = 0.2375. At 18 out of 20, the miner receives zero.
 3. **Duplicate groups.** Linked miners split the highest initial weight in their group equally. Divide every resulting weight by the total across that mechanism to get each miner’s share.
 4. **No eligible positive score.** The validator assigns the mechanism’s weight to the owner UID. The chain burns or recycles the corresponding miner incentive according to [the subnet setting](https://www.bittensor.com/docs/guides/mining).
-5. **Set the weights.** Submit both vectors with commit-reveal every tempo, including when valid scores are unchanged.
+5. **Set the weights.** Target one commit-reveal submission per mechanism per tempo, even if scores are unchanged. A validator without the required certificates must recover them before submitting.
 
 **How squaring changes the shares**
 
@@ -527,7 +516,7 @@ Squaring increases the relative weight of higher positive scores. The illustrati
 Ada operates a 20 MW / 40 MWh battery at the California NP15 hub.
 
 1. **Register the asset.** Ada records the market, price location and equipment limits once. The pilot is free.
-2. **Approve private access.** She can authorize a set of planners for the asset and mechanism once, then request automatic selection for individual or recurring jobs. The service chooses a single planner within those permissions. New planners need explicit approval. Ada can instead name a list for a specific job. Empty permissions allow only the baseline.
+2. **Approve private access.** She can authorize a set of planners for the asset and mechanism once, then request automatic selection for individual or recurring jobs. The service chooses a single planner within those permissions. New planners need explicit approval. Ada can instead name a list for a specific job. If no planners qualify and she has no saved approvals, Ada can choose **Use historical prices** or **Check again**. The historical option requests a baseline schedule.
 3. **Supply the operating state.** Ada gives her measured or expected starting charge before commit time T. Consumers supply starting load for ramp checks. The service freezes the inputs and checks public results and the organization’s private delivery history available before T. A private planner receives the planning inputs only when assigned. Private jobs never enter public rankings.
 4. **Receive one plan.** By T + 30 minutes, the service checks the proposal against her constraints. If the planner is unavailable, unqualified or fails to supply a feasible plan, the service uses its feasible baseline or reports why delivery is unavailable. The API records the issued plan and model version.
 5. **Decide whether to act.** For CAISO day-ahead, delivery is due at 13:30 UTC on the preceding day. Ada can view the schedule and receive updates by email or webhook. Only she decides whether to operate or bid.
@@ -556,14 +545,14 @@ The penalty is 2 for conservative, 1 for balanced (default) and 0 for aggressive
 
 ### 15. Miner flow
 
-The forecast miner combines the latest complete price profile with a typical weekday or weekend profile. For flexible loads, three consecutive days of lower median prices can reduce the influence of older peaks. The adjustment applies only to positive historical prices and cuts their level by at most half. The battery and producer forecasts are unchanged.
+The forecast miner combines the latest complete price profile with a typical weekday or weekend profile. For flexible loads, three consecutive days of lower median prices can reduce the influence of older peaks. This adjustment reduces only positive historical prices, by at most half.
 
 **Setup, once:**
 1. Create a coldkey and hotkey, and register the hotkey on Alken by burning TAO. That gives it a UID.
 2. Install the Alken software: the `alken` SDK and the reference miner.
 3. Choose the reference planner or pass a trusted callable with `--planner module:function`. It receives the round’s scenarios and the market archive, and returns schedules.
 4. Run the miner on any machine that stays online. The reference miner needs 2 CPU cores and 4 GB of memory; a GPU only if the miner's own method wants one.
-5. Publish a public HTTPS endpoint on chain, or use only the push path.
+5. Configure the validator endpoints in `validators.json`. The continuous miner pushes its signed reveal directly to each configured voter.
 
 **Every round, automatically:**
 
@@ -582,14 +571,16 @@ Compare new methods on matched scenarios with the same data cutoff and starting 
 
 ### 16. Validator flow
 
-Live submissions take priority. After finalizing a receipt, a validator can use spare worker capacity to prepare earlier scenarios that just reached their checkpoint. It checks the inputs again at settlement and checks the current finalized block before submitting a proposal or certificate.
+Live submissions take priority. The validator batches settlement proposals and certificates by deadline, deferring new settlement transactions within 90 seconds of the next commit and weight updates within 180 seconds. If configured peers cannot reach the quorum for a round, the validator can recover existing certificates but skips new proposals for the affected cases.
+
+Across restarts, the validator verifies saved results against retained proofs. It can restore a missing journal entry or repair its outcome when replay matches the certified digest. Conflicting certificates block reuse. A missing certified result blocks the affected mechanism’s weight update until recovery. See [Settlement and recovery](client/docs/content/docs/bittensor/operators.mdx#settlement-and-recovery).
 
 **Needs:**
 
 | Item | Requirement |
 |---|---|
 | Machine | A host that can access all six scheduled feeds and finish verification by the settlement deadlines |
-| Network | A public HTTPS endpoint, to receive pushed and relayed reveals |
+| Network | An HTTPS endpoint for signed miner submissions and validator evidence requests |
 | Wallet | A hotkey with an active validator permit at the seed block |
 | Data keys | PJM and ERCOT generation credentials apply only to those additional adapters |
 | Chain | Access to a subtensor node, and an archive node for catching up |
@@ -598,8 +589,8 @@ Live submissions take priority. After finalizing a receipt, a validator can use 
 1. At the finalized seed block, derive the synthetic and opted-in public scenarios and freeze the eligible validator set under the rule for that seed. A quorum is strictly more than two thirds of this set by count.
 2. At commit close, read each miner’s latest qualifying on-chain commitment and record its block.
 3. During the reveal window, acquire the full public reveal before signing any receipt. Check the miner, round, salt and committed hash. Retain the canonical bytes and batch index. Validators co-sign a Merkle batch covering the chain, subnet, round, miner and full reveal digest. Any payer can publish the batch header, root and quorum signatures with `System.remark_with_event`. Count a successful anchor in a finalized block with a timestamp at or after commit and strictly before reveal close. Multiple batches may be anchored. The two 13:00 rounds may share a batch if their seed block and voter set match. A tagged, quorum-signed empty batch records a working round with zero submissions.
-4. Recover each eligible bundle and inclusion proof from any signer or public mirror, even after the deadline. The list comes from finalized blocks and timeliness comes from the anchor. An unavailable anchored batch leaves settlement pending until recovery. With no qualifying batch for a round, certify a receipt-service outage and void the round for every miner. A missing miner in a working round receives the missing-submission treatment. Signers hold public reveals and indices for at least 14 days plus the last settlement delay, and the leaderboard archives the evidence with the results.
-5. At each template checkpoint, verify the agreed source revisions, completeness and accepted reveal list. Vote only for the selected proposal in each attempt after matching the inputs. A quorum certificate anchored inside a successful attempt fixes the final manifest. Independently calculate scores using the certified manifest and update the 14-day window. Each tempo, submit weights for the two mechanisms derived from certified results.
+4. Recover each eligible bundle and inclusion proof from a signer, even after the deadline. The list comes from finalized blocks and timeliness comes from the anchor. An unavailable anchored batch leaves settlement pending until recovery. With no qualifying batch for a round, certify a receipt-service outage and void the round for every miner. A missing miner in a working round receives the missing-submission treatment. Keep public reveals and indices for the 14-day scoring window plus the last settlement delay. Independent replay requires these files in addition to the published scores.
+5. At each template checkpoint, verify the agreed source revisions, completeness and accepted reveal list. Vote only for the selected proposal in each attempt after matching the inputs. A quorum certificate anchored inside a successful attempt fixes the final manifest. Independently calculate scores using the certified manifest and update the 14-day window. For each mechanism, submit the weights derived from certified results after reconciling the journal.
 
 The full receipt encoding and Merkle proof rules are in [Commit and reveal](client/docs/content/docs/bittensor/commitments.mdx).
 
@@ -613,7 +604,7 @@ The full receipt encoding and Merkle proof rules are in [Commit and reveal](clie
 **Every round:**
 1. Publish the signed list of assets whose operators opted into this public round. Route private assignments only to the authorized planner.
 2. At the delivery cutoff, store the feasible plan, its starting inputs and its mechanism. Return the plan or the documented fallback or unavailable status.
-3. Publish scores and verification evidence for the public competition. Give each customer their own result, linked to the plan they received.
+3. Publish public scores with certificate references. Give each customer their own result, linked to the plan they received.
 
 **Ongoing:**
 - Check public weights, incentives and the chain’s owner fallback setting at finalized blocks.
@@ -653,7 +644,7 @@ flowchart LR
 | Market adapters | Fetch official price and generation revisions, normalize intervals and verify their contents against the settlement manifest. |
 | Chain wrapper | Reads finalized blocks, commitments and receipt anchors, and submits chain transactions. |
 | Customer API | Authorizes private assignments, publishes the opt-in list, freezes inputs and delivers the identified plan and result for each mechanism. |
-| Leaderboard | Publishes public scores and the evidence needed to reproduce them. |
+| Leaderboard | Publishes matched scores and certificate references. A full replay requires additional evidence from validators and market operators. |
 | Bittensor chain | Records registrations, commitments, receipt anchors and weights. Yuma consensus determines emissions. |
 
 **Sources of truth**
@@ -760,7 +751,7 @@ def plan(scenarios, archive):
 | Hashing | SHA-256 with a versioned prefix such as `alken/round/v1` | The same in every language; a format change gets a new prefix |
 | Bittensor | `bittensor==11.3.8`, pinned, used only in `alken.chain` | SDK changes touch one folder |
 | HTTP | Python HTTP servers, WSGI customer API and signed Bittensor peer requests | Peers authenticate the sender and bind replies to requests |
-| Request signing | Every request and response signed with the sender's hotkey (`btauth/1`) | Proves who sent a reveal or a relay |
+| Request signing | Every request and response signed with the sender's hotkey (`btauth/1`) | Authenticates the miner or validator exchanging evidence |
 | Storage | SQLite for each validator and for the API | No database server to run; easy to back up and inspect |
 | Solver | HiGHS through `highspy`, one thread, fixed options | An optimality check and deterministic tie-breaking make the reference results reproducible |
 | Settings | Command-line options and environment variables | Keep credentials out of version control |
@@ -823,12 +814,15 @@ Both schedules are committed on the preceding day. Real-time schedules are evalu
 
 A miner submits three schedule commitments a day, carrying four 32-byte hashes across the three deadlines. Validator receipt anchors are separate transactions. Receipt anchors must be included before the reveal cutoff.
 
-**How nodes talk.** Over HTTPS, with every request and response signed by the sender's hotkey:
+**Peer requests.** The continuous miner and validators sign requests and responses with their hotkeys over HTTPS. These paths are served by validators.
 
-| Endpoint | On | Used for |
-|---|---|---|
-| `GET /v1/reveal/{round}` | Miner | Validators pull a miner's reveal |
-| `POST /v1/reveal` | Validator | Miners push reveals; validators relay them to each other |
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/reveal` | Accept a timely reveal signed by the miner named in the bundle |
+| `POST /v1/signatures` | Return signatures for approved payloads to configured peers |
+| `GET /v1/batch/{digest}` | Recover a retained receipt batch |
+| `GET /v1/manifest/{digest}` | Read a published settlement manifest |
+| `GET /v1/source/{digest}` | Supply an available input revision to an authorized peer |
 
 **Roles on chain:**
 
@@ -929,7 +923,7 @@ The [container deployment](deploy/web/compose.yaml) uses a private Docker networ
 
 **Private delivery verification.** Run `python -m deploy.testnet.verify_delivery --db /path/to/registry.sqlite --job JOB_ID` on the registry host. The verifier checks the recorded inputs and delivered plan, then recalculates the modeled result using the exact market revisions in the settlement. It reads the adjacent `markets.sqlite` by default. Exit codes are 0 for a verified settlement, 1 while waiting for delivery or settlement, and 2 for an unavailable or inconsistent record.
 
-**Network chart.** Each point represents one forecast schedule certified by both validators. The win rate counts schedules that beat the historical baseline in their market currency. Ties count in the denominator. A certified scenario without a forecast counts toward coverage only. The browser refreshes the snapshot every minute and shows the last observation time if the feed falls behind.
+**Homepage performance chart.** Each point represents one forecast schedule certified by both validators. The win rate counts schedules that beat the historical baseline in their market currency. Ties count in the denominator. A certified scenario without a forecast counts toward coverage only. The browser refreshes the snapshot every minute and shows the last observation time if the feed falls behind.
 
 **Wallet safety.** Wallets live in `~/.bittensor/wallets/`, outside the repo. Keep key files, recovery phrases and local `.env` files out of version control.
 
@@ -951,7 +945,7 @@ Public scoring and customer selection use complementary checks. These controls r
 | Skipping hard rounds | Take part only on days that look easy | A miss costs the available gap and reduces mechanism reliability, even if the gap is zero. Below 95% a miner earns no weight. At or above that threshold, skipping can still cost less than a large loss. |
 | Clones | Run one strategy on many hotkeys to multiply its weight | Near-duplicate miners share one miner's weight; each hotkey costs a registration |
 | Tuning to one asset | Overfit to a fixed battery at a fixed hub | New random assets every round, drawn from a block hash |
-| Gaming the baseline | Submit the baseline itself, or something close | Scores 0, so earns nothing |
+| Gaming the baseline | Submit the baseline or a close variant | Matching baseline profit contributes zero. Small gains and losses count at their full value. |
 | Winning on noise | A lucky day in one small market | Public scores aggregate 14 days. Customer selection separately requires sustained improvement after dropping the best day. |
 | Breaking the simulator | Charge and discharge at once, or exceed limits | One net value per interval; values clipped to what the asset can do; the benchmark uses the same rules |
 | Treating customer assets differently | Spot real customers and give them worse schedules | Public opt-in cases are identifiable. Private records restrict assignments after losses or misses. A public score cannot establish that a worker uses the same strategy in private |
@@ -970,7 +964,7 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 | Attack | Defence |
 |---|---|
 | Copying other validators' weights | Commit-reveal on weights: they stay hidden until the chain opens them |
-| Lazy or wrong scoring | Scores are reproducible from public inputs. Yuma consensus clips weights that stray from consensus, and the validator's dividends fall |
+| Lazy or wrong scoring | Replaying verified input revisions and retained submissions allows other validators to check scores. Yuma consensus can clip weights above consensus. |
 | Ignoring a miner's reveal | A quorum verifies and retains each batch, and a chain-anchored receipt establishes timeliness. Any signer can supply the bundle and inclusion proof later |
 | Using different prices | A quorum certifies the operator revisions, content digests and completeness decision. Validators who cannot reproduce the inputs abstain |
 
@@ -979,7 +973,7 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 | Risk | Defence |
 |---|---|
 | Steering the scenario seed | The seed is the hash of a block 24 hours before the deadline. Producing a block with a chosen hash isn't practical |
-| Attacking a miner's endpoint during the reveal | A miner can push its reveal to several validators, and validators relay what they receive |
+| Interrupting reveal delivery | Miners send signed reveals directly to the voting validators. After receipt anchoring, peers can recover the batch from a signer. |
 | A market's data feed goes down | Affected results stay pending until validators can certify the inputs or a common source gap. A certified gap voids only the affected scenarios |
 | The owner adding fake customer assets | The public list is signed before the round, contains only opt-in assets, and is auditable. Private jobs are excluded from public scores |
 | No eligible miner has a positive score | The validator assigns the mechanism’s weight to the owner UID. The chain burns or recycles the corresponding miner incentive according to [the subnet setting](https://www.bittensor.com/docs/guides/mining). |
@@ -990,17 +984,15 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 
 ### 27. Roadmap
 
-The [local exercise](deploy/localnet/) covers certified reveals, public scoring and a separate payout check with synthetic histories. [Testnet subnet 713](deploy/testnet/) runs the day-ahead and real-time mechanisms. The December 16–29, 2026 campaign schedules 56 rounds with 756 benchmark scenarios across six markets. Both initial validators share a host. Agreement between them leaves independent hosting to be demonstrated.
+[Testnet subnet 713](https://alken.web.app/network) runs day-ahead and real-time scheduling. The 14-day trial covers 56 rounds and 756 benchmark scenarios across six markets. Check [network activity](https://alken.web.app/network) for participation, matched scores and miner credits. The two validators share a host, so this trial cannot demonstrate independent operation.
 
-**Trial voter enrollment.** For subnet 713 registered at block 8,654,677, [the published roster](sdk/src/alken/chain/committee.py) applies to seeds from December 19 at 22:00 UTC through December 27 at 22:00 UTC, inclusive. Both enrolled validator hotkeys must hold a permit at the seed. Both must sign. Neither may compete as a miner in these rounds. Other participants remain eligible to mine even if rewards give them a permit. Loss of either designated permit leaves the round pending. Outside this interval the voter set includes all seed-block permits.
+**Trial voter enrollment.** For subnet 713 registered at block 8,654,677, [the published roster](sdk/src/alken/chain/committee.py) applies to seeds from December 19, 2026 at 22:00 UTC through December 27 at 22:00 UTC, inclusive. Both enrolled validator hotkeys must hold a permit at the seed. Both must sign. Neither may compete as a miner in these rounds. Other participants remain eligible to mine even if rewards give them a permit. Loss of either designated permit leaves the round pending. Outside this interval the voter set includes all seed-block permits.
 
-For the December 21 operating day, the first three rounds retain the four-permit set recorded before the change. Two signatures cannot certify those rounds. The final real-time round is the first to use enrollment. Coverage still counts all 756 scheduled cases.
+Earlier rounds retain their original voting set and count toward coverage even when quorum is unavailable.
 
 **Measuring improvement.** Compare a miner against the baseline on the same certified cases. Report missing submissions, wins, ties, losses, the median change and the total change after removing the best operating date. Keep currencies separate. Comparing several miners uses their shared cases after the last registration. Benchmark totals cover assets of different sizes and cannot establish savings on a customer’s bill.
 
-The [HackQuest schedule](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon) lists the working prototype checkpoint on December 22, 2026 and final submission on January 19, 2027. The technical acceptance checks below apply independently of those dates.
-
-**Testnet acceptance criteria.** Alken is ready for mainnet when all of these hold on testnet:
+**Testnet acceptance criteria.** Mainnet readiness requires all of these checks on testnet.
 
 | Criterion | Target |
 |---|---|

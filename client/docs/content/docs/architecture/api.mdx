@@ -9,7 +9,9 @@ Alken returns recommendations and modeled results. The operator decides whether 
 
 ## Accounts and teams
 
-The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remote requests. Use `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Signup, login and password resets work without a session. Profile and team management require a session.
+The [customer workspace](https://alken.web.app/dashboard) uses an HTTP-only session cookie through its own `/customer` routes. The `/v1` endpoints below belong to the customer API. Use `http://127.0.0.1:8080` locally or the HTTPS API origin supplied by your service operator for integrations.
+
+Send JSON with `Authorization: Bearer <token>` for a session or `X-API-Key: <key>` for an integration. Signup, login and password resets work without a session. Profile and team management require a session.
 
 | Request | How to use it |
 | --- | --- |
@@ -69,7 +71,7 @@ Enter power in MW, capacity in MWh and costs in the market currency per MWh. Use
 
 Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw`. The service checks that the initial load and ramp limit allow enough energy over the actual market day, including shorter days when clocks change. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
 
-The API validates the state against the asset limits and freezes an input revision. A job with missing or invalid required state returns `unavailable`. This applies to the fallback planner too. Synthetic benchmark starting values are only for synthetic assets.
+The API rejects missing or invalid starting inputs with HTTP `422`. Correct them and submit again before the deadline. If no job exists, a schedule lookup returns `pending` before commit and `unavailable` from commit onward. Even a baseline schedule needs a valid starting state.
 
 ### Review or replace a schedule
 
@@ -94,6 +96,10 @@ To resume, read the stopped asset and send its latest `revision` in the JSON bod
 Public enrollment requires the subnet owner’s signer on the service (`serve --owner-wallet NAME --owner-hotkey NAME`). The signed list is available at `GET /v1/customers/{day}/{round-name}` after the freeze.
 
 ## Automatic private selection
+
+In the workspace, choose **Automatic** and approve the available planners for this asset and product. With no qualified planners and no prior approval, choose **Use historical prices** to request the baseline or **Check again** to refresh availability.
+
+To configure automatic access through the API, follow these steps.
 
 1. Review the qualified and available planners returned by `GET /v1/planners` for the asset’s mechanism, market and template.
 2. Approve a fixed set once with `PUT /v1/assets/{id}/planner-access/{mechanism}`. Send a `planners` array of the chosen hotkeys. The same path supports `GET` to review access and `DELETE` to clear it.
@@ -164,7 +170,7 @@ The service runs a well-formed proposal through the shared asset model **before 
 
 For example, a 40 MWh battery starts with 20 MWh stored, has a 20 MW rating and 86% round-trip efficiency. A request to charge at 20 MW in each of the first two hours produces **20.000 MW, then 1.566 MW** of feasible charging. In hour two, only 1.56655 MWh of grid energy fits. The three-decimal wire value rounds inward. The operator receives those values and the result replays them.
 
-The `selection` record preserves the policy and risk settings. For a miner delivery it also records `adjusted_per_mw`, the supporting public `metrics` and any `private_history` used at the cutoff. A private baseline delivery includes `fallback_reason`.
+The `selection` record preserves the policy and risk settings. For a miner delivery it also records `adjusted_per_mw`, the supporting public `metrics` and any `private_history` used at the cutoff. When a private planner is unavailable or misses delivery, the baseline includes `fallback_reason`. An explicit request for **Historical prices** sends `authorized_planners: []` and omits that field.
 
 The dashboard distinguishes **Schedule ready** from **Results pending**. The CSV lists UTC start and end times for each interval. Negative battery power means charging. For producers, the requested battery power is conditional. When results are available the file also includes modeled power and export. These figures describe a simulation and do not imply equipment dispatch.
 
@@ -195,7 +201,6 @@ For a manual private import, `settle-private --inputs FILE` reads a JSON object 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/v1/assets` | List assets, optionally filtered by `status` |
-| GET | `/v1/assets/options` | List equipment names, markets and status for selection |
 | POST | `/v1/assets` | Register an asset and its equipment limits |
 | GET | `/v1/assets/{id}` | Read equipment, status, revision and whether the market and equipment type are locked |
 | PUT | `/v1/assets/{id}` | Update the name or equipment with `revision` and `spec` |
@@ -263,7 +268,7 @@ A member session can send `{"enabled":true}` or `{"enabled":false}` to `PUT /v1/
 
 **Webhook.** Open **Integrations → Webhooks → Request endpoint approval**. Enter the exact HTTPS URL without credentials, secret paths or query parameters. Alken stores the request for operator review. Submitting a request does not send events. Once approved, an owner or editor can choose **Add webhook**, enter the exact URL and save the signing secret shown once. The list shows hostnames only. Removing a subscription cancels queued requests. A request already in flight can still arrive.
 
-Operators can review pending requests in the registry database with `SELECT owner, url, requested FROM webhook_requests ORDER BY requested`. Verify each organization and destination before allowing it. Operators set `ALKEN_WEBHOOK_ALLOWLIST` to the path of a private JSON file mapping organization IDs to arrays of permitted HTTPS URLs, then restart the API. The `serve --webhook-allowlist FILE` option overrides that path.
+For self-hosted installations, verify the organization and destination before approval. Set `ALKEN_WEBHOOK_ALLOWLIST` to the path of a private JSON file mapping organization IDs to arrays of permitted HTTPS URLs, then restart the API. The `serve --webhook-allowlist FILE` option overrides that path.
 
 Check timestamp freshness and verify `X-Alken-Signature` against the hex HMAC-SHA256 of the `X-Alken-Timestamp` value, a period and the raw body using the `signing_secret`. Deduplicate by `event_id`.
 

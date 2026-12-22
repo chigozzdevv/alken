@@ -26,7 +26,7 @@ Each miner produces a schedule for every scenario: one value per market interval
 
 ### Commit
 
-Before the deadline, each miner posts a 32-byte hash of its schedules to the chain. Nobody can see the schedules yet, so nobody can copy them. See [Commit and reveal](/docs/bittensor/commitments).
+Before the deadline, each miner posts a 32-byte hash of its schedules to the chain. The hash binds the miner to the submitted plan without revealing it to competitors. See [Commit and reveal](/docs/bittensor/commitments).
 
 </Step>
 <Step>
@@ -66,7 +66,7 @@ These illustrative figures cover one mechanism, one market and one asset type wi
 | Over the window                    | Profit  |
 | ---------------------------------- | ------- |
 | Best schedule possible in hindsight | $6,000 |
-| Baseline: replay yesterday's best plan | $5,040 |
+| Baseline using the latest eligible historical day | $5,040 |
 | Miner's schedules                  | $5,520  |
 
 The baseline earns 84% of the hindsight profit in this example. The score measures the share of the remaining $960 that the miner captured.
@@ -75,4 +75,4 @@ $$
 S = \frac{5520 - 5040}{6000 - 5040} = \frac{480}{960} = 0.50
 $$
 
-A score of 0 means no better than the baseline, 1 means as good as perfect hindsight, and below 0 means worse than the baseline. Large losses can take the score below −1. Positive scores enter the weight calculation only after eligibility checks.
+In this example a score of 0 matches the baseline, 1 matches perfect hindsight, and a negative score indicates a loss relative to the baseline. Large losses can take the score below −1. Positive scores enter the weight calculation only after eligibility checks.

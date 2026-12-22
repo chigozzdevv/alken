@@ -33,16 +33,15 @@ A miner may commit again before the deadline. The last commitment in a block bef
 
 ## Reveal
 
-During the 30-minute reveal window the miner makes its public bundle and salt available to the round’s validators. Either transport can deliver it for a receipt:
-
-- **Pull.** The miner publishes an HTTPS endpoint on chain with `serve_axon`, and validators fetch the reveal from it.
-- **Push.** The miner sends the reveal to validators directly, allowing time to obtain a quorum receipt.
-
-Every request is signed with the sender's hotkey.
+The continuous miner signs the bundle and salt with its hotkey and sends them directly to the round’s configured validators during the 30-minute reveal window. Each validator accepts a reveal only from the miner named in it. Send early enough for validators to verify the bundle, collect signatures and include the batch receipt on chain.
 
 ## Receipts and recovery
 
-**Who can issue a receipt.** The round’s finalized seed block fixes its voting set. Public testnet 713 uses two enrolled validator hotkeys for seeds from December 19, 2026 at 22:00 UTC through December 27 at 22:00 UTC, inclusive. Both must hold permits at the seed and both must sign. Other permit holders can mine but cannot certify these rounds. Earlier seeds retain their full permit set, even when a permit belongs to a miner. A quorum is strictly more than two thirds of those hotkeys, counted once each. With two validators both must sign. Before acknowledging a batch, each signer downloads every full public reveal, verifies its miner, round, salt and pre-deadline commitment, and retains the bytes and the batch index. A malformed entry can be marked missing under the scoring rules while the rest of a verifiable bundle remains eligible.
+**Who can issue a receipt.** The finalized seed block fixes the round’s voting set. By default, it includes all validator hotkeys that hold permits at that block. A quorum requires strictly more than two thirds of the set, counting each hotkey once.
+
+On testnet subnet 713, a separate enrollment rule applies to seeds from December 19, 2026 at 22:00 UTC through December 27 at 22:00 UTC inclusive. Both enrolled validators must hold permits at the seed and both must sign. Other permit holders can compete as miners. The rule never changes the voting set of an earlier round.
+
+**What a signer verifies.** Before acknowledging a batch, each signer downloads every full public reveal, verifies its miner, round, salt and pre-deadline commitment, and retains the bytes and the batch index. A malformed entry can be marked missing under the scoring rules while the rest of a verifiable bundle remains eligible.
 
 **What the receipt covers.** The receipt uses UTF-8 compact JSON with sorted object keys throughout. Hash the reveal object containing `round`, `hotkey`, lowercase hexadecimal `salt` and the [canonical bundle](/docs/reference/schedule-format). Each leaf is `SHA256(0x00 || JSON([genesis_hash, netuid, round, hotkey, reveal_digest]))`. Both hashes in the JSON are lowercase hexadecimal with no `0x` prefix and `netuid` is an integer. Sort distinct leaf hashes by bytes and hash each ordered sibling pair as `SHA256(0x01 || left || right)`. Duplicate an unpaired final hash at each level that has more than one node. The empty root is `SHA256(0x00)` and has leaf count zero.
 
@@ -52,7 +51,14 @@ Sign the encoded array `["alken/receipts/1", genesis_hash, netuid, seed_block_ha
 
 For example, a receipt in a finalized 13:29 block counts for a 13:30 close, even if a validator downloads its proof at 13:31. A receipt first included in the 13:31 block misses the window.
 
-**How to recover it.** Validators recover the list of accepted batches from finalized blocks and request missing batch indices, Merkle paths and full reveals from any signer or public mirror. Signers retain and serve these public artifacts for at least the 14-day score window plus the last settlement delay. The leaderboard archives them with the historical result. A delayed relay with an anchored proof still qualifies. If an anchored batch cannot be recovered, its affected settlement stays pending until recovery. With no timely receipt for a miner in a working round, the affected submission counts as missing. Validators can anchor an explicitly empty, quorum-signed batch for a round with no reveals. An absence of any qualifying batch for a round records a receipt-service outage and voids that public round for everyone once certified.
+**How to recover it.** Validators read finalized receipt anchors and request missing batch indices, inclusion proofs and full reveals from signers. A delayed download still qualifies if the anchor was timely. The [network dashboard](https://alken.web.app/network) provides scores and certificate references. For a full replay, obtain the retained batches and settlement manifests from validators and the corresponding reports from authorized data sources.
+
+| Evidence | Effect on scoring |
+| --- | --- |
+| Anchored batch temporarily unavailable | Affected settlement remains pending until recovery |
+| Timely receipt batches exist, but none covers the miner | The missing submission counts against that miner |
+| A quorum anchors an explicitly empty batch with no other submissions | The round ran with zero submissions |
+| No qualifying batch for the round | Once certified, the receipt outage voids the public round for everyone |
 
 ## Reading the chain
 

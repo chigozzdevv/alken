@@ -39,7 +39,7 @@ Omit `--planner` for the baseline. To run a custom strategy, install a trusted P
 
 Use `--planner alken.strategies:statistical` for seasonal prices, `--planner alken.strategies:learned` for ridge regression, or `--planner alken.strategies:risk_aware` to consider losses on the lowest-performing quarter of historical days. The private worker accepts the same planners.
 
-The miner prepares plans 60 minutes before each deadline by default (`--lead-minutes` accepts 1–1440). Both rounds due at 13:00 UTC share one commitment. Restart with the same private state file to recover plans and salts. During the 30-minute reveal window, the miner pushes bundles to permitted validators. Scoring requires a finalized [quorum receipt](/docs/bittensor/commitments#receipts-and-recovery) before the window closes.
+The miner prepares plans 60 minutes before each deadline by default (`--lead-minutes` accepts 1–1440). Both rounds due at 13:00 UTC share one commitment. Restart with the same private state file to recover plans and salts. During the 30-minute reveal window, the miner pushes signed bundles directly to the configured voting validators. The [quorum receipt](/docs/bittensor/commitments#receipts-and-recovery) must be included before the window closes. The block may finalize later.
 
 ### Private assignments
 
@@ -67,11 +67,13 @@ Replace `--once` with `--submit` before the first seed to serve peers, sign evid
 
 Validators independently check reveals, market revisions and [settlement certificates](/docs/architecture/data#settlement-manifest). They replay eligible public schedules and update each mechanism’s weights from the 14-day window. Private assignments never enter these rankings.
 
-Upgrade all validators and replay tools to read [settlement packets](/docs/architecture/data#settlement-packets) before any validator publishes one. Older readers can miss finalized certificates.
+### Settlement and recovery
 
-Each failed proof retries independently after five minutes. Repeated failures double the delay up to an hour. A new input revision can proceed immediately. A missing finalized certificate in the local journal blocks that mechanism’s weight update until recovery. Preserve all three databases across restarts.
+Preserve the validator state, journal and market archive across restarts. The validator checks saved results against certified proofs. It can rebuild a missing result or repair inconsistent output when the certificate matches and the replay reproduces the certified digest. A conflicting certificate blocks reuse. A missing certified result blocks weight updates for the affected mechanism until the journal reconciles.
 
-Size `--workers` and `--solver-seconds` from measured memory and settlement times. The testnet validators use one solver worker each. On hosts with enough spare memory, install `deploy/testnet/systemd/validator-limits.conf` as a drop-in for each validator instance. It starts reclaiming memory at 1,792 MiB and caps each instance at 2,304 MiB. Leave miner limits unchanged.
+A failed proof retries independently after five minutes. Repeated failures double the delay up to an hour. A new input revision can proceed immediately. If configured peers cannot supply the seed quorum, the validator can recover an existing certificate but skips new proposals for that scenario. Other scenarios continue.
+
+Settlement proposals and certificates use separate [packets](/docs/architecture/data#settlement-packets) ordered by deadline. To preserve time for live receipts, the continuous validator defers new settlement transactions within 90 seconds of the next commit and weight updates within 180 seconds. Size `--workers` and `--solver-seconds` using measured memory and proof times.
 
 ## Local chain
 
@@ -112,30 +114,31 @@ uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" coverage \
 
 For pruned seeds, add `--archive-endpoint "$ARCHIVE_RPC"` with a historical testnet WSS endpoint. The audit reconstructs expected scenarios and compares certificates, plans and scores. Missing, void and unscored cases stay in the denominator. Any disagreement fails the audit. The [trial criteria](/docs/roadmap#testnet-acceptance-criteria) require 95% coverage, or 719 of 756 cases before public opt-ins.
 
-The [leaderboard](https://alken.web.app/network#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the full certified window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
+The [leaderboard](https://alken.web.app/network#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the scores and certificate references in that window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
 
 ## Compare strategies
 
-The dashboard publisher saves changes to public results under its `--history` directory. Compare the balanced selection policy with each fixed miner and the baseline on the same scenarios after all selected miners joined.
+The dashboard publisher saves changes to public results under its `--history` directory. Set `HISTORY` to that directory and supply the paths to both validators’ exported `results.json` files. Compare the balanced selection policy with each fixed miner and the baseline on the same scenarios after all selected miners joined.
 
 ```sh
-uv run python -m deploy.testnet.benchmark status.json --archive /var/lib/alken-dashboard
+curl -fsSL https://alken.web.app/network/status.json -o status.json
+uv run python -m deploy.testnet.benchmark status.json --archive "$HISTORY"
 uv run python -m deploy.testnet.defences status.json v1/results.json v2/results.json
 ```
 
 Only rankings recorded before commitment can influence selection. Missing evidence or an unavailable strategy falls back to the baseline. The report counts these fallbacks and compares total modeled profit separately for each currency. It identifies the best standalone alternative after the fact and repeats selection without the strongest fixed miner. A fallback tie gives no evidence of a network advantage.
 
-The second command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. A consistency check on exported results cannot authenticate chain signatures. Use the trial audit for that.
+The `defences` command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. Both the export comparison and the trial audit compare recorded results. The trial audit verifies the owner’s signed opt-in lists. Authenticating settlement votes separately requires checking the signatures, voter set and proposal references against finalized chain events.
 
 For the forecast miner, compare the original and revised flexible-load strategies on local snapshots of the miner and validator price archives.
 
 ```sh
 uv run python -m deploy.testnet.forecast_compare status.json \
-  --miner-archive m2.sqlite --validator-archive v1.sqlite \
-  --revised-from 2026-12-22T13:00:00Z
+  --miner-archive "$MINER_ARCHIVE" --validator-archive "$VALIDATOR_ARCHIVE" \
+  --revised-from "$FIRST_REVISED_COMMIT"
 ```
 
-Set the last argument to the first commitment using the revised strategy. The comparison selects prices observed before planning and reports any cases where the deployed strategy's modeled profit cannot be reproduced. A matching profit alone does not establish identical actions.
+Set `FIRST_REVISED_COMMIT` to the UTC timestamp of the first commitment using the revised strategy. The comparison selects prices observed before planning and reports any cases where the deployed strategy's modeled profit cannot be reproduced. A matching profit alone does not establish identical actions.
 
 ## Check a private delivery
 

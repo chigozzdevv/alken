@@ -104,4 +104,4 @@ H = SHA256( "alken/round/v1" || round || hotkey || canonical(bundle) || salt )
 }
 ```
 
-The reveal is served at `GET /v1/reveal/{round}` on the miner's endpoint, or pushed to `POST /v1/reveal` on a validator's. Requests and responses are signed with `btauth/1`.
+The continuous miner sends its reveal to `POST /v1/reveal` on each configured voting validator. The miner signs each request and the validator signs its reply using `btauth/1`. A signed acknowledgment confirms delivery to that validator. Scoring requires a [timely batch receipt](/docs/bittensor/commitments#receipts-and-recovery).
