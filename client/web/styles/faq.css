@@ -2,7 +2,7 @@
   display: grid;
   min-height: 100svh;
   padding-block: calc(var(--nav) + 56px) 56px;
-  background: #f2f2f2;
+  background: var(--panel);
 }
 
 .faq .wrap {
@@ -24,11 +24,11 @@
 
 .faq-list {
   grid-column: span 7;
-  border-top: 1px solid #ccc;
+  border-top: 1px solid var(--control-border);
 }
 
 .faq details {
-  border-bottom: 1px solid #ccc;
+  border-bottom: 1px solid var(--control-border);
 }
 
 .faq summary {

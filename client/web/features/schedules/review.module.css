@@ -6,6 +6,7 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
+  background: var(--panel);
   overflow: auto;
   overflow-wrap: anywhere;
 }

@@ -9,8 +9,22 @@
   max-height: calc(100dvh - 32px);
   padding: 0;
   color: var(--ink);
-  background: white;
-  border: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 22px 72px #0007;
+  overflow: hidden;
+}
+
+.dialog {
+  --edge: 26px;
+  width: min(572px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow:
     0 22px 72px #12182329,
@@ -25,7 +39,7 @@
 }
 
 .dialog::backdrop {
-  background: rgb(14 21 32 / 40%);
+  background: #0009;
 }
 
 @keyframes enter {
@@ -59,7 +73,7 @@
 
 .header button:hover {
   color: var(--ink);
-  background: #f2f4f7;
+  background: var(--control);
 }
 
 .dialog > :not(.header, .form) {
@@ -115,7 +129,7 @@
 }
 
 .dialog .content input[aria-invalid='true'] {
-  border-color: #aa352b;
+  border-color: var(--error);
 }
 
 .grid small {

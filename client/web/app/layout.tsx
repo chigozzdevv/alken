@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import '@/styles/base.css';
 
-export const viewport: Viewport = { themeColor: '#ffffff' };
+export const viewport: Viewport = { themeColor: '#090909' };
 
 export const metadata: Metadata = {
   title: { default: 'Alken · Energy Intelligence', template: '%s · Alken' },

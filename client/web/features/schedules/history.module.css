@@ -18,7 +18,7 @@
 }
 .tools b {
   background: var(--accent);
-  color: white;
+  color: var(--paper);
   border-radius: 50%;
   min-width: 19px;
   font-size: 12px;
@@ -115,7 +115,7 @@
   background: var(--accent);
 }
 .status[data-state='pending'] > span::before {
-  background: #ae650b;
+  background: var(--warning);
 }
 .list[data-results='true'] .status {
   grid-column: span 2;
@@ -132,7 +132,7 @@
   color: var(--accent);
 }
 .amount[data-sign='-1'] {
-  color: #aa3925;
+  color: var(--error);
 }
 .highlights {
   display: grid;

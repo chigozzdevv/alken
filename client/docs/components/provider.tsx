@@ -11,7 +11,11 @@ function DocsLink({ href, prefetch, ...props }: ComponentProps<'a'> & { prefetch
 
 export function Provider({ children }: { children: ReactNode }) {
   return (
-    <RootProvider components={{ Link: DocsLink }} search={{ SearchDialog }}>
+    <RootProvider
+      theme={{ defaultTheme: 'dark' }}
+      components={{ Link: DocsLink }}
+      search={{ SearchDialog }}
+    >
       {children}
     </RootProvider>
   );

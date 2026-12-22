@@ -91,9 +91,8 @@
 .workflow-example {
   grid-column: 7 / -1;
   --pad: clamp(26px, 3vw, 52px);
-  --accent: #1f2de6;
   color: var(--ink);
-  background: var(--paper);
+  background: var(--panel);
   border-radius: 10px;
   font-variant-numeric: tabular-nums;
   overflow: clip;
@@ -143,7 +142,7 @@
 
 .battery-level {
   height: clamp(44px, 4vw, 74px);
-  background: #e0e1e5;
+  background: var(--line);
   margin: 12px 0 25px;
   mask: repeating-linear-gradient(to right, black 0 calc(2.5% - 3px), transparent 0 2.5%);
 }

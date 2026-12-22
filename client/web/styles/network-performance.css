@@ -1,5 +1,5 @@
 .performance {
-  --blue: #1f2de6;
+  --blue: var(--accent);
   background: var(--paper);
   min-height: 100svh;
   display: grid;
@@ -47,7 +47,7 @@
   cursor: pointer;
   width: 100%;
   min-height: 44px;
-  border: 1px solid #cdcdcd;
+  border: 1px solid var(--control-border);
   border-radius: 5px;
   background: transparent;
   font-size: 15px;
@@ -143,10 +143,10 @@
   --mark: var(--blue);
 }
 .performance [data-outcome='tied'] {
-  --mark: #d9dbe2;
+  --mark: var(--line);
 }
 .performance [data-outcome='below'] {
-  --mark: #363742;
+  --mark: var(--ink);
 }
 
 .performance-key span::before {

@@ -7,7 +7,7 @@
   font-variant-numeric: tabular-nums;
 }
 .interval-chart {
-  --discharge: #b66a13;
+  --discharge: var(--warning);
 }
 .interval-heading,
 .power-key,
@@ -92,7 +92,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  border: 2px solid white;
+  border: 2px solid var(--panel);
   background: currentColor;
   box-shadow: 0 0 0 4px #2359c414;
 }
@@ -150,10 +150,10 @@
 .interval-details thead th {
   position: sticky;
   top: 0;
-  background: #f6f8fa;
+  background: var(--control);
 }
 .interval-details tbody tr:hover {
-  background: #f2f6fb;
+  background: var(--control);
 }
 .price-insights {
   display: grid;

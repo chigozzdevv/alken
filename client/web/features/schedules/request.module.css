@@ -68,8 +68,8 @@
 }
 .weekdays input:checked + span {
   color: var(--accent);
-  border-color: #aec6f6;
-  background: #eff5ff;
+  border-color: var(--accent);
+  background: var(--tint);
   font-weight: 600;
 }
 .weekdays input:is(:hover, :focus-visible) + span {

@@ -31,7 +31,7 @@
 }
 .plan-state {
   gap: 7px;
-  color: #244f9e;
+  color: var(--accent);
   font-weight: 540;
 }
 .plan-state::before {
@@ -42,7 +42,7 @@
   background: var(--accent);
 }
 .plan-meta time {
-  border-left: 1px solid #d3d8e0;
+  border-left: 1px solid var(--line);
   line-height: 1.05;
   padding-left: 13px;
 }
@@ -70,7 +70,7 @@
 .activity > .split .text {
   font-size: 13px;
   font-weight: 500;
-  color: #454f5d;
+  color: var(--dim);
   gap: 6px;
 }
 .overview-grid .text:hover,

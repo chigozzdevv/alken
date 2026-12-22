@@ -42,7 +42,7 @@ export function Chart({ values, label, unit, describe }: ChartProps) {
         )}
         <polyline
           fill="none"
-          stroke="#212121"
+          stroke="var(--ink)"
           strokeWidth="2.5"
           vectorEffect="non-scaling-stroke"
           points={values.map((v, i) => x(i) + ',' + y(v)).join(' ')}

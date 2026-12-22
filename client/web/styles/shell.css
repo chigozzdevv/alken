@@ -6,7 +6,7 @@
   grid-template-columns: var(--sidebar) minmax(0, 1fr);
 }
 .workspace > aside {
-  background: #f8f9fb;
+  background: var(--panel);
   border-right: 1px solid var(--line);
   color: var(--ink);
   position: sticky;
@@ -18,7 +18,7 @@
   flex-direction: column;
   gap: 24px;
   scrollbar-width: thin;
-  scrollbar-color: #c7cbd4 transparent;
+  scrollbar-color: var(--control-border) transparent;
 }
 .workspace-brand {
   display: flex;
@@ -48,7 +48,7 @@
   padding: 0 14px;
   font-size: 14px;
   font-weight: 470;
-  color: #485264;
+  color: var(--dim);
   letter-spacing: -0.014em;
   border-radius: 7px;
   transition:
@@ -65,14 +65,14 @@
 }
 .workspace > aside nav :is(a, button):hover {
   color: var(--ink);
-  background: #edf0f4;
+  background: var(--control);
 }
 .workspace > aside nav [aria-current='page'] {
-  background: white;
+  background: var(--control);
   color: var(--ink);
   font-weight: 580;
   box-shadow:
-    0 0 0 1px #e1e5eb,
+    0 0 0 1px var(--line),
     0 2px 3px #1f30400a;
 }
 .workspace > aside nav [aria-current='page'] svg {
@@ -140,7 +140,7 @@
   color: var(--ink);
 }
 .workspace-date button:hover {
-  background: #f2f4f6;
+  background: var(--control);
 }
 .workspace-profile {
   gap: 10px;
@@ -169,15 +169,15 @@
   font-style: normal;
   font-weight: 600;
   border-radius: 50%;
-  background: #e9effe;
-  color: #244599;
+  background: var(--tint);
+  color: var(--accent);
   width: 36px;
   height: 36px;
   flex-shrink: 0;
   transition: background-color 0.18s;
 }
 .workspace-profile:hover .workspace-initials {
-  background: #dbe7fd;
+  background: var(--control);
 }
 .workspace-scope {
   line-height: 44px;
@@ -236,7 +236,7 @@
     gap: 10px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    background: #fff;
+    background: var(--panel);
   }
   .workspace-brand {
     padding: 0;
