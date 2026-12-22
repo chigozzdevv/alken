@@ -1,5 +1,10 @@
 alken.144-91-113-54.sslip.io {
 	encode zstd gzip
+	@explorer path / /index.html
+	route @explorer {
+		rewrite * /network
+		redir https://alken.web.app{uri} 302
+	}
 	header /status.json Access-Control-Allow-Origin https://alken.web.app
 	header {
 		Cache-Control "no-cache"
