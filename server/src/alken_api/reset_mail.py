@@ -17,7 +17,8 @@ DELIVERY_ERRORS = (OSError, ValueError, MessageError, IndexError)
 
 def mail_path(kind, token):
     if kind == "reset":
-        return f"/recover#token={token}"
+        # A fragment alone can reuse the cached page that requested the reset.
+        return f"/recover?action=reset#token={token}"
     if kind == "confirm":
         return f"/confirm-notifications#token={token}"
     if kind == "invite":

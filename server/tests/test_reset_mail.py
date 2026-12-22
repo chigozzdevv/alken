@@ -42,7 +42,8 @@ class ResetMail(unittest.TestCase):
                 connection.login.assert_called_once_with("service", "test-password")
                 message = connection.send_message.call_args.args[0]
                 self.assertIn(
-                    "https://app.example.com/recover#token=" + token, message.get_content()
+                    "https://app.example.com/recover?action=reset#token=" + token,
+                    message.get_content(),
                 )
                 self.assertEqual(message["To"], "recipient@example.com")
                 self.assertNotIn(token, str(message.items()))

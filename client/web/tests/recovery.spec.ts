@@ -40,8 +40,10 @@ async function openLink(page: Page, link: string) {
   const url = new URL(link);
   expect(url.origin).toBe(new URL(page.url()).origin);
   const token = new URLSearchParams(url.hash.slice(1)).get('token')!;
-  await page.goto(link);
+  const response = await page.goto(link);
+  expect(response?.url()).toBe(url.origin + '/recover?action=reset');
   await expect(page.getByLabel('New password')).toBeVisible();
+  await expect(page.getByText('Use at least 8 characters.')).toBeVisible();
   await expect(page).toHaveURL(url.origin + '/recover');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
   expect(await page.content()).not.toContain(token);
