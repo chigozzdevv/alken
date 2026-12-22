@@ -3,11 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Alken</title>
+  <title>Network · Alken</title>
   <meta name="site-kind" content="software">
   <meta name="page-type" content="software">
-  <meta name="description" content="A Bittensor subnet where miners compete to schedule batteries, power plants and flexible loads, scored against real market prices.">
-  <meta property="og:title" content="Alken">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Explore Alken's Bittensor testnet. Compare miner scores, review schedule results and see which electricity markets the validators have scored.">
+  <meta property="og:title" content="Alken network">
+  <meta property="og:description" content="Miner rankings and certified electricity schedules from Alken's Bittensor testnet.">
+  <meta property="og:type" content="website">
   <link rel="icon" href="assets/favicon.svg">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
@@ -17,93 +20,122 @@
   <a href="#main" class="skip">Skip to results</a>
   <header>
     <div class="wrap bar">
-      <a href="/" class="brand"><img src="assets/alken.svg" width="100" height="28" alt="Alken"></a>
-      <nav aria-label="Testnet">
+      <a href="/" class="brand"><img src="assets/alken.svg" width="88" height="25" alt="Alken"></a>
+      <nav aria-label="Network">
+        <a href="#coverage">Coverage</a>
         <a href="#leaderboard">Leaderboard</a>
         <a href="#evaluations">Results</a>
         <a href="#participants">Participants</a>
-        <a href="#coverage">Coverage</a>
       </nav>
-      <a id="block" href="status.json">Subnet 713</a>
+      <a id="block" href="status.json" target="_blank" rel="noopener" title="View finalized chain snapshot">Testnet snapshot</a>
     </div>
   </header>
   <main id="main" class="wrap">
-    <noscript>Enable JavaScript to inspect the live testnet.</noscript>
-    <section id="testnet">
-      <div class="headline" data-enter>
-        <div>
-          <div class="kicker">Bittensor public testnet · Subnet 713</div>
-          <h1>Competition status</h1>
-          <p id="period">Reading finalized chain data…</p>
-        </div>
-        <a class="evidence" href="status.json" target="_blank" rel="noopener">View chain snapshot <img src="assets/arrow-up-right.svg" width="17" height="17" alt=""></a>
+    <div class="headline" data-enter>
+      <div>
+        <h1>Competition status</h1>
+        <p id="period">Bittensor testnet · Subnet 713</p>
       </div>
-      <p id="fresh" class="notice" role="status"></p>
-      <div id="network" hidden>
-        <dl id="totals"></dl>
-        <section id="activity" hidden>
-          <strong id="window"></strong>
-          <p id="deadline"></p>
-          <p id="scoring"></p>
-        </section>
-        <section id="leaderboard" aria-labelledby="leader-title">
-          <div class="case-head">
-            <h2 id="leader-title">Miner leaderboard</h2>
-            <div class="switch" role="group" aria-label="Competition">
-              <button data-product="day-ahead" aria-pressed="true">Day-ahead</button>
-              <button data-product="real-time" aria-pressed="false">Real-time</button>
-            </div>
+      <dl id="totals"></dl>
+    </div>
+    <noscript>Enable JavaScript to view the latest scores.</noscript>
+    <div id="notice" role="status">
+      <span id="fresh"></span>
+      <button id="retry" hidden>Retry</button>
+    </div>
+    <div id="network" hidden>
+      <div class="overview">
+        <section id="coverage" aria-labelledby="coverage-title">
+          <div class="heading">
+            <h2 id="coverage-title">Scoring coverage</h2>
+            <span id="rate"></span>
           </div>
-          <p id="standing" aria-live="polite"></p>
-          <div id="board" hidden>
-            <div class="tablewrap" tabindex="0" role="region" aria-label="Miner results for the last 14 operating days">
-              <table class="rank-table">
-                <thead><tr><th>Miner</th><th>Accepted</th><th>Beat benchmark</th><th>Active days</th><th>Score</th><th>Eligibility</th></tr></thead>
-                <tbody id="ranking"></tbody>
+          <p id="agreement"></p>
+          <div id="matrix" hidden>
+            <div class="tablewrap" tabindex="0" role="region" aria-label="Daily results by market">
+              <table class="heatmap" aria-label="Scenarios scored by both validators by operating day">
+                <thead id="calendar"></thead>
+                <tbody id="progress"></tbody>
               </table>
             </div>
+            <div class="legend">
+              <span class="complete">All due scored</span>
+              <span class="partial">Partial</span>
+              <span class="unscored">Unscored</span>
+              <span class="upcoming">None due</span>
+            </div>
+          </div>
+        </section>
+        <section id="activity" aria-labelledby="activity-title">
+          <h2 id="activity-title">Round activity</h2>
+          <p id="window"></p>
+          <dl id="deadlines" class="pairs"></dl>
+        </section>
+      </div>
+
+      <section id="leaderboard" aria-labelledby="leader-title">
+        <div class="heading">
+          <h2 id="leader-title">Miner leaderboard</h2>
+          <div class="switch" role="group" aria-label="Competition">
+            <button data-product="day-ahead" aria-pressed="true">Day-ahead</button>
+            <button data-product="real-time" aria-pressed="false">Real-time</button>
+          </div>
+        </div>
+        <p id="standing" aria-live="polite"></p>
+        <div id="board" hidden>
+          <table class="rank-table" aria-label="Miner standings over the last 14 operating days">
+            <thead><tr><th>Miner</th><th>Score</th><th>Beat baseline</th><th>Accepted plans</th><th>Active days</th><th>Public ranking</th></tr></thead>
+            <tbody id="ranking"></tbody>
+          </table>
+          <details class="info">
+            <summary>How ranking works</summary>
+            <p>Miners commit schedules before prices are known. Validators compare each plan with the baseline at published prices. The score measures the share of possible improvement captured. Losses and missed submissions reduce it.</p>
+            <p>Each miner needs valid plans for at least 95% of cases since registration in this window, with opportunities on at least two active days. Only positive scores earn weight. Tied scores share a rank, and similar schedules share credit. Private schedules require <a href="https://alken.web.app/docs/architecture/api#customer-qualification">separate planner qualification</a>.</p>
+            <h3>Market and asset thresholds</h3>
+            <p>A group needs at least 10 cases with room for improvement. The combined opportunity must reach 1% of the sum of absolute best achievable profits. Counts below cover all miners in this competition.</p>
             <div class="groups" id="groups"></div>
-            <details>
-              <summary>When can miners qualify?</summary>
-              <p>Each market and asset type needs 10 cases where a better schedule could beat the benchmark. The combined improvement available must reach 1% of the absolute value of the best achievable results. The bars show progress toward 10 cases.</p>
-              <p>Each miner’s count starts with the first submission deadline after registration. Miners must submit valid plans for at least 95% of their cases and on two days with room for improvement. Only positive scores earn weight. Similar schedules share credit. Tied scores share a rank. Results here cover public benchmark cases over the last 14 days. The participant table shows actual chain incentives.</p>
-            </details>
+          </details>
+        </div>
+      </section>
+
+      <section id="evaluations" aria-labelledby="results-title">
+        <div class="heading">
+          <h2 id="results-title">Schedule results</h2>
+          <div class="filters">
+            <label>Operating day<span class="picker"><select id="day"></select></span></label>
+            <label>Market and product<span class="picker"><select id="round"></select></span></label>
           </div>
-        </section>
-        <section id="evaluations" class="participants" hidden>
-          <div class="case-head">
-            <h2>Schedule results</h2>
-            <label for="round">Operating day and market
-              <select id="round"></select>
-            </label>
-          </div>
-          <p id="origin"></p>
-          <div id="cases"></div>
-        </section>
-        <section id="participants" class="participants">
-          <h2>Validators and miners</h2>
-          <p>The trial validators and miners share one server in France.</p>
-          <div class="tablewrap" tabindex="0" role="region" aria-label="Scroll to inspect participant observations">
-            <table>
-              <thead><tr><th>UID</th><th>Role</th><th>Worker</th><th>Permit</th><th>Commit block</th><th>Incentive</th><th>Alpha stake</th><th>Hotkey</th></tr></thead>
-              <tbody id="members"></tbody>
-            </table>
-          </div>
+        </div>
+        <p id="origin"></p>
+        <div id="cases"></div>
+      </section>
+
+      <section id="participants" aria-labelledby="participants-title">
+        <h2 id="participants-title">Validators and miners</h2>
+        <p>Both validators and all miners share one host. The scores measure agreement under this setup.</p>
+        <table class="members" aria-label="Participants at the last finalized block">
+          <thead><tr><th>Participant</th><th>Worker</th><th>Permit</th><th>Commit block</th><th>Incentive</th><th>Alpha stake</th><th>Hotkey</th></tr></thead>
+          <tbody id="members"></tbody>
+        </table>
+        <details class="info">
+          <summary>Emissions and miner rewards</summary>
           <p id="activation"></p>
           <p id="weightStatus"></p>
           <p id="credit"></p>
-        </section>
-        <h2 id="coverage">Scenarios scored by both validators</h2>
-        <div id="progress"></div>
-        <p id="agreement"></p>
-        <details>
-          <summary>How do miners earn rewards?</summary>
-          <p>Miners commit schedules before prices are known. Validators check timely reveals, score them against official prices and compare signed results. The copier tests a stolen commitment, the clone repeats a strategy and the late miner withholds its reveal.</p>
-          <p>Each mechanism ranks performance over a rolling 14-day window. A miner needs two active days, enough scored scenarios and positive improvement. The chain snapshot reports active weights, incentives and stake. A stake balance alone cannot establish that a miner earned a reward.</p>
+          <p>The copier submits another miner’s commitment. The clone repeats a strategy. The late miner withholds its reveal. These roles test how the network handles duplicates and missed submissions.</p>
         </details>
-      </div>
-    </section>
+        <details class="info">
+          <summary>How coverage is measured</summary>
+          <p id="target"></p>
+          <p>Each cell counts scenarios for the operating day. A result counts when both validators report the same certified score. Due scenarios without a matched result stay in the total, including those that could not be scored.</p>
+        </details>
+      </section>
+    </div>
   </main>
-  <footer class="wrap"><span>Alken</span><a href="status.json">View testnet data <img src="assets/arrow-up-right.svg" width="16" height="16" alt=""></a></footer>
+  <footer class="wrap">
+    <span>Contains BMRS data © Elexon Limited copyright and database right 2026.</span>
+    <a href="https://alken.web.app/docs/architecture/scoring">Scoring rules</a>
+    <a class="evidence" href="status.json" target="_blank" rel="noopener">View chain snapshot <img src="assets/arrow-up-right.svg" width="16" height="16" alt=""></a>
+  </footer>
 </body>
 </html>
