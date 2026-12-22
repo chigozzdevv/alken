@@ -4,6 +4,10 @@
   font-weight: 200 800;
   font-display: swap;
 }
+html:has(main > .hero) {
+  background: #101010;
+  overscroll-behavior-y: none;
+}
 .hero h1,
 .coverage h2,
 .intro :is(h1, h2) {
@@ -119,6 +123,8 @@
   text-underline-offset: 5px;
 }
 .intro p {
+  color: var(--dim);
+  max-width: 54ch;
   font-size: clamp(16px, 1.24vw, 20px);
   line-height: 1.55;
   letter-spacing: -0.016em;
@@ -131,8 +137,27 @@
 .topbar + .intro {
   padding-top: calc(var(--nav) + 8vh);
 }
-.intro > p {
-  color: var(--dim);
+.intro h1 {
+  font-size: clamp(42px, 5vw, 82px);
+  line-height: 1.1;
+  letter-spacing: -0.06em;
+  font-weight: 550;
+}
+.intro-image {
+  width: 100%;
+  height: clamp(240px, 46vw, 640px);
+  object-fit: cover;
+  object-position: 75% center;
+}
+.intro {
+  display: grid;
+  align-items: center;
+  gap: clamp(36px, 5vw, 90px);
+}
+@media (min-width: 921px) {
+  .intro {
+    grid-template-columns: 1fr 1.05fr;
+  }
 }
 @media (max-width: 920px) {
   .hero::before {
