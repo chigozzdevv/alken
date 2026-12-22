@@ -29,6 +29,10 @@
         ]
       },
       {
+        "regex": "^/(login|signup|recover|join|confirm-notifications)(\\.html)?$",
+        "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+      },
+      {
         "source": "/api/search",
         "headers": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }]
       },

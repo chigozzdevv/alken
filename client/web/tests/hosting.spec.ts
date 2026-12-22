@@ -8,6 +8,14 @@ test.skip(
 
 const api = 'http://localhost:3345/customer';
 
+test('account forms load the current password policy on each visit', async ({ request }) => {
+  for (const path of ['/recover', '/signup', '/login', '/join', '/confirm-notifications']) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()['cache-control'], path).toContain('no-store');
+  }
+});
+
 test('old public links open the shared network and homepage sections', async ({ page }) => {
   await page.goto('/solutions');
   await expect(page).toHaveURL(/\/#solutions$/);
