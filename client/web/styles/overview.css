@@ -102,6 +102,10 @@
   grid-area: 1 / 1;
   min-width: 0;
 }
+.workspace .market-glance h2 label {
+  font: inherit;
+  cursor: pointer;
+}
 .market-glance .market-picker {
   position: relative;
   min-width: 0;

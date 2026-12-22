@@ -22,8 +22,8 @@ test('overview separates portfolio outcomes from published market data', async (
   await expect(page.getByText('Save your recovery code')).toHaveCount(0);
   await expect(page.locator('.workspace-body header')).not.toContainText('North Energy');
   await expect(page.locator('.workspace-profile')).toContainText('Amina Bello');
-  await expect(page.getByLabel('Overview market')).toHaveCSS('padding-right', '40px');
-  await expect(page.getByLabel('Overview market')).toHaveCSS('padding-left', '42px');
+  await expect(page.getByLabel('Market prices')).toHaveCSS('padding-right', '40px');
+  await expect(page.getByLabel('Market prices')).toHaveCSS('padding-left', '42px');
   await expect(page.getByRole('heading', { name: 'Add your first asset' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Register asset' })).toHaveAttribute(
     'href',
@@ -33,7 +33,7 @@ test('overview separates portfolio outcomes from published market data', async (
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(sidebar.getByRole('link', { name: 'Assets' })).toBeVisible();
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
-  await expect(page.getByRole('combobox', { name: 'Overview market' })).toHaveValue('caiso');
+  await expect(page.getByRole('combobox', { name: 'Market prices' })).toHaveValue('caiso');
   await expect(page.getByRole('link', { name: 'Explore prices' })).toBeVisible();
   await expect(page.locator('.market-glance')).not.toContainText('Loading…');
   const report = await page

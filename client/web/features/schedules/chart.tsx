@@ -127,7 +127,7 @@ export function IntervalChart({
   return (
     <div className="interval-chart">
       <div className="interval-heading">
-        <b>{label}</b>
+        <label htmlFor={gradient + '-interval'}>{label}</label>
         <output aria-live="off">{reading}</output>
       </div>
       <div className="interval-plot">
@@ -186,6 +186,7 @@ export function IntervalChart({
               aria-hidden
             />
             <input
+              id={gradient + '-interval'}
               type="range"
               min={0}
               max={count - 1}

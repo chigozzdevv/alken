@@ -34,13 +34,15 @@ export function MarketOverview({
   return (
     <section className="market-glance">
       <div className="split">
-        <h2>Electricity prices</h2>
+        <h2>
+          <label htmlFor="overview-market">Market prices</label>
+        </h2>
         <div className="market-picker">
           {region && (
             <img alt="" src={'/coverage/' + region.flag + '.svg'} width={20} height={14} />
           )}
           <select
-            aria-label="Overview market"
+            id="overview-market"
             value={market.market}
             onChange={(e) => {
               const next = markets.find((m) => m.market === e.target.value)!;
