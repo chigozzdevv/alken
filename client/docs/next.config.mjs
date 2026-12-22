@@ -6,6 +6,7 @@ const withMDX = createMDX();
 const config = {
   transpilePackages: ['@alken/ui'],
   output: 'export',
+  assetPrefix: process.env.ALKEN_HOSTING === '1' ? '/docs' : '',
   reactStrictMode: true,
   devIndicators: false,
   agentRules: false,

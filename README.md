@@ -2,7 +2,7 @@
 
 Alken is a Bittensor subnet for electricity scheduling. Miners commit schedules for batteries, renewable plants with storage and flexible loads before market prices are known. Validators check operating limits and use published prices to [score each plan’s gain or loss](alken.md#12-scoring) against a historical baseline.
 
-[Customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) · [Documentation](https://aiken-hq.web.app/docs) · [Protocol and economics](alken.md) · [Live leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) · [Testnet data](https://alken.144-91-113-54.sslip.io/status.json)
+[Website](https://alken.web.app/) · [Customer workspace](https://alken.web.app/dashboard) · [Documentation](https://alken.web.app/docs) · [Protocol and economics](alken.md) · [Live leaderboard](https://alken.web.app/network#leaderboard) · [Testnet data](https://alken.144-91-113-54.sslip.io/status.json)
 
 ## Run locally
 
@@ -36,6 +36,7 @@ curl -fsS https://alken.144-91-113-54.sslip.io/status.json | uv run python -m de
 | Run a miner or validator | [Node setup and local chain](client/docs/content/docs/bittensor/operators.mdx) |
 | Find the SDK, services and client | [Repository layout](alken.md#20-folder-structure) |
 | Run checks | `make test` for Python tests or `make verify` to include lint, type checks and both site builds |
+| Build the public website and docs together | `pnpm build:hosting` exports the Firebase site to `.firebase/alken` |
 | Preview the docs alongside the app | `pnpm --filter @alken/docs dev --port 3001` |
 
 Keep credentials, wallet keys and private asset data out of version control.

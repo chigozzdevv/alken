@@ -1,11 +1,33 @@
 {
   "hosting": {
-    "site": "aiken-hq",
-    "public": "client/docs/out",
+    "site": "alken",
+    "public": ".firebase/alken",
     "cleanUrls": true,
     "trailingSlash": false,
-    "ignore": ["firebase.json", "**/.*"],
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.map"],
+    "redirects": [
+      {
+        "regex": "^/(login|signup|join|recover|confirm-notifications|dashboard(/.*)?)$",
+        "destination": "https://alken-app.144-91-113-54.sslip.io/:1",
+        "type": 302
+      },
+      { "source": "/network/index.html", "destination": "/network", "type": 302 },
+      { "source": "/leaderboard", "destination": "/network#leaderboard", "type": 302 },
+      {
+        "source": "/network/status.json",
+        "destination": "https://alken.144-91-113-54.sslip.io/status.json",
+        "type": 302
+      }
+    ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Content-Security-Policy", "value": "base-uri 'self'; frame-ancestors 'none'; object-src 'none'" }
+        ]
+      },
       {
         "source": "/api/search",
         "headers": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }]
@@ -13,6 +35,14 @@
       {
         "source": "/_next/static/**",
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      },
+      {
+        "source": "/docs/_next/static/**",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      },
+      {
+        "source": "/coverage/earth.json",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
       }
     ]
   }

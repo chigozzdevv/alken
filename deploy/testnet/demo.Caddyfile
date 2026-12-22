@@ -1,5 +1,6 @@
 alken.144-91-113-54.sslip.io {
 	encode zstd gzip
+	header /status.json Access-Control-Allow-Origin https://alken.web.app
 	header {
 		Cache-Control "no-cache"
 		X-Content-Type-Options nosniff

@@ -5,10 +5,10 @@ import { AssetDetails } from '@/features/assets/asset-details';
 import { Chart } from '@/features/schedules/chart';
 import { ProfitComparison } from '@/features/schedules/profit-comparison';
 import { money, regions } from '@/lib/catalog';
-import { storage } from './schedules.json';
+import schedules from './schedules.json';
 import '@/styles/how-it-works.css';
 
-const { asset, outcome, scenario, powerMw } = storage;
+const { asset, outcome, scenario, powerMw } = schedules.storage;
 const [day, , market] = scenario.split('/');
 const region = regions.find((item) => item.id === market);
 const operatingDay = new Date(day).toLocaleDateString('en-GB', {

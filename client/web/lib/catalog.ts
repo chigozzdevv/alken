@@ -1,5 +1,5 @@
-export const docs = process.env.NEXT_PUBLIC_DOCS_URL || 'https://aiken-hq.web.app/docs';
-export const network = '/network/index.html';
+export const docs = process.env.NEXT_PUBLIC_DOCS_URL || 'https://alken.web.app/docs';
+export const network = process.env.NEXT_PUBLIC_NETWORK_URL || '/network/index.html';
 export const audiences = [
   {
     name: 'Data Centers',

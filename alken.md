@@ -2,7 +2,7 @@
 
 Alken is a Bittensor subnet where miners compete to write the daily operating plan for flexible energy assets: batteries, solar and wind plants with batteries, and flexible loads such as data centers. Miners commit public schedules before prices are known. Validators check timely reveals and compare feasible plans against a baseline and the best plan in hindsight. Customers can authorize automatic private selection using separate checks for reliability and downside. The customer service delivers the same feasible plan or conditional producer policy that it later evaluates.
 
-Read the documentation at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). The repository includes the miner, validator, market adapters, customer service, and [live competition dashboard](https://alken.144-91-113-54.sslip.io/#leaderboard). The six-market trial runs on Bittensor testnet subnet 713. See [Roadmap](#27-roadmap) for where it stands.
+Read the documentation at [alken.web.app/docs](https://alken.web.app/docs). The repository includes the miner, validator, market adapters, customer service, and [live competition dashboard](https://alken.web.app/network#leaderboard). The six-market trial runs on Bittensor testnet subnet 713. See [Roadmap](#27-roadmap) for where it stands.
 
 ## Contents
 
@@ -34,7 +34,7 @@ Read the documentation at [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs)
 
 **New loads need plans too.** Texas is studying about 474 GW of large-load connection requests, about 90% of them data centers. Most of these loads have no trading desk of their own.
 
-Sources for every figure are on the [docs Sources page](https://aiken-hq.web.app/docs/reference/sources).
+Sources for every figure are on the [docs Sources page](https://alken.web.app/docs/reference/sources).
 
 ### 2. Electricity markets in plain words
 
@@ -894,7 +894,7 @@ The `selection` record identifies the applied policy and risk settings. For a se
 
 **Pilot usage.** The free pilot tracks active registered MW by asset type. Monthly fees per registered MW and alpha purchases are proposed commercial steps. No payment, invoice or token purchase runs in this service.
 
-The [customer workspace](https://alken-app.144-91-113-54.sslip.io/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. Totals cover all pages in the selected period. Each currency is reported separately alongside counts of pending and unavailable comparisons. Loads show estimated electricity costs and savings. Producers can compare the requested and modeled battery actions. The CSV contains interval boundaries in UTC.
+The [customer workspace](https://alken.web.app/dashboard) shows published prices, registered capacity and recent schedules. Schedule intervals use market time and include UTC offsets so repeated hours remain distinct. Results show modeled gains and losses against the historical baseline. Totals cover all pages in the selected period. Each currency is reported separately alongside counts of pending and unavailable comparisons. Loads show estimated electricity costs and savings. Producers can compare the requested and modeled battery actions. The CSV contains interval boundaries in UTC.
 
 Only an owner signed in to the workspace can consent to publication. Viewers can inspect schedules and results without receiving private operating inputs. A one-day request overrides a recurring rule for that date. Editing, pausing or removing a rule preserves manual overrides and schedules past their deadline. The server rejects stale replacements so concurrent edits require a fresh review.
 
@@ -1113,7 +1113,7 @@ The currency rates only convert the asset ranges (such as wear cost) into each m
 
 ### 30. Sources
 
-- **Alken docs:** [aiken-hq.web.app/docs](https://aiken-hq.web.app/docs). Every figure in this file is sourced on the [Sources page](https://aiken-hq.web.app/docs/reference/sources).
+- **Alken docs:** [alken.web.app/docs](https://alken.web.app/docs). Every figure in this file is sourced on the [Sources page](https://alken.web.app/docs/reference/sources).
 - **Market data:** [ERCOT](https://www.ercot.com), [CAISO](https://www.caiso.com), [PJM Data Miner 2](https://dataminer2.pjm.com), [MISO](https://www.misoenergy.org), [SPP](https://www.spp.org), [NYISO](https://www.nyiso.com), [ISO-NE](https://www.iso-ne.com), [IESO](https://www.ieso.ca), [AEMO (NEM and WEM)](https://www.aemo.com.au), [Elexon BMRS (GB)](https://bmrs.elexon.co.uk)
 - **Bittensor:** [Bittensor documentation](https://docs.learnbittensor.org)
 - **Tools:** [HiGHS](https://highs.dev), [uv](https://docs.astral.sh/uv/), [Fumadocs](https://fumadocs.dev)

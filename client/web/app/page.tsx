@@ -13,6 +13,7 @@ import '@/styles/landing.css';
 export const revalidate = 60;
 
 async function initialPerformance() {
+  if (process.env.ALKEN_HOSTING === '1') return undefined;
   try {
     const response = await fetch(`${process.env.ALKEN_NETWORK_ORIGIN}/status.json`, {
       next: { revalidate },

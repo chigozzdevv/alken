@@ -26,7 +26,7 @@ The local API listens at `http://127.0.0.1:8080`. Send JSON over HTTPS for remot
 
 Open the emailed invitation to join a team. Supply its single-use token as `invitation` in place of `organization` at signup or login. Use the invited address. New members join the inviting organization directly. Signed-in recipients can also use `/v1/team/accept`.
 
-Choose [Forgot password](https://alken-app.144-91-113-54.sslip.io/recover) or **Settings → Profile → Send reset link**. The newest email link works once and expires 30 minutes after the request. The workspace reads the token from the URL fragment and removes it from the address bar. Changing the password revokes all sessions and reset links for that user. Log in again with the new password.
+Choose [Forgot password](https://alken.web.app/recover) or **Settings → Profile → Send reset link**. The newest email link works once and expires 30 minutes after the request. The workspace reads the token from the URL fragment and removes it from the address bar. Changing the password revokes all sessions and reset links for that user. Log in again with the new password.
 
 An invalid, expired or used link returns `400`. Wait before retrying a rate-limited request (`429`). If email delivery is unconfigured or the queue is full, the request returns `503`.
 
@@ -253,7 +253,7 @@ The following excerpt shows the first three hourly intervals. Full responses inc
 
 ## Delivery notifications
 
-Open [Notifications](https://alken-app.144-91-113-54.sslip.io/dashboard/notifications) to receive updates when a schedule is ready or unavailable. You can use both channels together. If you belong to multiple organizations, select the right one under **Settings → Organization** first.
+Open [Notifications](https://alken.web.app/dashboard/notifications) to receive updates when a schedule is ready or unavailable. You can use both channels together. If you belong to multiple organizations, select the right one under **Settings → Organization** first.
 
 **Email.** Choose **Enable email** and confirm the link sent to your account within 30 minutes. Each membership has its own preference, including viewer memberships. Only new deliveries after confirmation trigger an email. Choose **Turn off email** to cancel future and queued alerts.
 

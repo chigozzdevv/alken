@@ -271,7 +271,7 @@ function renderNetwork() {
 
 async function refresh() {
   try {
-    live = await readFile('status.json');
+    live = await readFile($('block').href);
   } catch {
     $('block').classList.remove('fresh');
   }

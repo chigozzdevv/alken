@@ -112,7 +112,7 @@ uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" coverage \
 
 For pruned seeds, add `--archive-endpoint "$ARCHIVE_RPC"` with a historical testnet WSS endpoint. The audit reconstructs expected scenarios and compares certificates, plans and scores. Missing, void and unscored cases stay in the denominator. Any disagreement fails the audit. The [trial criteria](/docs/roadmap#testnet-acceptance-criteria) require 95% coverage, or 719 of 756 cases before public opt-ins.
 
-The [leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the full certified window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
+The [leaderboard](https://alken.web.app/network#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the full certified window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
 
 ## Compare strategies
 
