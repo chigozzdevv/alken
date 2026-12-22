@@ -69,6 +69,12 @@ uv run python -m alken.markets.collect --archive .alken/prices.sqlite --through 
 
 Rerun the collector to retry missing reports. Use `--refresh` to check for newer editions or `--miso-week YYYY-MM-DD` to import MISO’s final weekly report by publication date. Some operators retain preliminary reports for only a few days.
 
+For a scheduled repair, use `--repair-miso` with the last operating day and the number of days to check. The collector retrieves only published weeks containing gaps, checks all seven days and saves missing days at their actual retrieval time. Rerunning the command skips complete days. This makes late reports available for historical replay without changing certified results.
+
+```sh
+uv run python -m alken.markets.collect --archive .alken/prices.sqlite --through "$DAY" --days 14 --repair-miso
+```
+
 To compare five miner strategies locally, run the competition against the archive.
 
 ```sh

@@ -4,9 +4,10 @@ import argparse
 import csv
 import io
 import json
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 from alken.rounds import ACTIVE_LOCATIONS, MARKETS, as_day, on
@@ -14,7 +15,7 @@ from alken.rounds import ACTIVE_LOCATIONS, MARKETS, as_day, on
 from . import Archive
 
 
-def miso_week(archive, published, body):
+def miso_week(archive, published, body, *, selected=None):
     """Stream MISO's weekly zip, keeping only the configured hub."""
     from . import normalized
 
@@ -43,7 +44,30 @@ def miso_week(archive, published, body):
     return [
         archive._record("miso", "real-time", day, location, "price", rows, sources)
         for day, rows in days.items()
+        if selected is None or day in selected
     ]
+
+
+def repair_miso(archive, through, days, today):
+    """Import missing historical days only, using each published weekly file at most once."""
+    from .international import download
+
+    location = ACTIVE_LOCATIONS["miso"]
+    weeks = defaultdict(set)
+    for offset in range(days):
+        day = through - timedelta(days=offset)
+        published = day + timedelta(days=14 - day.weekday())
+        if published <= today and not archive.latest(f"miso/real-time/{location}/price/{day}"):
+            weeks[published].add(day)
+    pending = []
+    for published, missing in weeks.items():
+        url = f"https://docs.misoenergy.org/marketreports/{published:%Y%m%d}_5MIN_LMP.zip"
+        try:
+            yield from miso_week(archive, published, download(url), selected=missing)
+        except (OSError, BadZipFile, KeyError, ValueError, csv.Error, IndexError) as exc:
+            pending.append(f"{published} ({type(exc).__name__})")
+    if pending:
+        raise ValueError("MISO weekly reports unavailable or incomplete: " + ", ".join(pending))
 
 
 def collect(archive, day, days, *, refresh=False, exclude=()):
@@ -88,13 +112,29 @@ def main():
     parser.add_argument("--days", type=int, default=1)
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument(
+        "--repair-miso",
+        action="store_true",
+        help="Only recover missing days from published MISO weeks",
+    )
+    parser.add_argument(
         "--miso-week", type=as_day, help="Also collect a finalized MISO report by publication date"
     )
     args = parser.parse_args()
     if args.days < 1:
         parser.error("--days must be positive")
+    if args.repair_miso and (args.refresh or args.miso_week):
+        parser.error("--repair-miso cannot refresh or replace existing observations")
     failed = False
     archive = Archive(args.archive)
+    if args.repair_miso:
+        today = datetime.now(ZoneInfo(MARKETS["miso"].timezone)).date()
+        try:
+            for item in repair_miso(archive, args.through, args.days, today):
+                print(json.dumps({"series": [item["series"]], "status": "recovered"}))
+        except ValueError as exc:
+            print(json.dumps({"status": "unavailable", "reason": str(exc)}))
+            return 1
+        return 0
     if args.miso_week:
         from .international import download
 

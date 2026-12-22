@@ -77,7 +77,7 @@ class MarketTests(unittest.TestCase):
     def test_miso_week_contains_seven_complete_days_for_the_active_hub(self):
         import io
         from zipfile import ZipFile
-        from alken.markets.collect import miso_week
+        from alken.markets.collect import miso_week, repair_miso
 
         published = date(2026, 12, 7)
         header = "Five Minute Real-Time LMPs\nPublished Date 12/07/2026\nMarket Dates\n\nMKTHOUR_EST,PNODENAME,LMP,CON_LMP,LOSS_LMP\n"
@@ -100,6 +100,31 @@ class MarketTests(unittest.TestCase):
             result = miso_week(archive, published, body(rows))
             self.assertEqual([x["intervals"] for x in result], [288] * 7)
             self.assertEqual(len({x["sources"][0]["sha256"] for x in result}), 1)
+
+            history = Archive(Path(tmp) / "history.sqlite")
+            sunday = date(2026, 11, 29)
+            monday = date(2026, 11, 23)
+            (original,) = miso_week(history, published, body(rows), selected={monday})
+            with patch.object(international, "download", return_value=body(rows)) as fetch:
+                self.assertFalse(
+                    list(repair_miso(history, sunday, 7, published - timedelta(days=1)))
+                )
+                fetch.assert_not_called()
+                recovered = list(repair_miso(history, sunday + timedelta(days=1), 8, published))
+                self.assertEqual(len(recovered), 6)
+                self.assertTrue(recovered[-1]["series"].endswith(str(sunday)))
+                self.assertEqual(
+                    history.latest(original["series"])["observed_at"], original["observed_at"]
+                )
+                self.assertFalse(list(repair_miso(history, sunday, 7, published)))
+                fetch.assert_called_once_with(
+                    "https://docs.misoenergy.org/marketreports/20261207_5MIN_LMP.zip"
+                )
+            retry = Archive(Path(tmp) / "retry.sqlite")
+            with patch.object(international, "download", side_effect=[OSError(), body(rows)]):
+                with self.assertRaisesRegex(ValueError, "2026-12-14"):
+                    list(repair_miso(retry, sunday + timedelta(days=1), 2, date(2026, 12, 14)))
+                self.assertEqual(retry.latest(recovered[-1]["series"])["intervals"], 288)
 
     def test_forecast_filters_late_revisions_and_future_prices(self):
         from alken.forecast import storage_plan
