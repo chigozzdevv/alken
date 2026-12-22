@@ -5,11 +5,12 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from alken.chain.committee import ENROLLED
 from alken.chain.evidence import Event, Pending, RoundContext
 from alken.chain.signing import ReplayKey
+from alken.evaluation import Journal
 from alken.markets import Archive
 from alken.rounds import on
 from miner.runner import load_planner
@@ -18,12 +19,74 @@ from deploy.testnet.runtime import (
     EXTRA_ROLES,
     NODES,
     TrialMiner,
+    WorkerStatus,
     check_seed,
     extra_participants,
     planner_spec,
     registered,
     snapshot,
 )
+from deploy.testnet.status import TESTNET_GENESIS
+
+
+class StatusTests(unittest.TestCase):
+    def test_progress_requires_work_and_completion_flushes_the_current_journal(self):
+        day = on("2026-12-16")[0].day
+        with tempfile.TemporaryDirectory() as tmp, patch("deploy.testnet.runtime.time") as clock:
+            directory = Path(tmp)
+            path = Journal(directory / "journal.sqlite").path
+            status = WorkerStatus("v1", directory, day, day, path)
+            clock.monotonic.return_value = clock.time.return_value = 100
+            status.progress(21)
+            report = json.loads(status.path.read_text())
+            self.assertTrue(report["inCycle"])
+            self.assertEqual(report["scores"], {})
+            clock.monotonic.return_value = clock.time.return_value = 110
+            status.progress(22)
+            self.assertEqual(json.loads(status.path.read_text()), report)
+            clock.monotonic.return_value = clock.time.return_value = 400
+            self.assertEqual(json.loads(status.path.read_text())["updated"], 100)
+            status.progress(27)
+            self.assertEqual(json.loads(status.path.read_text())["height"], 27)
+            entry = {"scenario": {"source": "synthetic", "id": "s"}, "profits": {"m": "2"}}
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute(
+                    "INSERT INTO groups VALUES (?,?,?,?,?)",
+                    (
+                        f"{TESTNET_GENESIS[2:]}/713/a",
+                        "day-ahead",
+                        str(day),
+                        "a" * 64,
+                        json.dumps([entry]),
+                    ),
+                )
+            status.write("running", 28)
+            report = json.loads(status.path.read_text())
+            self.assertNotIn("inCycle", report)
+            self.assertEqual(report["height"], 28)
+            self.assertEqual(list(report["scores"]), ["s"])
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE groups SET outcomes='invalid'")
+            with self.assertLogs("deploy.testnet.runtime", "ERROR"):
+                status.write("running", 29)
+            report = json.loads(status.path.read_text())
+            self.assertEqual(report["phase"], "retrying")
+            self.assertIsNone(report["scores"])
+
+    def test_report_io_error_does_not_interrupt_worker_or_claim_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = WorkerStatus("m1", Path(tmp), None, None)
+            status.write("scheduled", 21)
+            before = json.loads(status.path.read_text())
+            self.assertEqual(before["scores"], {})
+            with (
+                patch("deploy.testnet.runtime.publish", side_effect=OSError),
+                self.assertLogs("deploy.testnet.runtime", "ERROR"),
+            ):
+                status.write("running", 22)
+            self.assertEqual(json.loads(status.path.read_text()), before)
+            status.write("retrying")
+            self.assertEqual(json.loads(status.path.read_text())["phase"], "retrying")
 
 
 class TrialWorkerTests(unittest.IsolatedAsyncioTestCase):

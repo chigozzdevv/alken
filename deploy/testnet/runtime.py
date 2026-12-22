@@ -67,6 +67,8 @@ async def verify_network(client, keys):
 
 
 class TrialValidator(Validator):
+    fixed_directory = True
+
     async def registry(self, chain, ctx, r):
         scenarios = await super().registry(chain, ctx, r)
         path = Path("registries") / (r.id + ".json")
@@ -141,6 +143,44 @@ def score_digests(path, first, last):
                 raise ValueError(f"Overlapping certificates for {sid}")
             results[sid] = digest([identity, certificate, outcome])
     return results
+
+
+class WorkerStatus:
+    def __init__(self, node, directory, first, last, journal=None):
+        self.node = node
+        self.path = directory / "status.json"
+        self.first, self.last = first, last
+        self.journal = journal
+        self.next_progress = 0
+
+    def progress(self, height):
+        if time.monotonic() >= self.next_progress:
+            self.write("running", height, in_cycle=True)
+
+    def write(self, phase, height=None, *, in_cycle=False):
+        updated = int(time.time())
+        self.next_progress = time.monotonic() + 30
+        scores = {}
+        if self.journal is not None:
+            try:
+                scores = score_digests(self.journal, self.first, self.last)
+            except Exception:
+                scores = None
+                phase = "retrying"
+                logging.getLogger(__name__).exception("Score summary unavailable")
+        data = {
+            "node": self.node,
+            "updated": updated,
+            "height": height,
+            "phase": phase,
+            "scores": scores,
+        }
+        if in_cycle:
+            data["inCycle"] = True
+        try:
+            publish(self.path, data)
+        except OSError:
+            logging.getLogger(__name__).exception("Worker status unavailable")
 
 
 def snapshot(source, target):
@@ -246,28 +286,9 @@ async def launch(node, first, keys, report_dir, extras=None):
             )
         listener = nullcontext()
 
-    scores = {}
-    next_report = 0
-
-    def heartbeat(phase, height=None):
-        nonlocal scores, next_report
-        if validator and time.monotonic() >= next_report:
-            next_report = time.monotonic() + 60
-            try:
-                scores = score_digests(worker.journal.path, first, last)
-            except Exception:
-                scores = None
-                logging.getLogger(__name__).exception("Score summary unavailable")
-        publish(
-            report_dir / "status.json",
-            {
-                "node": node,
-                "updated": int(time.time()),
-                "height": height,
-                "phase": phase,
-                "scores": scores,
-            },
-        )
+    status = WorkerStatus(node, report_dir, first, last, worker.journal.path if validator else None)
+    if validator:
+        worker.progress = status.progress
 
     with run_lock(store.path), listener:
         collector = asyncio.create_task(maintain(archive)) if validator else None
@@ -279,7 +300,7 @@ async def launch(node, first, keys, report_dir, extras=None):
                     ) as client:
                         initial, graph = await verify_network(client, keys)
                         if additional and not registered(graph, expected):
-                            heartbeat("scheduled", initial)
+                            status.write("scheduled", initial)
                             await asyncio.sleep(120)
                             continue
                         chain = Subtensor(client)
@@ -301,7 +322,7 @@ async def launch(node, first, keys, report_dir, extras=None):
                                     )
                                 refresh = time.monotonic() + 900
                             if now < seed:
-                                heartbeat("scheduled", height)
+                                status.write("scheduled", height)
                                 await asyncio.sleep(min(35, max(2, (seed - now).total_seconds())))
                                 continue
                             if not checked:
@@ -309,16 +330,17 @@ async def launch(node, first, keys, report_dir, extras=None):
                                 checked = True
                             if validator:
                                 result = await worker.once(chain, last_day=last)
+                                height = result["height"]
                             else:
                                 result = await worker.once(chain, first_day=first, last_day=last)
-                            heartbeat("running", height)
+                            status.write("running", height)
                             print(json.dumps(result, sort_keys=True), flush=True)
                             await asyncio.sleep(15)
                 except Exception:
-                    heartbeat("retrying")
+                    status.write("retrying")
                     logging.getLogger(__name__).exception("Trial cycle failed")
                     await asyncio.sleep(20)
-            heartbeat("finished")
+            status.write("finished")
         finally:
             if collector:
                 collector.cancel()

@@ -13,7 +13,7 @@ from alken.catalog import MissingRevision, from_snapshots
 from alken.chain.evidence import Pending, Store, digest, eligible_batches, encode, sign_batch
 from alken.chain.ledger import reconcile_window
 from alken.chain.node import history, identity, read_json, received, remarks
-from alken.chain.settlement import certified_digest
+from alken.chain.settlement import certified_digest, settlement_key
 from alken.chain.signing import public_key, quorum, verify
 from alken.chain.subtensor import Subtensor
 from alken.chain.worker import fetch_registry, origin, run_lock, validators
@@ -26,6 +26,7 @@ from alken.scenarios import derive, verify_public_assets
 from .exchange import Exchange
 from .follow import advance
 from .observations import maintain, publish
+from .settlements import SettlementBatch, near_commit
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +71,8 @@ async def receipt(chain, ctx, events, now, exchange, wallet):
 
 
 class Validator:
+    fixed_directory = False
+
     def __init__(self, args, wallet, exchange):
         self.args = args
         self.wallet = wallet
@@ -82,8 +85,16 @@ class Validator:
         self.retry_after = {}
         self.capacity = asyncio.Semaphore(args.workers)
         self.finished = set()
+        self.resumed = set()
+        self.progress = None
         self.registries = {}
         self.prefetch = {}
+
+    def quorum_possible(self, ctx):
+        if not self.fixed_directory:
+            return True
+        available = set(ctx.permits).intersection(self.exchange.peers)
+        return 3 * len(available) > 2 * len(ctx.permits)
 
     async def registry(self, chain, ctx, r):
         if r.id in self.registries:
@@ -182,6 +193,8 @@ class Validator:
                 # Skip unavailable history until ordinary settlement instead of retrying each tick.
                 self.prefetch[key] = None
                 ctx = await self.context(chain, rounds)
+                if not self.quorum_possible(ctx):
+                    continue
                 events, end = await history(chain, ctx, self.store, rounds[0].seed_at.timestamp())
                 if end < first:
                     raise Pending("proof history predates the checkpoint")
@@ -203,7 +216,7 @@ class Validator:
             task.add_done_callback(partial(self.finish_prefetch, reference, scenario["id"]))
             return
 
-    async def settlement(self, chain, ctx, events, end, scenario, first):
+    async def settlement(self, chain, ctx, events, end, scenario, first, *, batch=None):
         while True:
             try:
                 source = self.manifest(ctx, events, scenario)
@@ -214,7 +227,11 @@ class Validator:
         reference = digest(source)
         scope = ["proved", reference]
         ref = self.store.choice(scope)
-        if ref is None:
+        try:
+            expected = self.store.get(ref) if ref is not None else None
+        except Pending:
+            expected = None
+        if expected is None:
             retry_at, _ = self.retry_after.get(reference, (0, 0))
             if time.monotonic() < retry_at:
                 return "proof retry scheduled"
@@ -231,8 +248,6 @@ class Validator:
                 self.proofs.pop(reference, None)
             self.retry_after.pop(reference, None)
             self.store.bind(scope, self.store.put(expected))
-        else:
-            expected = self.store.get(ref)
 
         if certified_digest(ctx, events, source["key"], first) is not None:
             raise Pending("an existing group certificate requires group settlement")
@@ -247,9 +262,11 @@ class Validator:
             first,
             end,
             self.exchange.collect,
+            batch=batch,
         )
         if status == "certified":
-            records = self.journal.record(
+            records = await asyncio.to_thread(
+                self.journal.record,
                 ctx,
                 events,
                 self.store,
@@ -277,7 +294,18 @@ class Validator:
             raise Pending("hotkey lacks a seed-block permit")
         return ctx
 
-    async def group(self, chain, rounds, now):
+    async def resume(self, chain, ctx, r, now):
+        if r.id in self.resumed:
+            return
+        cases = await self.registry(chain, ctx, r)
+        due = [s for s in cases if r.checkpoint(s["template"]) <= now]
+        completed = await asyncio.to_thread(self.journal.completed, ctx, due, self.store)
+        self.finished.update(completed)
+        self.resumed.add(r.id)
+        if cases and all(s["id"] in self.finished for s in cases):
+            self.finished.add(r.id)
+
+    async def group(self, chain, rounds, now, *, batch=None):
         r = rounds[0]
         ids = [x.id for x in rounds]
         ctx = await self.context(chain, rounds)
@@ -298,15 +326,19 @@ class Validator:
 
         report = {"rounds": ids}
         for active in rounds:
-            if active.id in self.registries or now >= active.checkpoint("storage"):
-                continue
-            scope = ["registry", ctx.genesis, ctx.netuid, ctx.seed, active.id]
-            if now >= r.commit_at and self.store.choice(scope) is None:
+            if active.id in self.finished:
                 continue
             try:
-                await self.registry(chain, ctx, active)
+                if now >= active.checkpoint("storage"):
+                    await self.resume(chain, ctx, active, now)
+                elif active.id not in self.registries:
+                    scope = ["registry", ctx.genesis, ctx.netuid, ctx.seed, active.id]
+                    if now < r.commit_at or self.store.choice(scope) is not None:
+                        await self.registry(chain, ctx, active)
             except (OSError, ValueError, Pending) as exc:
                 report[active.id] = str(exc)
+        if all(r.id in self.finished for r in rounds):
+            return report
         events, end = await history(chain, ctx, self.store, r.seed_at.timestamp())
         if now < max(x.checkpoint("producer") for x in rounds):
             report["published"] = await publish(
@@ -330,10 +362,25 @@ class Validator:
                 try:
                     if due not in heights:
                         heights[due] = await chain.block_at_or_after(due.timestamp())
-                    report[sid] = await self.settlement(chain, ctx, events, end, s, heights[due])
+                    first = heights[due]
+                    if not self.quorum_possible(ctx):
+                        key = settlement_key(
+                            ctx, r.id, s["market"], s["template"], int(due.timestamp())
+                        ) + [sid]
+                        if certified_digest(ctx, events, key, first) is None:
+                            report[sid] = "insufficient configured validators for seed quorum"
+                            continue
+                    report[sid] = await self.settlement(
+                        chain, ctx, events, end, s, first, batch=batch
+                    )
                 except Exception as exc:
                     report[sid] = {"pending": str(exc)}
-                    log.warning("Settlement pending %s: %s", sid, exc)
+                    log.warning(
+                        "Settlement pending %s: %s",
+                        sid,
+                        exc,
+                        exc_info=log.isEnabledFor(logging.DEBUG),
+                    )
             if all(s["id"] in self.finished for s in scenarios):
                 self.finished.add(r.id)
         return report
@@ -375,6 +422,7 @@ class Validator:
                     raise Pending("weight submission has no finalized reference")
                 result[mechanism] = self.store.bind(scope, tx.extrinsic_id)
             except Exception as exc:
+                log.debug("Weight submission pending for %s", mechanism, exc_info=True)
                 result[mechanism] = {"pending": str(exc)}
         return result
 
@@ -387,12 +435,17 @@ class Validator:
             for rounds in deadlines(self.args.first_day, now)
             if not last_day or rounds[0].day <= last_day
         ]
+        batch = SettlementBatch()
         for rounds in groups:
             if all(r.id in self.finished for r in rounds):
                 continue
             try:
-                entry = await self.group(chain, rounds, now)
+                entry = await self.group(chain, rounds, now, batch=batch)
+                if self.progress:
+                    report["height"] = await chain.client.finalized_block()
+                    self.progress(report["height"])
             except Exception as exc:
+                log.debug("Round group pending at %s", rounds[0].commit_at, exc_info=True)
                 entry = {"rounds": [r.id for r in rounds], "pending": str(exc)}
             report["groups"].append(entry)
             if rounds[0].commit_at <= now < rounds[0].reveal_at:
@@ -409,7 +462,14 @@ class Validator:
                 return report
         self.prefetch.clear()
         if self.args.submit and now >= on(self.args.first_day)[0].seed_at:
-            report["weights"] = await self.weights(chain, now, end)
+            next_commit = min(
+                (rs[0].commit_at for rs in groups if rs[0].commit_at > now), default=None
+            )
+            await batch.flush(chain, self.wallet, self.exchange, report, self.progress, next_commit)
+            head = await chain.client.finalized_block()
+            report["height"] = head
+            if not await near_commit(chain, head, next_commit, margin=180):
+                report["weights"] = await self.weights(chain, now, head)
         return report
 
 

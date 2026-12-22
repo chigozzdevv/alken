@@ -49,7 +49,9 @@ async def can_anchor(chain, end, stop):
     return end <= height and height + 1 < stop
 
 
-async def advance(chain, ctx, events, store, wallet, signer, expected, first, end, directory):
+async def advance(
+    chain, ctx, events, store, wallet, signer, expected, first, end, directory, *, batch=None
+):
     key = expected["key"]
     if signer.ss58_address not in ctx.permits:
         raise ValueError("validator lacked a permit at the round seed")
@@ -66,22 +68,29 @@ async def advance(chain, ctx, events, store, wallet, signer, expected, first, en
     if not current:
         if proposer != signer.ss58_address or offset >= (ctx.tempo + 1) // 2:
             return "waiting for proposer"
-        if not await can_anchor(chain, end, start + (ctx.tempo + 1) // 2):
-            return "proposal window closed"
         store.bind(["served-manifest", local], True)
-        await chain.anchor("proposal", {"key": key, "attempt": attempt, "digest": local}, wallet)
+        stop = start + (ctx.tempo + 1) // 2
+        proposal = {"key": key, "attempt": attempt, "digest": local}
+        if batch is not None:
+            return batch.propose(stop, proposal)
+        if not await can_anchor(chain, end, stop):
+            return "proposal window closed"
+        await chain.anchor("proposal", proposal, wallet)
         return "proposed"
     if current.data["digest"] != local:
         return "waiting for matching proposal"
     payload = vote_payload(key, attempt, current)
     signature = vote(ctx, events, store, key, first, attempt, signer, expected)
+    publish = proposer == signer.ss58_address or offset >= (ctx.tempo + 1) // 2
+    if batch is not None:
+        return batch.vote(ctx, payload, signature, start + ctx.tempo, publish)
     if callable(directory):
         signatures = await directory(ctx, payload, signature)
     else:
         signatures = exchange_vote(directory, signer, ctx, payload, signature)
     if not quorum(ctx.permits, encode(payload), signatures, scheme=ctx.signature_scheme):
         return "waiting for quorum"
-    if proposer != signer.ss58_address and offset < (ctx.tempo + 1) // 2:
+    if not publish:
         return "waiting for proposer to anchor quorum"
     if not await can_anchor(chain, end, start + ctx.tempo):
         return "certificate window closed"
