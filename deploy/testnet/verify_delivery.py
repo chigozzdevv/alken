@@ -6,9 +6,11 @@ import json
 import sqlite3
 import zlib
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from alken.simulator import MODEL_VERSION, project, settle
+from alken_api.access import approved_planners
 from alken_api.markets import resolve
 from alken_api.store import digest
 from alken_api.validation import operating_job
@@ -120,6 +122,47 @@ def issued_plan(row, scenario, delivery):
     return plan
 
 
+def check_assignment(db, row, report):
+    inputs = json.loads(row["inputs"])
+    automatic = inputs.get("planner_selection") == "automatic"
+    allowed = (
+        approved_planners(db, row["asset"], row["mechanism"], row["commit_at"])
+        if automatic
+        else set(inputs.get("authorized_planners", []))
+    )
+    report.update(
+        selection="automatic" if automatic else "explicit" if allowed else "baseline",
+        assigned=bool(row["assigned"]),
+        submitted=bool(row["private_proposal"]),
+    )
+    if row["assigned"]:
+        check(row["assigned"] in allowed, "planner authorization")
+        ranking = json.loads(row["ranking"])
+        check(ranking and ranking[0]["hotkey"] == row["assigned"], "frozen ranking")
+    else:
+        check(not row["private_proposal"], "unassigned submission")
+
+
+def miner_issue(report, now):
+    """Check a scheduled pilot against the stage that has actually fallen due."""
+    status = report["status"]
+    if status in ("unavailable", "mismatch"):
+        return report.get("reason", status)
+    if status == "pending":
+        if now >= datetime.fromisoformat(report["delivery_at"]):
+            return "delivery overdue"
+        if now >= datetime.fromisoformat(report["cutoff"]) and not report["assigned"]:
+            return "no planner assigned"
+        return None
+    if report.get("source") != "miner":
+        return "baseline fallback"
+    if status == "delivered" and now >= datetime.fromisoformat(report["checkpoint"]):
+        return "settlement overdue"
+    if status == "settled" and not report.get("replay_verified"):
+        return "settlement unverified"
+    return None
+
+
 def inspect(row, archive, report, *, economics=False):
     inputs = json.loads(row["inputs"])
     r, scenario = operating_job(
@@ -196,6 +239,7 @@ def verify(db, job, archive=None, *, economics=False):
     report = {}
     try:
         with registry_reader(db) as registry:
+            registry.execute("BEGIN")
             row = registry.execute(
                 """SELECT j.*, a.spec, s.evidence FROM jobs j JOIN assets a ON a.id=j.asset
                    LEFT JOIN submissions s ON s.reference=json_extract(j.private_proposal,'$.reference')
@@ -203,8 +247,9 @@ def verify(db, job, archive=None, *, economics=False):
                    WHERE j.id=? AND j.visibility='private'""",
                 (job,),
             ).fetchone()
-        if row is None:
-            return {"status": "unavailable", "reason": "private job not found"}
+            if row is None:
+                return {"status": "unavailable", "reason": "private job not found"}
+            check_assignment(registry, row, report)
         report["status"] = inspect(
             row, archive or Path(db).with_name("markets.sqlite"), report, economics=economics
         )

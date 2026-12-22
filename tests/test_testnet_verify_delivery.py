@@ -15,7 +15,7 @@ from alken.rounds import for_market, intervals
 from alken_api import CustomerService
 from alken_api.archive import prepare_pending, settle_pending
 
-from deploy.testnet.verify_delivery import main, registry_reader, verify
+from deploy.testnet.verify_delivery import main, miner_issue, registry_reader, verify
 from server.tests.ranking_helpers import qualified
 
 
@@ -96,6 +96,7 @@ class VerifyDelivery(unittest.TestCase):
         self.deliver()
         delivery = self.cli("delivered", 1)
         self.assertEqual(delivery["source"], "baseline")
+        self.assertEqual(miner_issue(delivery, self.now), "baseline fallback")
         self.settle()
         self.now += timedelta(minutes=1)
         self.prices(self.r.day, 100)
@@ -103,6 +104,7 @@ class VerifyDelivery(unittest.TestCase):
         report = self.cli("settled", 0)
         self.assertEqual(report["plan_fingerprint"], delivery["plan_fingerprint"])
         self.assertTrue(report["replay_verified"])
+        self.assertEqual(miner_issue(report, self.now), "baseline fallback")
         self.assertEqual(report["intervals"], 24)
         self.assertNotIn("modeled", report)
         values = verify(self.db, self.job, economics=True)["modeled"]
@@ -139,12 +141,31 @@ class VerifyDelivery(unittest.TestCase):
         self.service.set_available(planner, True)
         self.now = self.r.commit_at
         self.service.submit_private(planner, self.job, revision, {"net_mw": ["0.000"] * 24})
+        before = verify(self.db, self.job)
+        self.assertTrue(before["assigned"] and before["submitted"])
+        self.assertIsNone(miner_issue(before, self.now))
         self.now = self.r.reveal_at
         self.service.advance()
+        delivered = self.cli("delivered", 1)
+        self.assertIsNone(miner_issue(delivered, self.now))
+        self.assertEqual(miner_issue(delivered, self.r.checkpoint("storage")), "settlement overdue")
         self.settle()
         report = self.cli("settled", 0)
         self.assertEqual(report["source"], "miner")
+        self.assertIsNone(miner_issue(report, self.now))
         self.assertNotIn(planner, str(report))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE jobs SET ranking='[]'")
+        self.assertEqual(self.cli("mismatch", 2)["reason"], "frozen ranking")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE jobs SET assigned='other'")
+        self.assertEqual(self.cli("mismatch", 2)["reason"], "planner authorization")
+
+    def test_delivery_check_respects_cutoffs(self):
+        pending = verify(self.db, self.job)
+        self.assertIsNone(miner_issue(pending, self.now))
+        self.assertEqual(miner_issue(pending, self.r.commit_at), "no planner assigned")
+        self.assertEqual(miner_issue(pending, self.r.reveal_at), "delivery overdue")
 
     def test_unavailable_and_missing_files(self):
         self.now = self.r.reveal_at
