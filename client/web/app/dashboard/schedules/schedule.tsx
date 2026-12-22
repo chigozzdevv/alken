@@ -2,9 +2,10 @@
 
 import { ArrowUpRight, CalendarClock, Clock3, Globe, LockKeyhole, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { Plan } from '@/features/schedules/chart';
+import { History } from '@/features/schedules/history';
 import { gainInCents } from '@/features/schedules/performance';
 import { BaselineChange, modeledOutcome } from '@/features/schedules/profit-comparison';
 import { Windows } from '@/features/schedules/windows';
@@ -213,8 +214,12 @@ function Pending({ row, editable }: { row: Job; editable: boolean }) {
   );
 }
 
-export default function JobPage() {
-  const { job } = useParams<{ job: string }>();
+export default function Schedules() {
+  const job = /^\/dashboard\/schedules\/([\w-]+)$/.exec(usePathname())?.[1];
+  return job ? <JobPage key={job} job={job} /> : <History />;
+}
+
+function JobPage({ job }: { job: string }) {
   const { markets, canEdit, user } = useWorkspace();
   const { data: row, error, refresh } = useRead<Job>('jobs/' + job + '?view=summary');
   const base = row ? 'assets/' + row.asset + '/' : '';
@@ -282,9 +287,9 @@ export default function JobPage() {
             <Visibility size={14} aria-hidden />
             {row.visibility === 'public' ? 'Public' : 'Private'}
           </span>
-          <Link className="text" href={'/dashboard/assets/' + row.asset}>
+          <a className="text" href={'/dashboard/assets/' + row.asset}>
             View asset <ArrowUpRight size={15} aria-hidden />
-          </Link>
+          </a>
         </div>
       </div>
       {mismatch ? (

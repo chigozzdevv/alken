@@ -14,7 +14,12 @@ export default {
     ];
   },
   async rewrites() {
-    return [{ source: '/network/status.json', destination: network + '/status.json' }];
+    return [
+      { source: '/network/status.json', destination: network + '/status.json' },
+      { source: '/dashboard/assets/:id', destination: '/dashboard/assets' },
+      { source: '/dashboard/assets/:id/edit', destination: '/dashboard/assets' },
+      { source: '/dashboard/schedules/:job', destination: '/dashboard/schedules' },
+    ];
   },
   async redirects() {
     return [

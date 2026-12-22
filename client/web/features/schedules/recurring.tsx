@@ -121,11 +121,11 @@ export function Recurring({ onChange }: { onChange: () => void }) {
       {data.map((rule) => (
         <div key={rule.asset + rule.mechanism} className="row">
           <div>
-            <Link href={'/dashboard/assets/' + rule.asset}>
+            <a href={'/dashboard/assets/' + rule.asset}>
               <b>
                 {rule.asset_name} · {products[rule.mechanism]}
               </b>
-            </Link>
+            </a>
             <p>{ruleLabel(rule)}</p>
             <p>
               {rule.paused

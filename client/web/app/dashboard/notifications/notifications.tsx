@@ -121,7 +121,7 @@ function ScheduleUpdates() {
       ) : (
         <div className="rows">
           {data.items.map((item) => (
-            <Link className="row" href={'/dashboard/schedules/' + item.job} key={item.sequence}>
+            <a className="row" href={'/dashboard/schedules/' + item.job} key={item.sequence}>
               <div>
                 <b>{item.asset_name}</b>
                 <p>
@@ -130,7 +130,7 @@ function ScheduleUpdates() {
                 <ChannelStatus item={item} />
               </div>
               <span>{item.status === 'delivered' ? 'Schedule ready' : 'No schedule'} →</span>
-            </Link>
+            </a>
           ))}
         </div>
       )}

@@ -1,7 +1,7 @@
 'use client';
 import { BatteryCharging, ChevronRight, Factory, Plus, Sun, Warehouse } from 'lucide-react';
 import styles from './assets.module.css';
-import Link from 'next/link';
+import { AssetDialogLink } from '@/features/assets/asset-navigation';
 import { useState } from 'react';
 import { marketName, templates } from '@/lib/catalog';
 import { useRead, type Asset } from '@/lib/customer';
@@ -14,7 +14,7 @@ const capacity = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 6 });
 function AssetRow({ asset }: { asset: Asset }) {
   const Icon = icons[asset.template];
   return (
-    <Link className={styles.item} href={'/dashboard/assets/' + asset.id}>
+    <a className={styles.item} href={'/dashboard/assets/' + asset.id}>
       <div className={styles.identity}>
         <span className={styles.icon}>
           <Icon size={19} aria-hidden />
@@ -32,7 +32,7 @@ function AssetRow({ asset }: { asset: Asset }) {
         {asset.status === 'active' ? 'Active' : 'Scheduling stopped'}
       </span>
       <ChevronRight size={16} aria-hidden />
-    </Link>
+    </a>
   );
 }
 
@@ -45,9 +45,9 @@ export default function Assets() {
       <div className="split">
         <h1>Assets</h1>
         {canEdit && (
-          <Link className="btn" href="/dashboard/assets/new" scroll={false} aria-haspopup="dialog">
+          <AssetDialogLink className="btn" href="/dashboard/assets/new">
             <Plus size={16} aria-hidden /> Add asset
-          </Link>
+          </AssetDialogLink>
         )}
       </div>
       {!data ? (

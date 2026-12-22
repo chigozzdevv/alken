@@ -3,14 +3,15 @@
 import { ArrowUpRight, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useParams, usePathname } from 'next/navigation';
+import { AssetDialogLink, useAssetRoute } from '@/features/assets/asset-navigation';
 import { request, useRead, useAction, type Job } from '@/lib/customer';
 import { marketName, templates } from '@/lib/catalog';
 import { Feedback, Waiting, useWorkspace } from '@/features/workspace/shell';
 import { JobList } from '@/features/schedules/history';
 import { AssetDetails, operatingLimits } from '@/features/assets/asset-details';
 import type { RegisteredAsset } from '@/features/assets/asset-form';
-import styles from '../assets.module.css';
+import Assets from './asset-list';
+import styles from './assets.module.css';
 
 function Scheduling({ asset, onChange }: { asset: RegisteredAsset; onChange: () => void }) {
   const [confirming, setConfirming] = useState(false);
@@ -77,11 +78,14 @@ function Scheduling({ asset, onChange }: { asset: RegisteredAsset; onChange: () 
 }
 
 export default function AssetPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id, open } = useAssetRoute();
+  return id ? <Asset key={id} id={id} editing={open} /> : <Assets />;
+}
+
+function Asset({ id, editing }: { id: string; editing: boolean }) {
   const { canEdit, markets, user } = useWorkspace();
   const { data, error, refresh } = useRead<RegisteredAsset>('assets/' + id);
   const history = useRead<Job[]>('assets/' + id + '/jobs');
-  const editing = usePathname().endsWith('/edit');
   useEffect(() => {
     if (editing) return refresh;
   }, [editing, refresh]);
@@ -99,14 +103,9 @@ export default function AssetPage() {
         {canEdit && (
           <div className="actions">
             {!ownerOnly && (
-              <Link
-                className="btn secondary"
-                href={'/dashboard/assets/' + id + '/edit'}
-                scroll={false}
-                aria-haspopup="dialog"
-              >
+              <AssetDialogLink className="btn secondary" href={'/dashboard/assets/' + id + '/edit'}>
                 Edit asset
-              </Link>
+              </AssetDialogLink>
             )}
             {active && (
               <Link className="btn" href={'/dashboard/schedules/new?asset=' + id}>

@@ -1,8 +1,7 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useLayoutEffect, useRef, useTransition } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Waiting, useWorkspace } from '@/features/workspace/shell';
 import { useAction, useRead } from '@/lib/customer';
 import { AssetForm, type RegisteredAsset } from './asset-form';
@@ -12,13 +11,12 @@ type Props = { assetId?: string; intercepted?: boolean };
 
 export function AssetDialog({ assetId, intercepted }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const router = useRouter();
   const { canEdit, user, markets } = useWorkspace();
   const { data, error, refresh } = useRead<RegisteredAsset>(
     assetId && canEdit ? 'assets/' + encodeURIComponent(assetId) : null,
   );
   const action = useAction();
-  const [leaving, navigate] = useTransition();
+  const [leaving, setLeaving] = useState(false);
   const busy = leaving || action.busy;
   const restricted = data?.pending_publication && user.role !== 'owner';
   const unavailable = !markets.length || (data && !markets.some((m) => m.market === data.market));
@@ -35,9 +33,9 @@ export function AssetDialog({ assetId, intercepted }: Props) {
 
   function close() {
     if (busy) return;
-    if (intercepted) router.back();
+    if (intercepted) window.history.back();
     else
-      router.replace(
+      location.replace(
         assetId ? '/dashboard/assets/' + encodeURIComponent(assetId) : '/dashboard/assets',
       );
   }
@@ -46,13 +44,12 @@ export function AssetDialog({ assetId, intercepted }: Props) {
     if (!dialog.current?.open) return;
     const asset = encodeURIComponent(id);
     const from = new URLSearchParams(location.search).get('from');
-    navigate(() => {
-      if (assetId && intercepted) router.back();
-      else if (!assetId && from === 'request')
-        router.replace('/dashboard/schedules/new?asset=' + asset);
-      else if (!assetId && from === 'replay') router.replace('/dashboard/replay?asset=' + asset);
-      else router.replace('/dashboard/assets/' + asset);
-    });
+    setLeaving(true);
+    if (assetId && intercepted) window.history.back();
+    else if (!assetId && from === 'request')
+      location.replace('/dashboard/schedules/new?asset=' + asset);
+    else if (!assetId && from === 'replay') location.replace('/dashboard/replay?asset=' + asset);
+    else location.replace('/dashboard/assets/' + asset);
   }
 
   return (

@@ -78,7 +78,7 @@ function Outcome({ row }: { row: Job }) {
 
 function Latest({ row }: { row: Job }) {
   return (
-    <Link className={styles.latest} href={'/dashboard/schedules/' + row.job}>
+    <a className={styles.latest} href={'/dashboard/schedules/' + row.job}>
       <div>
         <h2>Latest result</h2>
         <ArrowUpRight size={17} aria-hidden />
@@ -91,7 +91,7 @@ function Latest({ row }: { row: Job }) {
         <Outcome row={row} />
         <BaselineChange row={row} />
       </div>
-    </Link>
+    </a>
   );
 }
 
@@ -99,7 +99,7 @@ export function JobList({ rows, results = false }: { rows: Job[]; results?: bool
   return (
     <div className={styles.list} data-results={results}>
       {rows.map((row) => (
-        <Link className={styles.entry} key={row.job} href={'/dashboard/schedules/' + row.job}>
+        <a className={styles.entry} key={row.job} href={'/dashboard/schedules/' + row.job}>
           <div className={styles.asset}>
             <b>{row.asset_name}</b>
             <span>{marketName(row.market)}</span>
@@ -130,7 +130,7 @@ export function JobList({ rows, results = false }: { rows: Job[]; results?: bool
             <Status row={row} results={results} />
           )}
           <ChevronRight className={styles.chevron} size={17} aria-hidden />
-        </Link>
+        </a>
       ))}
     </div>
   );

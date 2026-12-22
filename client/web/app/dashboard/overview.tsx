@@ -15,6 +15,7 @@ import {
 import { marketName, marketTime, money, operatingDate, products, templates } from '@/lib/catalog';
 import { useRead, type Usage, type Job, type Asset } from '@/lib/customer';
 import { useWorkspace, Waiting } from '@/features/workspace/shell';
+import { AssetDialogLink } from '@/features/assets/asset-navigation';
 import { MarketOverview } from '@/features/workspace/market-overview';
 import { JobList } from '@/features/schedules/history';
 import { modeledOutcome } from '@/features/schedules/profit-comparison';
@@ -65,19 +66,19 @@ function NextStep({ active, job }: { active: number; job?: Job | null }) {
       </div>
       <div className="actions">
         {job && (
-          <Link className="btn" href={'/dashboard/schedules/' + job.job}>
+          <a className="btn" href={'/dashboard/schedules/' + job.job}>
             {ready ? 'View schedule' : 'View request'} <ArrowRight size={16} aria-hidden />
+          </a>
+        )}
+        {canEdit && !!active && (
+          <Link className={job ? 'btn secondary' : 'btn'} href="/dashboard/schedules/new">
+            <Plus size={16} aria-hidden /> Request schedule
           </Link>
         )}
-        {canEdit && (!!active || !job) && (
-          <Link
-            className={job ? 'btn secondary' : 'btn'}
-            href={active ? '/dashboard/schedules/new' : '/dashboard/assets/new'}
-            scroll={active ? undefined : false}
-            aria-haspopup={active ? undefined : 'dialog'}
-          >
-            <Plus size={16} aria-hidden /> {active ? 'Request schedule' : 'Register asset'}
-          </Link>
+        {canEdit && !active && !job && (
+          <AssetDialogLink className="btn" href="/dashboard/assets/new">
+            <Plus size={16} aria-hidden /> Register asset
+          </AssetDialogLink>
         )}
       </div>
     </section>
@@ -146,14 +147,10 @@ function Portfolio({ usage }: { usage: Usage }) {
               return (
                 <li key={kind}>
                   {canEdit ? (
-                    <Link
-                      aria-haspopup="dialog"
-                      scroll={false}
-                      href={'/dashboard/assets/new?equipment=' + kind}
-                    >
+                    <AssetDialogLink href={'/dashboard/assets/new?equipment=' + kind}>
                       {label}
                       <ChevronRight aria-hidden />
-                    </Link>
+                    </AssetDialogLink>
                   ) : (
                     <span>{label}</span>
                   )}
