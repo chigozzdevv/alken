@@ -111,3 +111,36 @@ uv run python -m deploy.testnet.trial --first-day "$FIRST_DAY" coverage \
 For pruned seeds, add `--archive-endpoint "$ARCHIVE_RPC"` with a historical testnet WSS endpoint. The audit reconstructs expected scenarios and compares certificates, plans and scores. Missing, void and unscored cases stay in the denominator. Any disagreement fails the audit. The [trial criteria](/docs/roadmap#testnet-acceptance-criteria) require 95% coverage, or 719 of 756 cases before public opt-ins.
 
 The [leaderboard](https://alken.144-91-113-54.sslip.io/#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the full certified window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
+
+## Compare strategies
+
+The dashboard publisher saves changes to public results under its `--history` directory. Compare the balanced selection policy with each fixed miner and the baseline on the same scenarios after all selected miners joined.
+
+```sh
+uv run python -m deploy.testnet.benchmark status.json --archive /var/lib/alken-dashboard
+uv run python -m deploy.testnet.defences status.json v1/results.json v2/results.json
+```
+
+Only rankings recorded before commitment can influence selection. Missing evidence or an unavailable strategy falls back to the baseline. The report counts these fallbacks and compares total modeled profit separately for each currency. It identifies the best standalone alternative after the fact and repeats selection without the strongest fixed miner. A fallback tie gives no evidence of a network advantage.
+
+The second command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. A consistency check on exported results cannot authenticate chain signatures. Use the trial audit for that.
+
+For the forecast miner, compare the original and revised flexible-load strategies on local snapshots of the miner and validator price archives.
+
+```sh
+uv run python -m deploy.testnet.forecast_compare status.json \
+  --miner-archive m2.sqlite --validator-archive v1.sqlite \
+  --revised-from 2026-12-22T13:00:00Z
+```
+
+Set the last argument to the first commitment using the revised strategy. The comparison selects prices observed before planning and reports any cases where the deployed strategy's modeled profit cannot be reproduced. A matching profit alone does not establish identical actions.
+
+## Check a private delivery
+
+Run the verifier locally on the registry host. Keep the job ID, archive and output private.
+
+```sh
+uv run python -m deploy.testnet.verify_delivery --db registry.sqlite --job "$JOB" --economics
+```
+
+Check that the source is `miner` and the settlement has `replay_verified` set. A fallback schedule can settle successfully too. The verifier checks the assignment against the customer's permissions and frozen ranking, reconstructs the submitted plan and compares its modeled outcome with the baseline using the original prices.

@@ -492,6 +492,8 @@ A valid plan counts in full even when g is zero. A missed plan contributes a ran
 
 **Reproducibility.** Each scenario certificate binds the frozen inputs, accepted reveals and hash of the independently computed result. A pending proof has no certificate. All finalized certificates for a mechanism must be reconciled before submitting its weights. An unavailable local file delays that validator's verification. It cannot change the manifest. The public window evidence retains the economics of groups below the scoring threshold in `unscored`. Private jobs are excluded from public scores.
 
+The [operator checks](client/docs/content/docs/bittensor/operators.mdx#compare-strategies) compare the selection policy with fixed strategies and the baseline on matching scenarios, separately by currency. Only results recorded before commitment can inform a selection. Replays report missing evidence, fallback use and the effect of removing the strongest fixed miner.
+
 ### 13. Weights and rewards
 
 Each validator turns mechanism scores into one weight vector per mechanism.
@@ -552,6 +554,8 @@ The penalty is 2 for conservative, 1 for balanced (default) and 0 for aggressive
 
 ### 15. Miner flow
 
+The forecast miner combines the latest complete price profile with a typical weekday or weekend profile. For flexible loads, three consecutive days of lower median prices can reduce the influence of older peaks. The adjustment applies only to positive historical prices and cuts their level by at most half. The battery and producer forecasts are unchanged.
+
 **Setup, once:**
 1. Create a coldkey and hotkey, and register the hotkey on Alken by burning TAO. That gives it a UID.
 2. Install the Alken software: the `alken` SDK and the reference miner.
@@ -575,6 +579,8 @@ A miner publishes commitments and reveals for public scenarios. A planner that a
 Compare new methods on matched scenarios with the same data cutoff and starting state. Reproduce the delivered actions before comparing their modeled profit against the baseline.
 
 ### 16. Validator flow
+
+Live submissions take priority. After finalizing a receipt, a validator can use spare worker capacity to prepare earlier scenarios that just reached their checkpoint. It checks the inputs again at settlement and checks the current finalized block before submitting a proposal or certificate.
 
 **Needs:**
 
