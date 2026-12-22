@@ -43,11 +43,6 @@ try {
   }
   cpSync(join(docs, 'out/_next/static'), join(out, 'docs/_next/static'), { recursive: true });
 
-  // The standalone explorer also runs at the root of the testnet data host.
-  const explorer = join(out, 'network/index.html');
-  const html = readFileSync(explorer, 'utf8').replace(/(href|src)="(?![/#]|https?:)/g, '$1="/network/');
-  writeFileSync(join(out, 'network.html'), html);
-  rmSync(explorer);
   rmSync(site, { recursive: true, force: true });
   renameSync(out, site);
   if (test) {

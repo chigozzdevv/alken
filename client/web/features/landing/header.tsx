@@ -3,6 +3,7 @@
 import { Brand } from '@alken/ui/logo';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { docs, network } from '@/lib/catalog';
 
 export function Logo() {
@@ -14,6 +15,7 @@ export function Logo() {
 }
 
 export function Header({ overlay = false }: { overlay?: boolean }) {
+  const pathname = usePathname();
   const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -54,9 +56,13 @@ export function Header({ overlay = false }: { overlay?: boolean }) {
         </button>
         <nav id="primary" data-open={open} aria-label="Primary" onClick={() => setOpen(false)}>
           <a href="/#markets">Markets</a>
-          <a href="/solutions">Solutions</a>
-          <a href={network}>Network</a>
-          <a href="/about">About</a>
+          <a href="/#solutions">Solutions</a>
+          <a href={network} aria-current={pathname === '/network' ? 'page' : undefined}>
+            Network
+          </a>
+          <a href="/about" aria-current={pathname === '/about' ? 'page' : undefined}>
+            About
+          </a>
           <a href={docs}>
             Docs <ArrowUpRight size={15} />
           </a>

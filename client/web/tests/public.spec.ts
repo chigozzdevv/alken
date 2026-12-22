@@ -16,7 +16,10 @@ test('market markers sit on land inside their named regions', async ({ request }
   }
 });
 
-test('the first market and flag are visible before JavaScript starts', async ({ browser, baseURL }) => {
+test('the first market and flag are visible before JavaScript starts', async ({
+  browser,
+  baseURL,
+}) => {
   const page = await browser.newPage({ baseURL, javaScriptEnabled: false });
   try {
     await page.goto('/#markets');
@@ -89,8 +92,8 @@ test('place names support keyboard navigation and market details', async ({ page
     /Finalized block|Matched scenarios|Bittensor testnet|Leaderboard/i,
   );
   await nav.getByRole('link', { name: 'Markets' }).click();
-  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(15, 15, 15)');
+  await expect(header).toHaveCSS('background-color', 'rgb(9, 9, 9)');
+  await expect(header.locator('.wordmark')).toHaveCSS('fill', 'rgb(245, 245, 245)');
   const current = page.locator('.market-stack [aria-current]');
   await current.focus();
   await page.keyboard.press('ArrowDown');
@@ -110,11 +113,12 @@ test('place names support keyboard navigation and market details', async ({ page
   await pin.click();
   await expect(page.getByText('30-minute intervals')).toBeVisible();
   await nav.getByRole('link', { name: 'Network' }).click();
-  await expect(page.getByRole('heading', { name: 'Competition status' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute(
-    'href',
-    '#leaderboard',
-  );
+  await expect(page.getByRole('heading', { name: 'Network', level: 1, exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Network views' })
+      .getByRole('link', { name: 'Leaderboard' }),
+  ).toHaveAttribute('href', '/network#leaderboard');
 });
 
 test('scrolling the globe builds the market list and releases the page after Australia', async ({
@@ -154,17 +158,41 @@ test('scrolling the globe builds the market list and releases the page after Aus
   await expect(page.getByRole('heading', { name: 'How schedules compete' })).toHaveCount(0);
 });
 
+test('Solutions jumps to the home section and keeps the selected solution', async ({ page }) => {
+  await page.goto('/');
+  const primary = page.getByRole('navigation', { name: 'Primary' });
+  const solutions = primary.getByRole('link', { name: 'Solutions' });
+  await expect(solutions).toHaveAttribute('href', '/#solutions');
+  await solutions.click();
+  await expect(page.locator('#solutions-heading')).toBeInViewport();
+  await page.getByRole('tab', { name: 'Power Generation' }).click();
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Solutions' }).click();
+  await expect(page.getByRole('tab', { name: 'Power Generation', selected: true })).toBeVisible();
+  await expect(page.locator('#solutions-heading')).toBeInViewport();
+  await primary.getByRole('link', { name: 'Network' }).click();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
+  await page.setViewportSize({ width: 390, height: 770 });
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await solutions.click();
+  await expect(page).toHaveURL(/\/#solutions$/);
+  await expect(page.locator('#solutions-heading')).toBeInViewport();
+});
+
 test('solutions compare hourly schedules with their published prices', async ({ page }) => {
   await page.goto('/solutions');
-  const tab = page.getByRole('tab', { selected: true });
-  const panel = page.getByRole('tabpanel');
+  await expect(page).toHaveURL(/\/#solutions$/);
+  const section = page.locator('#solutions');
+  const tab = section.getByRole('tab', { selected: true });
+  const panel = section.getByRole('tabpanel');
   const plot = panel.getByRole('slider');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Built for your energy needs');
+  await expect(section.getByRole('heading', { level: 2 })).toHaveText(
+    'Built for your energy needs',
+  );
   await expect(panel.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/signup');
   await expect(plot).toHaveAttribute('aria-valuetext', /13:00 PST, Charging 5 MW, \$43.36/);
   await expect(panel.getByRole('link', { name: 'Testnet evaluation' })).toHaveAttribute(
     'href',
-    '/network/index.html?scenario=2026-12-16/day-ahead-2/caiso/00',
+    '/network?scenario=2026-12-16/day-ahead-2/caiso/00',
   );
   await plot.press('Home');
   await expect(plot).toHaveAttribute('aria-valuenow', '0');
@@ -187,7 +215,7 @@ test('solutions compare hourly schedules with their published prices', async ({ 
   await expect(plot).toHaveAttribute('aria-valuetext', /07:00 EST, Power use 0 MW, \$91.45/);
   await expect(panel.getByRole('link', { name: 'Testnet evaluation' })).toHaveAttribute(
     'href',
-    '/network/index.html?scenario=2026-12-16/day-ahead-2/miso/04',
+    '/network?scenario=2026-12-16/day-ahead-2/miso/04',
   );
   await tab.press('ArrowRight');
   await expect(tab).toHaveText('Battery Storage');
@@ -385,7 +413,7 @@ test('network performance counts certified forecasts and filters the same result
   const asset = section.getByRole('combobox', { name: 'Asset type' });
   await expect(section.getByRole('link', { name: 'Explore the network' })).toHaveAttribute(
     'href',
-    '/network/index.html',
+    '/network',
   );
 
   async function check(rows: typeof results) {
@@ -536,7 +564,7 @@ test('mobile navigation and protected dashboard', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Sign up', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open menu' }).click();
-  await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
   await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -581,7 +609,7 @@ test('the closing action opens signup and the footer connects the public pages',
   ).toBeVisible();
   await expect(footer.getByRole('link', { name: 'Leaderboard' })).toHaveAttribute(
     'href',
-    '/network/index.html#leaderboard',
+    '/network#leaderboard',
   );
   await footer.getByRole('link', { name: 'Back to top' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
@@ -626,7 +654,7 @@ test('the footer opens the leaderboard after the network results arrive', async 
   await expect(page.getByRole('heading', { name: 'Miner leaderboard' })).toBeInViewport({
     timeout: 15000,
   });
-  const top = page.getByRole('heading', { name: 'Competition status' });
+  const top = page.getByRole('heading', { name: 'Network', level: 1, exact: true });
   await top.scrollIntoViewIfNeeded();
   const refresh = page.waitForResponse((response) =>
     response.url().endsWith('/network/status.json'),

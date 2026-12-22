@@ -32,10 +32,9 @@ const solutions = [
   },
 ] as const;
 
-export function Solutions({ standalone = false }: { standalone?: boolean }) {
+export function Solutions() {
   const [selected, setSelected] = useState(0);
   const tabs = useRef<HTMLButtonElement[]>([]);
-  const Heading = standalone ? 'h1' : 'h2';
   const current = solutions[selected];
 
   function move(event: KeyboardEvent<HTMLButtonElement>) {
@@ -55,47 +54,45 @@ export function Solutions({ standalone = false }: { standalone?: boolean }) {
   return (
     <section id="solutions" className="solutions" aria-labelledby="solutions-heading">
       <div className="wrap">
-        <div className={standalone ? 'hero-text' : undefined}>
-          <Heading id="solutions-heading">Built for your energy needs</Heading>
-          <div className="solution-tabs" role="tablist" aria-label="Energy solutions">
-            {solutions.map(({ kind, name, icon: Icon }, index) => (
-              <button
-                type="button"
-                key={kind}
-                ref={(el) => {
-                  if (el) tabs.current[index] = el;
-                }}
-                id={`tab-${kind}`}
-                role="tab"
-                aria-controls="solution-panel"
-                aria-selected={index === selected}
-                tabIndex={index === selected ? 0 : -1}
-                onClick={() => setSelected(index)}
-                onKeyDown={move}
-              >
-                <Icon aria-hidden size={22} strokeWidth={1.6} />
-                <span>{name.replace(' ', '\n')}</span>
-              </button>
-            ))}
-          </div>
-          <div
-            className="solution-panel"
-            role="tabpanel"
-            id="solution-panel"
-            aria-labelledby={`tab-${current.kind}`}
-            key={current.kind}
-          >
-            <div className="solution-copy">
-              <div>
-                <p className="solution-question">{current.title}</p>
-                <p className="solution-detail">{current.description}</p>
-              </div>
-              <a className="btn" href="/signup">
-                Get started <ArrowRight size={17} />
-              </a>
+        <h2 id="solutions-heading">Built for your energy needs</h2>
+        <div className="solution-tabs" role="tablist" aria-label="Energy solutions">
+          {solutions.map(({ kind, name, icon: Icon }, index) => (
+            <button
+              type="button"
+              key={kind}
+              ref={(el) => {
+                if (el) tabs.current[index] = el;
+              }}
+              id={`tab-${kind}`}
+              role="tab"
+              aria-controls="solution-panel"
+              aria-selected={index === selected}
+              tabIndex={index === selected ? 0 : -1}
+              onClick={() => setSelected(index)}
+              onKeyDown={move}
+            >
+              <Icon aria-hidden size={22} strokeWidth={1.6} />
+              <span>{name.replace(' ', '\n')}</span>
+            </button>
+          ))}
+        </div>
+        <div
+          className="solution-panel"
+          role="tabpanel"
+          id="solution-panel"
+          aria-labelledby={`tab-${current.kind}`}
+          key={current.kind}
+        >
+          <div className="solution-copy">
+            <div>
+              <p className="solution-question">{current.title}</p>
+              <p className="solution-detail">{current.description}</p>
             </div>
-            <ScheduleChart kind={current.kind} />
+            <a className="btn" href="/signup">
+              Get started <ArrowRight size={17} />
+            </a>
           </div>
+          <ScheduleChart kind={current.kind} />
         </div>
       </div>
     </section>

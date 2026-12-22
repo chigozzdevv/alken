@@ -29,7 +29,7 @@ export function Footer({ children }: { children?: React.ReactNode }) {
               <div>
                 <Heading>Platform</Heading>
                 <a href="/#markets">Markets</a>
-                <a href="/solutions">Solutions</a>
+                <a href="/#solutions">Solutions</a>
                 <a href="/#how-it-works">How Alken works</a>
               </div>
               <div>

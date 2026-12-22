@@ -100,7 +100,7 @@ export function ScheduleChart({ kind }: { kind: Kind }) {
           <dd>{time(hour)}</dd>
         </div>
         <div>
-          <dt className="power-key">{action}</dt>
+          <dt className="schedule-power-key">{action}</dt>
           <dd>
             {power} <small>MW</small>
           </dd>

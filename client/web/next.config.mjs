@@ -23,8 +23,9 @@ export default {
   },
   async redirects() {
     return [
-      { source: '/network', destination: '/network/index.html', permanent: false },
-      { source: '/leaderboard', destination: '/network/index.html#leaderboard', permanent: false },
+      { source: '/solutions', destination: '/#solutions', permanent: false },
+      { source: '/network/index.html', destination: '/network', permanent: false },
+      { source: '/leaderboard', destination: '/network#leaderboard', permanent: false },
     ];
   },
 };

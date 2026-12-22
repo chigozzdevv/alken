@@ -6,6 +6,7 @@
     "trailingSlash": false,
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.map"],
     "redirects": [
+      { "source": "/solutions", "destination": "/#solutions", "type": 302 },
       { "source": "/network/index.html", "destination": "/network", "type": 302 },
       { "source": "/leaderboard", "destination": "/network#leaderboard", "type": 302 },
       {

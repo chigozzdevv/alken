@@ -701,7 +701,7 @@ The Python SDK and three services run in a uv workspace. The web client, documen
 
 | Directory | Contents |
 | --- | --- |
-| [client](client/) | [Website and customer workspace](client/web/), [network dashboard](client/web/public/network/), [shared UI](client/ui/) and [docs](client/docs/) |
+| [client](client/) | [Website and customer workspace](client/web/), [network dashboard](client/web/app/network/), [shared UI](client/ui/) and [docs](client/docs/) |
 | [server](server/) | [Customer API](server/src/alken_api/) and [delivery, ranking and settlement workflows](server/src/alken_api/workflows/) |
 | [subnet](subnet/) | [Miner](subnet/miner/) and [validator](subnet/validator/) services |
 | [sdk](sdk/src/alken/) | [Rounds](sdk/src/alken/rounds.py), [scenarios](sdk/src/alken/scenarios.py), [market adapters](sdk/src/alken/markets/), [simulator](sdk/src/alken/simulator/), [scoring](sdk/src/alken/scoring/), [wire format](sdk/src/alken/protocol.py) and [Bittensor calls](sdk/src/alken/chain/) |

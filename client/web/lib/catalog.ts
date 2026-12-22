@@ -1,26 +1,11 @@
 export const docs = process.env.NEXT_PUBLIC_DOCS_URL || 'https://alken.web.app/docs';
-export const network = process.env.NEXT_PUBLIC_NETWORK_URL || '/network/index.html';
+export const network = process.env.NEXT_PUBLIC_NETWORK_URL || '/network';
 export const audiences = [
-  {
-    name: 'Data Centers',
-    text: 'Move flexible computing work to lower-priced intervals while preserving daily energy needs and ramp limits.',
-  },
-  {
-    name: 'Battery Operators',
-    text: 'Plan when to charge and discharge with battery capacity, efficiency and wear costs included.',
-  },
-  {
-    name: 'Power Producers',
-    text: 'Schedule battery use alongside wind or solar generation within your plant’s grid connection limit.',
-  },
-  {
-    name: 'Utilities',
-    text: 'Plan storage and flexible demand for individual assets in your portfolio and review each outcome.',
-  },
-  {
-    name: 'Industrial Consumers',
-    text: 'Shift flexible factory loads within operating limits and compare costs using the same daily energy.',
-  },
+  'Data Centers',
+  'Battery Operators',
+  'Power Producers',
+  'Utilities',
+  'Industrial Consumers',
 ];
 
 export const regions = [

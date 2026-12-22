@@ -3,18 +3,18 @@ import schedules from '../features/landing/schedules.json' with { type: 'json' }
 
 test.skip(!process.env.ALKEN_VERIFY_NETWORK, 'Requires the public subnet 713 snapshot');
 
-test('coverage and both leaderboards reflect the same finalized snapshot', async ({ page }, info) => {
+test('coverage and both leaderboards reflect the same finalized snapshot', async ({
+  page,
+}, info) => {
   const response = page.waitForResponse((r) => r.url().endsWith('/network/status.json'));
   await page.goto('/network/index.html');
   const { scores, leaderboard, height, participants } = await (await response).json();
   await expect(page.locator('#block')).toContainText(height.toLocaleString('en-US'));
   await expect(page.locator('#agreement')).toContainText(`${scores.matched} of ${scores.due}`);
-  await expect(page.getByRole('columnheader', { name: 'Public ranking' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Scoring rules' })).toHaveAttribute(
     'href',
     'https://alken.web.app/docs/architecture/scoring',
   );
-  await expect(page.locator('#members tr')).toHaveCount(participants.length);
   for (const [market, total] of Object.entries(scores.markets)) {
     const row = page.locator('#progress tr').filter({ hasText: market.toUpperCase() });
     await expect(row.locator('td').last()).toHaveText(String(total));
@@ -25,12 +25,28 @@ test('coverage and both leaderboards reflect the same finalized snapshot', async
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
     await expect(page.locator('#coverage')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toEqual(width);
-    expect(await page.locator('.tablewrap').evaluate((el) => el.scrollWidth <= el.clientWidth))
-      .toBe(true);
+    expect(
+      await page.locator('.tablewrap').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
     if (process.env.ALKEN_NETWORK_SHOTS) {
       await page.screenshot({ path: info.outputPath(`network-${width}.png`), fullPage: true });
     }
   }
+  const views = page.getByRole('navigation', { name: 'Network views' });
+  await views.getByText('Participants').click();
+  await expect(page.locator('#members tr')).toHaveCount(participants.length);
+  await views.getByText('Leaderboard').click();
+  await page.getByRole('button', { name: 'Details for Forecast' }).click();
+  await expect(
+    page
+      .locator('#ranking tr')
+      .filter({ has: page.getByRole('button', { name: 'Details for Forecast' }) })
+      .first()
+      .locator('td')
+      .last(),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await expect(page.getByRole('columnheader', { name: 'Public ranking' })).toBeVisible();
   for (const product of ['real-time', 'day-ahead']) {
     const button = page.locator(`[data-product="${product}"]`);
     await button.click();
@@ -48,7 +64,9 @@ test('coverage and both leaderboards reflect the same finalized snapshot', async
   }
 });
 
-test('a linked certificate opens directly and filters switch the visible assets', async ({ page }) => {
+test('a linked certificate opens directly and filters switch the visible assets', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 720 });
   const { scenario, certificate } = schedules.storage;
   await page.goto('/network/index.html?scenario=' + scenario);
@@ -63,6 +81,7 @@ test('a linked certificate opens directly and filters switch the visible assets'
   await expect(page.locator('#cases .case')).toHaveCount(6);
   await day.selectOption('2026-12-17');
   await expect(market).toHaveValue(/^2026-12-17\//);
+  await page.getByRole('navigation', { name: 'Network views' }).getByText('Participants').click();
   const details = page.getByRole('button', { name: 'Details for Validator 1' });
   await details.click();
   await expect(details).toHaveAttribute('aria-expanded', 'true');
@@ -96,5 +115,8 @@ test('a failed update retains the last results and offers a retry', async ({ pag
   await page.unroute('**/network/status.json');
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.locator('#fresh')).not.toContainText('Update unavailable');
-  await expect(page.getByRole('button', { name: 'Real-time' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Real-time' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });

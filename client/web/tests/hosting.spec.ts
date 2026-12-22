@@ -8,6 +8,19 @@ test.skip(
 
 const api = 'http://localhost:3345/customer';
 
+test('old public links open the shared network and homepage sections', async ({ page }) => {
+  await page.goto('/solutions');
+  await expect(page).toHaveURL(/\/#solutions$/);
+  await expect(page.locator('#solutions-heading')).toBeInViewport();
+  await page.goto('/network/index.html');
+  await expect(page).toHaveURL(/\/network$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Network' })).toBeVisible();
+  await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
+  await page.goto('/leaderboard');
+  await expect(page).toHaveURL(/\/network#leaderboard$/);
+  await expect(page.locator('#leaderboard')).toHaveAttribute('aria-current', 'page');
+});
+
 test('when the browser drops the session, the user gets a clear recovery step', async ({
   page,
 }) => {
@@ -67,11 +80,13 @@ test('customer stays on Firebase through signup, a private schedule, logout and 
   await page.getByLabel('Organization').fill('Storage tests');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
-  const signed = page.waitForResponse(api + '/auth/signup');
-  await page.getByRole('button', { name: 'Create account' }).click();
-  const response = await signed;
-  expect(response.status()).toBe(201);
-  expect((await response.json()).token).toBeUndefined();
+  await Promise.all([
+    page.waitForResponse(api + '/auth/signup').then(async (response) => {
+      expect(response.status()).toBe(201);
+      expect((await response.json()).token).toBeUndefined();
+    }),
+    page.getByRole('button', { name: 'Create account' }).click(),
+  ]);
   await expect(page.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
   const cookie = (await page.context().cookies()).find((c) => c.name === '__Host-alken-session');
   expect(

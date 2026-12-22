@@ -8,7 +8,7 @@ function Audience({ playing }: { playing: boolean }) {
   const [index, setIndex] = useState(0);
   const [letters, setLetters] = useState(0);
   const [erasing, setErasing] = useState(false);
-  const name = audiences[index].name;
+  const name = audiences[index];
 
   useEffect(() => {
     if (!playing) return;
@@ -35,7 +35,7 @@ function Audience({ playing }: { playing: boolean }) {
   );
 }
 
-const headline = 'Energy Intelligence for ' + audiences.map((audience) => audience.name).join(', ');
+const headline = 'Energy Intelligence for ' + audiences.join(', ');
 
 export function Hero() {
   const video = useRef<HTMLVideoElement>(null);
@@ -76,8 +76,8 @@ export function Hero() {
             </span>
           </h1>
           <p>
-            Alken turns electricity price forecasts into daily schedules that help you decide when to
-            use, store and sell energy.
+            Alken turns electricity price forecasts into daily schedules that help you decide when
+            to use, store and sell energy.
           </p>
           <div className="actions">
             <a className="btn white" href="/signup">
