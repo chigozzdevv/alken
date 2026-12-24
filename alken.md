@@ -505,6 +505,8 @@ Each validator turns mechanism scores into one weight vector per mechanism.
 
 Squaring increases the relative weight of higher positive scores. The illustrative shares above assume eligible miners with equal reliability in distinct duplicate groups. A proposed weight alone does not establish a payout.
 
+**Offline comparisons.** The [incentive audit](client/docs/content/docs/bittensor/operators.mdx#audit-reward-incentives) replays certified outcomes using [alternative reward rules](client/docs/content/docs/bittensor/weights.mdx#offline-reward-comparisons). It tests penalties for withholding schedules, a graduated reliability adjustment and direct comparisons of profitable schedules. It does not change validator weights or customer qualification.
+
 **Consensus and incentives.** [Yuma consensus](https://www.bittensor.com/docs/internals/consensus) combines validator weights. The [mechanism split](https://www.bittensor.com/docs/guides/mechanisms) targets equal shares of the miner incentive pool for day-ahead and real-time. Confirm [actual emissions](https://www.bittensor.com/docs/concepts/emission-weights) separately from proposed weights. The pilot collects no customer fees.
 
 ---

@@ -152,6 +152,21 @@ uv run python -m deploy.testnet.forecast_compare status.json \
 
 Set `FIRST_REVISED_COMMIT` to the UTC timestamp of the first commitment using the revised strategy. The comparison selects prices observed before planning and reports any cases where the deployed strategy's modeled profit cannot be reproduced. A matching profit alone does not establish identical actions.
 
+## Audit reward incentives
+
+Use the same dashboard snapshot, two validator exports and read-only market archive for both runs. The audit checks the recorded standings and reproduces accepted profits and physical actions. Missing or inconsistent evidence stops the run.
+
+```sh
+uv run python -m deploy.testnet.incentive_audit status.json v1/results.json v2/results.json \
+  --archive "$MARKET_SNAPSHOT" > incentives.json
+uv run python -m deploy.testnet.incentive_audit status.json v1/results.json v2/results.json \
+  --archive "$MARKET_SNAPSHOT" --per-market > market-incentives.json
+```
+
+Both commands run offline. Each simulation removes one submission or one miner’s entire round. Check `score_gains` and `weight_gains` for profitable omissions and `zero_after_positive` for outages that erase all reward credit. The copy test compares combined credit before normalization with the strongest individual claim. It also scales requests to 99.9% of the original and settles the resulting actions again.
+
+The default audit pools scores across markets. The `--per-market` variant calculates positive reward credit within each qualifying market before combining it. This can reward a specialist whose overall score is negative. Both use the same mechanism-wide reliability adjustment. See [offline reward comparisons](/docs/bittensor/weights#offline-reward-comparisons) for the formulas.
+
 ## Check a private delivery
 
 Run the verifier locally on the registry host. Keep the job ID, archive and output private.

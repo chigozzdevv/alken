@@ -67,6 +67,20 @@ The validator submits both vectors with commit-reveal, so they stay hidden until
 
 Squaring gives a larger share to the highest positive score. These illustrative percentages assume three eligible miners with equal reliability in separate duplicate groups. They show validator weights before consensus.
 
+## Offline reward comparisons
+
+The [incentive audit](/docs/bittensor/operators#audit-reward-incentives) evaluates alternatives to the live rules above. It retains the 14-day window and the minimum evidence required for a score. The audit cannot submit weights or change customer eligibility.
+
+**Missed schedules.** Let B be baseline profit, H hindsight profit and L a conservative lower bound on feasible profit. A valid schedule contributes its entire profit relative to B. A missing schedule contributes `−max(H − B, B − L)`. Since each accepted profit is at least L, removing a plan cannot increase its economic contribution. The audit separately checks normalized weights after duplicate sharing.
+
+The bound uses interval prices, consumption limits, shortfall costs, battery power, wear, terminal inventory value and available generation. Relaxing constraints can make the bound more pessimistic than any achievable schedule. A single missed case can still erase an otherwise positive score.
+
+**Reliability.** The audit multiplies squared positive scores by the valid fraction R when R is at least 95%. Between 80% and 95% the multiplier is `R × (R − 0.80) / 0.15`. It is zero at or below 80%. At 90% reliability the multiplier is 0.60 before sharing and normalization.
+
+**Similar schedules.** The audit assigns each miner’s credit to profitable cases in proportion to their contributions. It compares actual power and generation at each interval, normalized by equipment ratings. Full overlap requires a mean absolute difference of at most 1% and a root mean square difference of at most 2% in every channel. Beyond that range, larger physical and economic differences reduce sharing.
+
+Miners share overlapping portions of credit. A stronger claim retains its excess. A common neighbor alone cannot merge distinct strategies. A second cap averages the 80th through 90th percentiles of the miner’s shared allowances across wins, with zero entries for misses. This limits the effect of occasional distinct wins. Independent optimizers can converge on similar schedules, so overlap alone does not establish copying.
+
 ## Consensus
 
 Validators use the certified public results and reveal receipts. A validator missing a required input must recover it before issuing an updated weight vector. [Yuma consensus](https://www.bittensor.com/docs/internals/consensus) combines validators' stake-weighted votes and clips excess support above consensus.
