@@ -1,19 +1,22 @@
 """Offline alternative to the live ranking rule. No validator submission path."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import combinations
 
+from alken.rounds import MARKETS
 from alken.simulator import settle
 from alken.simulator.model import ONE, ZERO, D, fixed_context, number, series
 
 from .penalties import profit_floor
-from .performance import MIN_RELIABILITY_PERCENT, pair_score
+from .performance import MIN_RELIABILITY_PERCENT, pair_score, rounded_score
+from .recovery import _Recovery
 from .window import ScenarioResult, contribution, ranking_plan
 
 RULE = "alken/offline/physical-loss/1"
+MARKET_RULE = "alken/offline/guarded-markets/1"
 KNEE = D(MIN_RELIABILITY_PERCENT) / 100
 CUTOFF = D("0.80")
 
@@ -62,10 +65,11 @@ class Case:
     row: ScenarioResult
     penalty: Decimal
     overlap: dict
+    late_losses: dict[str, Decimal] = field(default_factory=dict)
 
 
 @fixed_context
-def prepare(row, prices, generation=None):
+def prepare(row, prices, generation=None, *, recovery: _Recovery | None = None):
     """Check original settlement and bind the miss penalty to external evidence."""
     s = row.scenario
     floor = profit_floor(s, prices, generation)
@@ -91,7 +95,11 @@ def prepare(row, prices, generation=None):
         similarity = _similarity(winners[a], winners[b], diff)
         if similarity:
             overlap[a, b] = overlap[b, a] = similarity
-    return Case(row, max(gap, row.baseline - floor), overlap)
+    penalty = max(gap, row.baseline - floor)
+    late = recovery.losses(row, prices, generation) if recovery is not None else {}
+    if any(change < -penalty for change in late.values()):
+        raise ValueError("Recovered loss exceeds physical bound")
+    return Case(row, penalty, overlap, late)
 
 
 def _allocate(offers, overlap):
@@ -130,7 +138,8 @@ def _repeat_cap(credits, missing):
 def _score(cases, miner, skipped, graduated, per_market):
     groups = defaultdict(list)
     active = defaultdict(set)
-    valid = 0
+    balances = defaultdict(Decimal)
+    valid = recovered = 0
     for case in cases:
         row = case.row
         s = row.scenario
@@ -141,7 +150,18 @@ def _score(cases, miner, skipped, graduated, per_market):
             valid += 1
             if gap:
                 active[scope].add(s["day"])
-        change = profit - row.baseline if profit is not None else -case.penalty
+            change = profit - row.baseline
+        elif miner in case.late_losses:
+            change = case.late_losses[miner]
+            if not -case.penalty <= change <= ZERO:
+                raise ValueError("Invalid recovered loss")
+            recovered += 1
+        else:
+            change = -case.penalty
+        currency = MARKETS[s["market"]].currency
+        if s.get("currency", currency) != currency:
+            raise ValueError("Scenario currency differs from its market")
+        balances[currency] += change
         groups[s["market"], s["template"]].append((s["id"], gap, abs(row.hindsight), change))
     qualified = {}
     for group, entries in groups.items():
@@ -165,10 +185,20 @@ def _score(cases, miner, skipped, graduated, per_market):
     reliability = D(valid) / len(cases) if cases else ZERO
     factor = multiplier(reliability, graduated)
     score = sum(scores.values()) / len(scores) if scores else None
+    blocked = []
+    if per_market:
+        if score is None:
+            blocked.append("insufficient_evidence")
+        elif rounded_score(score) <= 0:
+            blocked.append("nonpositive_score")
+        if any(value < 0 for value in balances.values()):
+            blocked.append("currency_loss")
+        elif not any(value > 0 for value in balances.values()):
+            blocked.append("no_positive_balance")
     total_raw = ZERO
     offers = {}
     for scope, value in scores.items():
-        if value <= 0 or len(active[scope]) < 2 or not factor:
+        if blocked or value <= 0 or len(active[scope]) < 2 or not factor:
             continue
         raw = value**2 * factor / len(scores)
         total = sum(positive[scope].values())
@@ -176,8 +206,12 @@ def _score(cases, miner, skipped, graduated, per_market):
         total_raw += raw
     return {
         "valid": valid,
+        "recovered": recovered,
         "due": len(cases),
         "score": score,
+        "market_scores": dict(scores) if per_market else {},
+        "accounted_change": dict(balances),
+        "blocked": blocked,
         "factor": factor,
         "raw": total_raw,
     }, offers
@@ -220,6 +254,8 @@ def evaluate(
         s = case.row.scenario
         if s["product"] != product or not start <= date.fromisoformat(s["day"]) <= as_of:
             continue
+        if case.late_losses and not per_market:
+            raise ValueError("Receipt recovery requires per-market scoring")
         if case.row.commit_time.utcoffset() is None or s["source"] not in {"synthetic", "customer"}:
             raise ValueError("Expected a dated public record")
         if s["id"] in window:
@@ -239,7 +275,7 @@ def evaluate(
     if not mass:
         weights[owner] = ONE
     return {
-        "rule": RULE,
+        "rule": MARKET_RULE if per_market else RULE,
         "per_market": per_market,
         "stats": stats,
         "credits": credits,

@@ -165,7 +165,11 @@ uv run python -m deploy.testnet.incentive_audit status.json v1/results.json v2/r
 
 Both commands run offline. Each simulation removes one submission or one miner’s entire round. Check `score_gains` and `weight_gains` for profitable omissions and `zero_after_positive` for outages that erase all reward credit. The copy test compares combined credit before normalization with the strongest individual claim. It also scales requests to 99.9% of the original and settles the resulting actions again.
 
-The default audit pools scores across markets. The `--per-market` variant calculates positive reward credit within each qualifying market before combining it. This can reward a specialist whose overall score is negative. Both use the same mechanism-wide reliability adjustment. See [offline reward comparisons](/docs/bittensor/weights#offline-reward-comparisons) for the formulas.
+The default audit pools scores across markets. With `--per-market`, inspect `market_scores`, `accounted_change` by currency and `blocked` to see whether a miner passed the [economic checks](/docs/bittensor/weights#offline-reward-comparisons). Balances include missed-plan penalties and are not cash payments.
+
+Compare `single` and `round` with `recovered_single` and `recovered_round`. The latter two simulate a delayed receipt using an originally accepted plan. These tests cannot establish the cause of a missed deadline.
+
+Public exports alone supply no late receipts. For a receipt-backed audit, pass `histories` to the Python `report` function with `per_market=True`. Map each round ID to an `alken.scoring.recovery.ReceiptHistory` built from the authoritative round context, final commitment state, all finalized receipt events through the recovery deadline, the local evidence store and the finalized block timestamp. Obtain the validator set from the seed block. Use `receipt_history_rounds` to check the supplied coverage and `verified_recoveries` for the count of recovered miner schedules.
 
 ## Check a private delivery
 

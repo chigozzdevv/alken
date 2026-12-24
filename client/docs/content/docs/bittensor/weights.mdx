@@ -71,9 +71,17 @@ Squaring gives a larger share to the highest positive score. These illustrative 
 
 The [incentive audit](/docs/bittensor/operators#audit-reward-incentives) evaluates alternatives to the live rules above. It retains the 14-day window and the minimum evidence required for a score. The audit cannot submit weights or change customer eligibility.
 
+**Per-market rewards.** For each mechanism, average the qualifying template scores in each market. The mean of those market scores must be positive at six decimal places. Separately, add the contributions of every due case by currency, including groups with too little evidence to score. Each currency balance must be nonnegative and at least one must be positive. A gain in Canadian dollars cannot offset a loss in US dollars.
+
+After both checks pass, square each positive market score with valid plans on at least two positive-opportunity days in that market. Other markets contribute zero. Divide the sum by the number of qualifying markets and apply the mechanism’s reliability multiplier before duplicate sharing.
+
 **Missed schedules.** Let B be baseline profit, H hindsight profit and L a conservative lower bound on feasible profit. A valid schedule contributes its entire profit relative to B. A missing schedule contributes `−max(H − B, B − L)`. Since each accepted profit is at least L, removing a plan cannot increase its economic contribution. The audit separately checks normalized weights after duplicate sharing.
 
 The bound uses interval prices, consumption limits, shortfall costs, battery power, wear, terminal inventory value and available generation. Relaxing constraints can make the bound more pessimistic than any achievable schedule. A single missed case can still erase an otherwise positive score.
+
+**Delayed recovery.** In the per-market audit, a plan matching the last on-time commitment can be recovered if a quorum receipt is finalized with a block timestamp in the 30 minutes immediately following the normal reveal deadline. The upper boundary is exclusive. Only a unique, feasible schedule from that bundle qualifies. The audit retains every loss relative to baseline, discards any gain and still counts the missed deadline against reliability. A recovered plan cannot qualify as a timely submission or enter customer delivery.
+
+Without an on-time commitment and a qualifying receipt, the usual missed-plan penalty applies. A self-reported outage provides no exception. If an anchored batch is missing from local storage, the audit waits for its contents.
 
 **Reliability.** The audit multiplies squared positive scores by the valid fraction R when R is at least 95%. Between 80% and 95% the multiplier is `R × (R − 0.80) / 0.15`. It is zero at or below 80%. At 90% reliability the multiplier is 0.60 before sharing and normalization.
 

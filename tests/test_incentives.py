@@ -235,7 +235,7 @@ class IncentiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate(cases + cases, since, **OPTIONS)
 
-    def test_market_variant_contains_losses_but_can_reward_a_net_loser(self):
+    def test_profitable_market_cannot_pay_a_net_loser(self):
         cases = contest()
         since = dict.fromkeys("abc", START)
         for case in list(cases):
@@ -254,9 +254,57 @@ class IncentiveTests(unittest.TestCase):
         self.assertEqual(strict["weights"]["a"], 0)
         self.assertEqual(local["stats"]["a"]["score"], strict["stats"]["a"]["score"])
         self.assertLess(local["stats"]["a"]["score"], 0)
-        self.assertGreater(local["weights"]["a"], 0)
+        self.assertEqual(local["weights"]["a"], 0)
+        self.assertEqual(local["weights"]["owner"], 1)
+        self.assertIn("nonpositive_score", local["stats"]["a"]["blocked"])
         missing = evaluate(cases, since, **OPTIONS, per_market=True, omit={"a": {"other-2"}})
-        self.assertLess(missing["weights"]["a"], local["weights"]["a"])
+        self.assertEqual(missing["weights"]["a"], 0)
+
+    def test_market_rewards_average_squared_positive_market_scores(self):
+        cases = contest()[1:]
+        others = []
+        for item in cases:
+            r = item.row
+            s = dict(r.scenario, market="ieso", id="cad-" + r.scenario["id"])
+            plan = project(s, {"load_mw": ["8.000", "0.000"]})
+            other = replace(r, scenario=s, profits={"a": D(80)}, plans={"a": plan})
+            others.append(prepare(other, [10, 30]))
+        board = evaluate(cases + others, {"a": START}, **OPTIONS, per_market=True)
+        data = board["stats"]["a"]
+        self.assertEqual(data["score"], D(".8"))
+        self.assertEqual(data["raw"], D(".68"))
+        self.assertEqual(data["blocked"], [])
+
+    def test_unscored_loss_and_unrelated_currency_cannot_be_hidden(self):
+        cases = contest()[1:]
+        r = cases[0].row
+        s = dict(r.scenario, market="ieso", id="other")
+        plan = project(s, {"load_mw": ["0.000", "10.000"]})
+        loss = replace(r, scenario=s, profits={"a": D(-100)}, plans={"a": plan})
+        case = prepare(loss, [10, 30])
+        board = evaluate(cases + [case], {"a": START}, **OPTIONS, per_market=True)
+        stats = board["stats"]["a"]
+        self.assertEqual(stats["score"], 1)
+        self.assertEqual(stats["accounted_change"], {"USD": D(950), "CAD": D(-150)})
+        self.assertEqual(stats["blocked"], ["currency_loss"])
+        self.assertEqual(board["weights"]["a"], 0)
+        invalid = replace(case, row=replace(loss, scenario=dict(s, currency="USD")))
+        with self.assertRaisesRegex(ValueError, "currency"):
+            evaluate(cases + [invalid], {"a": START}, **OPTIONS, per_market=True)
+
+    def test_zero_overall_score_keeps_credit_at_zero(self):
+        cases = contest()[1:]
+        for item in list(cases):
+            r = item.row
+            s = dict(r.scenario, market="miso", id="other-" + r.scenario["id"])
+            plan = project(s, {"load_mw": ["0.000", "0.000"]})
+            cases.append(
+                prepare(replace(r, scenario=s, profits={"a": D(0)}, plans={"a": plan}), [10, 30])
+            )
+        result = evaluate(cases, {"a": START}, per_market=True, **OPTIONS)
+        self.assertEqual(result["stats"]["a"]["score"], 0)
+        self.assertEqual(result["stats"]["a"]["raw"], 0)
+        self.assertEqual(result["weights"]["owner"], 1)
 
     def test_report_compares_baseline_with_every_single_and_round_omission(self):
         cases = contest()
@@ -270,3 +318,8 @@ class IncentiveTests(unittest.TestCase):
             self.assertEqual(tests["round"]["tested"], 10)
             self.assertEqual(tests["single"]["score_gains"], [])
             self.assertEqual(tests["round"]["weight_gains"], [])
+            if mode:
+                for kind in ("recovered_single", "recovered_round"):
+                    self.assertEqual(tests[kind]["score_gains"], [])
+                    self.assertEqual(tests[kind]["weight_gains"], [])
+                self.assertEqual(tests["latest_round_removed"]["recovered"]["recovered"], 2)
