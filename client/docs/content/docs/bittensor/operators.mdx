@@ -128,6 +128,18 @@ uv run python -m deploy.testnet.defences status.json v1/results.json v2/results.
 
 Only rankings recorded before commitment can influence selection. Missing evidence or an unavailable strategy falls back to the baseline. The report counts these fallbacks and compares total modeled profit separately for each currency. It identifies the best standalone alternative after the fact and repeats selection without the strongest fixed miner. A fallback tie gives no evidence of a network advantage.
 
+On the registry host, use `--registry "$REGISTRY"` in place of `--archive "$HISTORY"` to replay the verified public rankings available at each deadline. The `with_qualifier` breakdown isolates cases with an eligible strategy. Check `multiple_qualified` to see how often the selector had a choice.
+
+To evaluate changes to US schedules alongside the selection report, set `FROZEN_AT` to the timestamp when the revised rules were fixed, including the UTC offset. Use a read-only market snapshot and an existing, separate output directory.
+
+```sh
+uv run python -m deploy.testnet.comparison --status status.json \
+  --registry "$REGISTRY" --left v1/results.json --right v2/results.json \
+  --archive "$MARKET_SNAPSHOT" --output "$REPORTS" --frozen-at "$FROZEN_AT"
+```
+
+The comparison checks both validator exports and reproduces the original outcomes before scoring changes. The revised plans use only observations available before each miner's planning cutoff. A case counts as forward evidence only if every miner started planning after the rules were fixed. Each report lists excluded cases. The command writes no submissions, weights or customer schedules.
+
 The `defences` command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. Both the export comparison and the trial audit compare recorded results. The trial audit verifies the owner’s signed opt-in lists. Authenticating settlement votes separately requires checking the signatures, voter set and proposal references against finalized chain events.
 
 For the forecast miner, compare the original and revised flexible-load strategies on local snapshots of the miner and validator price archives.

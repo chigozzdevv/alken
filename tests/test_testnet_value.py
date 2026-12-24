@@ -2,13 +2,15 @@ import json
 import tempfile
 import unittest
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from alken.chain.signing import ReplayKey
 from alken.rounds import as_day
 from alken.scenarios import derive
+from alken.scoring.performance import RANKING_RULE
+from alken_api import CustomerService
 
 from deploy.testnet.benchmark import archived_history
 from deploy.testnet.benchmark import report as benchmark
@@ -163,6 +165,55 @@ def storage_history(day, hour=0):
 
 
 class ForwardBenchmark(unittest.TestCase):
+    def test_registry_requires_a_fresh_check_strictly_before_commit(self):
+        current = storage_history(23)
+        cutoff = datetime(2026, 12, 22, 8, tzinfo=UTC)
+        at = cutoff - timedelta(hours=2)
+        group = "day-ahead", "ieso", "storage"
+        entry = {
+            "hotkey": current["participants"][1]["hotkey"],
+            "eligible": True,
+            "rule": RANKING_RULE,
+            "score": "0.5",
+            "metrics": dict(
+                due=21,
+                valid=21,
+                valid_days=7,
+                opportunities=21,
+                gap="42",
+                scale="100",
+                net="21",
+                missed_opportunity="0",
+                last_day="2026-12-22",
+                net_without_best_day="18",
+                sum_daily_per_mw="7",
+                without_best_day_per_mw="6",
+                worst_loss_per_mw="0",
+            ),
+        }
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "registry.sqlite"
+            service = CustomerService(path, clock=lambda: at)
+            service.publish_ranking(*group, [entry], reference="first")
+            miners = ["m2", "m6"]
+            data = benchmark(current, miners, registry=path)["currencies"]["CAD"]
+            self.assertEqual(data["no_prior_snapshot"], 24)
+            at = cutoff - timedelta(seconds=1)
+            service.publish_ranking(*group, [entry], reference="first")
+            at = cutoff
+            service.publish_ranking(*group, [], reference="next")
+            original = path.read_bytes()
+            data = benchmark(current, miners, registry=path)["currencies"]["CAD"]
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(data["no_prior_snapshot"], 21)
+            self.assertEqual(data["multiple_qualified"], 0)
+            self.assertEqual(data["with_qualifier"]["cases"], 3)
+            self.assertEqual(data["balanced"]["selected"], {"m2": 3})
+            self.assertEqual(data["with_qualifier"]["balanced_minus_fixed"]["m6"], "15.00")
+            self.assertEqual(data["balanced_minus_fixed"]["m6"], "-132.00")
+            with self.assertRaises(ValueError):
+                benchmark(current, miners, [storage_history(22)], registry=path)
+
     def test_archive_only_adds_changed_evidence_and_uses_capture_time(self):
         earlier, current = storage_history(22, 7), storage_history(23)
         earlier["leaderboard"] = current["leaderboard"] = {"day-ahead": {}}
@@ -242,6 +293,8 @@ class ForwardBenchmark(unittest.TestCase):
         self.assertEqual(cad["balanced"]["change"], "-11.00")
         self.assertEqual(cad["balanced_without_best_fixed"]["selected"], {"m6": 3})
         self.assertEqual(cad["balanced_without_best_fixed"]["change"], "21.00")
+        self.assertEqual(cad["multiple_qualified"], 3)
+        self.assertEqual(cad["with_qualifier"]["cases"], 3)
         earlier["updated"] += 3600
         cad = benchmark(current, ["m2", "m6"], [earlier])["currencies"]["CAD"]
         self.assertEqual(cad["no_prior_snapshot"], 24)

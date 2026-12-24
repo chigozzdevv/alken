@@ -1,0 +1,25 @@
+[Unit]
+Description=Compare public Alken schedules with recorded planner rankings
+
+[Service]
+Type=oneshot
+User=alken-v1
+WorkingDirectory=/opt/alken/current
+Environment=PYTHONPATH=/opt/alken/current PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+EnvironmentFile=/etc/alken/period
+StateDirectory=alken-comparison
+StateDirectoryMode=0700
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.comparison --status /opt/alken/public/status.json --first-day ${FIRST_DAY} --registry /var/lib/alken-v1/registry.sqlite --left /var/lib/alken-reports/v1/results.json --right /var/lib/alken-reports/v2/results.json --archive /var/lib/alken-reports/v1/prices.sqlite --output /var/lib/alken-comparison --frozen-at ${FROZEN_AT}
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+InaccessiblePaths=/var/lib/alken-v1/.bittensor /etc/alken
+RestrictAddressFamilies=AF_UNIX
+Nice=19
+CPUQuota=20%
+MemoryMax=450M
+TimeoutStartSec=10min
+UMask=0077

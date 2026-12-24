@@ -1,7 +1,8 @@
-"""Replay balanced public planner selection against fixed strategies from dashboard snapshots."""
+"""Replay public planner selection against fixed strategies at each original cutoff."""
 
 import argparse
 import json
+import sqlite3
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from functools import cache
@@ -11,11 +12,12 @@ from alken.chain.signing import public_key
 from alken.rounds import as_day, get
 from alken.scoring import rank
 from alken.simulator.model import fixed_context
-from alken_api.selection import POLICY, _value
+from alken_api.selection import CHECK_TTL, POLICY, _value, candidates
 
 from deploy.testnet.dashboard import archive_identity
 from deploy.testnet.trial import campaign, planned_slots
 from deploy.testnet.value import matched, money, outcomes, participants
+from deploy.testnet.verify_delivery import registry_reader
 
 STRATEGIES = ("m2", "m6", "m7", "m8")
 
@@ -97,6 +99,33 @@ def selector(archives, nodes, cohort):
     return order
 
 
+def recorded_orders(registry, rows, nodes, cohort):
+    by_key = {nodes[node]["hotkey"]: node for node in cohort}
+    orders = {}
+    with registry_reader(registry) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        for row in rows:
+            s = row.scenario
+            key = s["round"], s["market"], s["template"]
+            if key in orders:
+                continue
+            group = get(key[0]).mechanism, *key[1:]
+            cutoff = int(row.commit_time.timestamp())
+            ranked, decision = candidates(db, group, cutoff, {}, private=False, freeze=True)
+            checked = decision.get("checked_at")
+            orders[key] = (
+                tuple(by_key[r["hotkey"]] for r in ranked if r["hotkey"] in by_key)
+                if checked is not None and cutoff - checked <= CHECK_TTL
+                else None
+            )
+
+    def order(*key):
+        return orders[key]
+
+    return order
+
+
 def compare(rows, cohort, orders):
     def evaluate(choices):
         profits = [
@@ -133,6 +162,8 @@ def compare(rows, cohort, orders):
         "cases": len(rows),
         "no_prior_snapshot": orders.count(None),
         "no_qualified_strategy": orders.count(()),
+        "multiple_qualified": sum(len(order or ()) > 1 for order in orders),
+        "balanced_minus_fixed": {name: money(network - amount) for name, amount in totals.items()},
         "fixed": fixed,
         "best_fixed": best,
         "best_standalone": strongest,
@@ -144,15 +175,16 @@ def compare(rows, cohort, orders):
 
 
 @fixed_context
-def report(status, miners=STRATEGIES, history=()):
+def report(status, miners=STRATEGIES, history=(), *, registry=None):
     if len(miners) < 2:
         raise ValueError("Compare at least two fixed strategies")
     nodes, registered = participants(status, miners)
     cohort = {node: str(nodes[node]["uid"]) for node in sorted(miners)}
     cutoff = max(registered[uid] for uid in cohort.values())
     records = matched(status, registered)
-    archives = evidence(status, history, nodes, registered)
-    order = selector(archives, nodes, cohort)
+    history = tuple(history)
+    if registry is not None and history:
+        raise ValueError("Use either recorded rankings or dashboard snapshots")
     now = datetime.fromtimestamp(status["blockTime"], UTC)
     due = sum(
         r.checkpoint(template) <= now
@@ -164,25 +196,39 @@ def report(status, miners=STRATEGIES, history=()):
     for r in records:
         if r.commit_time > cutoff:
             groups[r.scenario["currency"]].append(r)
+    if registry is not None:
+        order = recorded_orders(
+            registry, (r for rows in groups.values() for r in rows), nodes, cohort
+        )
+    else:
+        order = selector(evidence(status, history, nodes, registered), nodes, cohort)
     comparisons = {}
     for currency, rows in sorted(groups.items()):
         orders = [order(s["round"], s["market"], s["template"]) for s in (r.scenario for r in rows)]
-        comparisons[currency] = compare(rows, cohort, orders)
+        comparison = compare(rows, cohort, orders)
+        eligible = [(r, o) for r, o in zip(rows, orders, strict=True) if o]
+        comparison["with_qualifier"] = (
+            compare([r for r, _ in eligible], cohort, [o for _, o in eligible])
+            if eligible
+            else None
+        )
+        comparisons[currency] = comparison
     return {
         "height": status["height"],
         "prior_heights": sorted(p["height"] for p in history),
         "policy": POLICY,
+        "ranking_source": "verified-registry" if registry is not None else "dashboard",
         "strategies": {n: nodes[n]["role"] for n in cohort},
         "committed_after": cutoff.isoformat(),
         "campaign": {"due": status["scores"]["due"], "matched": len(records)},
         "cohort": {"due": due, "matched": sum(map(len, groups.values()))},
-        "method": "All matched cases after common registration. Latest supplied snapshot "
+        "method": "All matched cases after common registration. Only evidence available "
         "strictly before commit sets the balanced public order. Use the first accepted plan. "
         "No evidence, no qualifier or missing plan falls back to baseline. Fixed strategies "
         "also fall back on misses. Best fixed by total profit per currency is retrospective "
         "and only used for comparison and removal, with ties broken by node name.",
-        "scope": "Modeled public benchmarks only. Assumes baseline availability and public "
-        "ranking refresh. No private approvals, customer history or delivery evidence. "
+        "scope": "Modeled public benchmarks only. Assumes baseline availability. Dashboard "
+        "replay assumes ranking refresh. No private approvals, customer history or delivery evidence. "
         "Unmatched cases are unpriced. Operating days can be partial.",
         "currencies": comparisons,
     }
@@ -194,13 +240,22 @@ if __name__ == "__main__":
     parser.add_argument("--miners", nargs="+", default=STRATEGIES)
     parser.add_argument("--history", nargs="+", type=argparse.FileType("r"), default=[])
     parser.add_argument("--archive", type=Path, help="Dashboard history root")
+    parser.add_argument("--registry", type=Path, help="Read verified public ranking history")
     args = parser.parse_args()
     try:
         status = json.load(args.status)
         history = [json.load(f) for f in args.history]
         if args.archive:
             history.extend(archived_history(args.archive, status))
-        data = report(status, args.miners, history)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError) as error:
+        data = report(status, args.miners, history, registry=args.registry)
+    except (
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+    ) as error:
         parser.error(f"Invalid dashboard snapshot or selection ({error})")
     print(json.dumps(data, indent=2))
