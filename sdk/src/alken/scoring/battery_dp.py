@@ -19,6 +19,7 @@ import numpy as np
 from alken.simulator.model import GRID, number, series, wire
 
 from .exact import _integer_inventory
+from .producer_bounds import discharge_bound
 from .storage_bounds import exchange_bounds, inventory_bounds
 
 
@@ -551,7 +552,8 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
     multipliers, incumbent, actions = relaxation
     domains = _restrict(periods, a, b, low, high, sale, purchase, multipliers, incumbent)
     storage = scenario["template"] == "storage"
-    if sum(y - x for x, y in zip(domains[2], domains[3], strict=True)) > 5_000_000:
+    large = sum(y - x for x, y in zip(domains[2], domains[3], strict=True)) > 5_000_000
+    if large:
         # Quickly improve the lower bound near the rounded LP trajectory.
         # Only the subsequent unrestricted proof can certify a score.
         qlo, qhi, slo, shi = (v.copy() for v in domains)
@@ -573,7 +575,11 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
         domains = _delay_charging(domains, periods, a, b, low)
         if len(set(price)) < len(price):
             domains = _earlier_storage(domains, price, a, b, high, deadline)
-    solved = _partition(periods, a, b, sale, purchase, domains, deadline, storage)
+    solved = None
+    if large and not storage and len(set(multipliers)) == 1:
+        solved = discharge_bound(periods, a, b, sale, purchase, domains, multipliers[0], deadline)
+    if solved is None:
+        solved = _partition(periods, a, b, sale, purchase, domains, deadline, storage)
     if solved is None:
         return None
     actions, shares, tick_cash = solved

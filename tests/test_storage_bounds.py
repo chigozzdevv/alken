@@ -15,11 +15,69 @@ from alken.scoring.battery_dp import (
     _propagate,
     battery_benchmark,
 )
+from alken.scoring.producer_bounds import discharge_bound
 from alken.scoring.storage_bounds import exchange_bounds, inventory_bounds
 from alken.simulator.model import asset_model
 
 
 class StorageBounds(unittest.TestCase):
+    def test_full_day_of_equal_value_surplus_charging(self):
+        a, b = 903, 1000
+        period = Period(F(35), F(5), F(100), F(2000), F(53), True, (-2000, 0, 2000))
+        domains = (
+            [-2000] * 287 + [903],
+            [0] * 287 + [903],
+            [0] * 289,
+            [0] + [1_000_000_000] * 288,
+        )
+        result = discharge_bound(
+            [period] * 288, a, b, F(1), F(-1), domains, F(-18, a), monotonic() + 5
+        )
+        actions = [0] * 286 + [-1000, 903]
+        self.assertEqual(
+            result,
+            (actions, [period.share(q) for q in actions], sum(period.cash(q) for q in actions)),
+        )
+
+    def test_producer_bounds_match_exhaustive_dispatch_and_tie_breaks(self):
+        rng = Random(921)
+        certified = 0
+        for _ in range(320):
+            a, b = rng.choice([(1, 1), (1, 2), (2, 3)])
+            periods = []
+            for _ in range(3):
+                p, credit = F(rng.randint(-3, 4)), F(rng.randrange(4))
+                output = F(rng.randrange(8), 1000)
+                periods.append(Period(p, F(1), output, F(4), p + credit, True, (-2, -1, 0, 1, 2)))
+            low, high = -rng.randrange(9), rng.randrange(9)
+            domains = ([-2] * 3, [2] * 3, [0] + [low] * 3, [0] + [high] * 3)
+            feasible = []
+            for actions in product(range(-2, 3), repeat=3):
+                state, value, order = 0, F(0), []
+                for period, q in zip(periods, actions, strict=True):
+                    state -= q * (a if q < 0 else b)
+                    if not low <= state <= high:
+                        break
+                    value += period.cash(q)
+                    order.append((period.share(q), q))
+                else:
+                    feasible.append((3 * abs(state) - value, order))
+            expected = min(feasible)
+            for rate in range(-2, 3):
+                result = discharge_bound(
+                    periods, a, b, F(3), F(-3), domains, F(rate), monotonic() + 5
+                )
+                if result is not None:
+                    certified += 1
+                    actions, shares, value = result
+                    self.assertEqual((-value, list(zip(shares, actions, strict=True))), expected)
+        self.assertGreater(certified, 30)
+
+    def test_unreachable_producer_bound_requires_another_proof(self):
+        p = Period(F(4), F(0), F(1), F(4), F(4), True, (-2, 0, 2))
+        domains = ([-2], [2], [0, 0], [0, 0])
+        self.assertIsNone(discharge_bound([p], 1, 1, F(3), F(-3), domains, F(1), monotonic() + 5))
+
     def test_exact_cuts_retain_first_optimum_on_small_grids(self):
         rng = Random(440)
         for _ in range(120):
