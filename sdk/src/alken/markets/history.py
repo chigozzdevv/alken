@@ -5,7 +5,21 @@ from contextlib import closing
 from datetime import datetime
 from alken.chain.evidence import digest
 from alken.evaluation import read_series
+from alken.rounds import MARKETS
+from alken.scoring import map_intervals
 from alken.simulator import available_generation
+
+
+def aligned(s, start, values):
+    indices = map_intervals(
+        start,
+        s["start"],
+        len(values),
+        s["intervals"],
+        s["interval_minutes"],
+        MARKETS[s["market"]].timezone,
+    )
+    return [values[i] for i in indices]
 
 
 def editions(archive, scenario, mechanism, location, kind, before):

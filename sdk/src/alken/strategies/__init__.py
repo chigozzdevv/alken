@@ -6,6 +6,7 @@ from math import ceil
 
 import numpy as np
 
+from ..dispatch_risk import protect
 from ..simulator import project, settle
 from .dispatch import schedule
 from .forecast import profiles, ridge, seasonal
@@ -80,7 +81,7 @@ def _plan(scenarios, archive, method):
                         method(days, generation, target), 0, float(asset["capacity_mw"])
                     )
                 plan = schedule(s, forecast, output)
-            results.append(plan)
+            results.append(protect(s, plan, archive))
         except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             logging.getLogger(__name__).warning("Plan unavailable for %s: %s", s["id"], exc)
     return results

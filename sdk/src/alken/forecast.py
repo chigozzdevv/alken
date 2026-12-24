@@ -5,25 +5,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
 
+from .dispatch_risk import protect
 from .evaluation import read_series
-from .markets.history import editions, historical_inputs
+from .markets.history import aligned, editions, historical_inputs
 from .reference import plan_from_archive as reference
-from .rounds import MARKETS, get, intervals
-from .scoring import BenchmarkUnavailable, best, map_intervals
+from .rounds import get, intervals
+from .scoring import BenchmarkUnavailable, best
 from .scoring.optimizer import private_candidate
 from .simulator import project
-
-
-def aligned(s, start, values):
-    indices = map_intervals(
-        start,
-        s["start"],
-        len(values),
-        s["intervals"],
-        s["interval_minutes"],
-        MARKETS[s["market"]].timezone,
-    )
-    return [values[i] for i in indices]
 
 
 def _load_scale(target, profiles, typical):
@@ -94,7 +83,7 @@ def storage_plan(s, archive, *, historical=False):
     return project(s, {"net_mw": [v for v in schedule["net_mw"] for _ in range(width)]})
 
 
-def forecast_plan(s, archive):
+def _forecast_plan(s, archive):
     if s["template"] == "storage" and s.get("source") != "private":
         return storage_plan(s, archive)
     prices = predict(s, archive)
@@ -117,6 +106,11 @@ def forecast_plan(s, archive):
         return None
 
 
+def forecast_plan(s, archive):
+    plan = _forecast_plan(s, archive)
+    return protect(s, plan, archive) if plan is not None else None
+
+
 def plan_from_archive(scenarios, archive):
     plans = []
     for s in scenarios:
@@ -126,5 +120,5 @@ def plan_from_archive(scenarios, archive):
         if plan is not None:
             plans.append(plan)
         else:
-            plans.extend(reference([s], archive))
+            plans.extend(protect(s, p, archive) for p in reference([s], archive))
     return plans
