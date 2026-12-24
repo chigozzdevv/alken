@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import sqlite3
 from collections import defaultdict
 from contextlib import AsyncExitStack, closing
@@ -23,6 +24,20 @@ from deploy.testnet.status import TESTNET, TESTNET_ALIAS, TESTNET_GENESIS
 
 def campaign(first_day):
     return [r for i in range(14) for r in on(first_day + timedelta(days=i))]
+
+
+def campaign_starts(first_day):
+    following = os.getenv("ALKEN_NEXT_TRIAL")
+    if not following:
+        return (first_day,)
+    second = as_day(following)
+    if second != first_day + timedelta(days=14):
+        raise ValueError("The second trial must follow the first 14 operating days")
+    return first_day, second
+
+
+def closes_at(first_day):
+    return campaign(first_day)[-1].checkpoint("producer") + timedelta(days=1)
 
 
 def planned_slots(r):

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check follow-up trial after the final settlement grace period
+
+[Timer]
+OnCalendar=2027-01-15 08:15:00 UTC
+Unit=alken-audit@2026-12-30.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target

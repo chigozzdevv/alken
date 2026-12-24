@@ -1,0 +1,24 @@
+[Unit]
+Description=Check Alken public trial starting %i
+After=network-online.target alken-results@v1.service alken-results@v2.service
+Wants=network-online.target alken-results@v1.service alken-results@v2.service
+StartLimitIntervalSec=21600
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+User=alken-web
+WorkingDirectory=/opt/alken/current
+Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/alken/current/.venv/bin/python -u -m deploy.testnet.trial --first-day %i coverage --netuid 713 --registries /var/lib/alken-reports/v1/%i/registries --journal-a /var/lib/alken-reports/v1/%i/final.sqlite --journal-b /var/lib/alken-reports/v2/%i/final.sqlite --summary /opt/alken/public/trial-%i.json
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=50min
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ReadWritePaths=/opt/alken/public
+MemoryMax=768M
+UMask=0077

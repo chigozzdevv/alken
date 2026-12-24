@@ -20,7 +20,12 @@ class TrialMembership(unittest.IsolatedAsyncioTestCase):
 
     def test_only_declared_trial_seeds_use_enrollment(self):
         self.assertEqual(SUBNET, (TESTNET_GENESIS[2:], NETUID, REGISTRATION))
-        for t in (FIRST_SEED, LAST_SEED):
+        for t in (
+            FIRST_SEED,
+            get("2026-12-29/real-time-2").seed_at.timestamp(),
+            get("2026-12-30/day-ahead-1").seed_at.timestamp(),
+            get("2027-01-12/real-time-2").seed_at.timestamp(),
+        ):
             self.assertEqual(
                 participants(SUBNET, t, self.permits, self.all_keys), (ENROLLED, self.miners)
             )

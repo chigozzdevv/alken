@@ -25,7 +25,7 @@ from validator.observations import maintain
 from validator.runner import Validator
 
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS, TESTNET_GENESIS
-from deploy.testnet.trial import journal
+from deploy.testnet.trial import campaign_starts, closes_at, journal
 
 NETUID = 713
 REGISTRATION = 8654677
@@ -238,9 +238,12 @@ async def launch(node, first, keys, report_dir, extras=None):
     if signer.ss58_address != expected:
         raise ValueError("Unexpected local signer")
     peers = {keys["v1"]: "http://127.0.0.1:8781", keys["v2"]: "http://127.0.0.1:8782"}
-    last = first + timedelta(days=13)
+    starts = campaign_starts(first)
+    last = starts[-1] + timedelta(days=13)
     seed = on(first)[0].seed_at
-    stop = max(r.checkpoint("producer") for r in on(last)) + timedelta(days=1)
+    next_seed = on(starts[-1])[0].seed_at if len(starts) > 1 else None
+    first_close = closes_at(first)
+    stop = closes_at(starts[-1])
     store = Store("state.sqlite")
     archive = (
         Archive(report_dir.parent / "v1/prices.sqlite", snapshot=True)
@@ -290,8 +293,14 @@ async def launch(node, first, keys, report_dir, extras=None):
     if validator:
         worker.progress = status.progress
 
+    followup_checked = False
+    retry_check = 0
     with run_lock(store.path), listener:
-        collector = asyncio.create_task(maintain(archive)) if validator else None
+        collector = (
+            asyncio.create_task(maintain(archive, miso_phase=30 if node == "v1" else 105))
+            if validator
+            else None
+        )
         try:
             while datetime.now(UTC) < stop:
                 try:
@@ -328,11 +337,28 @@ async def launch(node, first, keys, report_dir, extras=None):
                             if not checked:
                                 await check_seed(chain, seed, keys)
                                 checked = True
+                            through = last
+                            if next_seed and not followup_checked:
+                                if now >= next_seed and time.monotonic() >= retry_check:
+                                    try:
+                                        await asyncio.wait_for(
+                                            check_seed(chain, next_seed, keys), 30
+                                        )
+                                        followup_checked = True
+                                    except Exception:
+                                        retry_check = time.monotonic() + 120
+                                        logging.getLogger(__name__).exception(
+                                            "Follow-up seed pending"
+                                        )
+                                if not followup_checked:
+                                    through = starts[-1] - timedelta(days=1)
                             if validator:
-                                result = await worker.once(chain, last_day=last)
+                                if next_seed and now >= first_close:
+                                    worker.args.first_day = starts[-1]
+                                result = await worker.once(chain, last_day=through)
                                 height = result["height"]
                             else:
-                                result = await worker.once(chain, first_day=first, last_day=last)
+                                result = await worker.once(chain, first_day=first, last_day=through)
                             status.write("running", height)
                             print(json.dumps(result, sort_keys=True), flush=True)
                             await asyncio.sleep(15)

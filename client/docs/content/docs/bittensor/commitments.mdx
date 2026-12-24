@@ -39,7 +39,7 @@ The continuous miner signs the bundle and salt with its hotkey and sends them di
 
 **Who can issue a receipt.** The finalized seed block fixes the round’s voting set. By default, it includes all validator hotkeys that hold permits at that block. A quorum requires strictly more than two thirds of the set, counting each hotkey once.
 
-On testnet subnet 713, a separate enrollment rule applies to seeds from December 19, 2026 at 22:00 UTC through December 27 at 22:00 UTC inclusive. Both enrolled validators must hold permits at the seed and both must sign. Other permit holders can compete as miners. The rule never changes the voting set of an earlier round.
+On testnet subnet 713, a separate enrollment rule applies to seeds from December 19, 2026 at 22:00 UTC through January 10, 2027 at 22:00 UTC inclusive. Both enrolled validators must hold permits at the seed and both must sign. Other permit holders can compete as miners. The rule never changes the voting set of an earlier round.
 
 **What a signer verifies.** Before acknowledging a batch, each signer downloads every full public reveal, verifies its miner, round, salt and pre-deadline commitment, and retains the bytes and the batch index. A malformed entry can be marked missing under the scoring rules while the rest of a verifiable bundle remains eligible.
 

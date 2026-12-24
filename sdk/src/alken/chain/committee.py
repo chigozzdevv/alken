@@ -1,4 +1,4 @@
-"""Public validator enrollment for the December 2026 testnet campaign."""
+"""Public validator enrollment for the two consecutive subnet 713 campaigns."""
 
 from alken.rounds import get
 
@@ -11,7 +11,7 @@ ENROLLED = (
     "5GpkBw4cMRDL2aUWFUPiCECPjUfiP132acCyxmARC2KU8tm3",
 )
 FIRST_SEED = get("2026-12-21/real-time-2").seed_at.timestamp()
-LAST_SEED = get("2026-12-29/real-time-2").seed_at.timestamp()
+LAST_SEED = get("2027-01-12/real-time-2").seed_at.timestamp()
 
 
 def participants(network, seed_at, permits, members):

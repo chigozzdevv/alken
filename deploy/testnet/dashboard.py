@@ -29,7 +29,7 @@ from deploy.testnet.runtime import (
     verify_network,
 )
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS
-from deploy.testnet.trial import campaign, planned_slots
+from deploy.testnet.trial import campaign, campaign_starts, closes_at, planned_slots
 
 
 async def round_activity(chain, rounds, now, height, miners):
@@ -213,8 +213,8 @@ async def round_seeds(chain, rounds, now, height, previous):
     return seeds
 
 
-def evaluations(rounds, seeds, now, workers, reports, miners, records=None):
-    left, right = (result_report(reports / k / "results.json") for k in ("v1", "v2"))
+def evaluations(rounds, seeds, now, workers, reports, miners, records=None, *, folder=""):
+    left, right = (result_report(reports / k / folder / "results.json") for k in ("v1", "v2"))
     cases = []
     for r in rounds:
         seed = seeds.get(r.seed_at.isoformat())
@@ -332,7 +332,7 @@ def roster(graph, keys, extra_keys):
     return members
 
 
-async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=None):
+async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=None, folder=""):
     height, graph = await verify_network(client, keys)
     subnets = client.subnets
     block_time, count, split, activation, da, rt = await asyncio.gather(
@@ -382,7 +382,7 @@ async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=No
     cached = (previous or {}).get("roundSeeds", {})
     seeds = await round_seeds(chain, rounds, block_time, height, cached)
     records = []
-    cases = evaluations(rounds, seeds, block_time, workers, reports, miners, records)
+    cases = evaluations(rounds, seeds, block_time, workers, reports, miners, records, folder=folder)
     registrations, boards = {}, None
     if len(records) == sum(bool(c["result"]) for c in cases) and all(
         hotkey in miners for node, hotkey in members.items() if node.startswith("m")
@@ -467,16 +467,38 @@ def archive(root, data):
         path.hardlink_to(temp.name)
 
 
-async def update(args):
-    previous = json.loads(args.output.read_text()) if args.output.exists() else None
+def reporting_days(first, now):
+    starts = campaign_starts(first)
+    if len(starts) == 1 or now < campaign(starts[-1])[0].seed_at:
+        return (first,)
+    return starts if now < closes_at(first) else starts[1:]
+
+
+async def publish_campaign(args, first, *, primary):
+    dated = args.output.with_name(f"{args.output.stem}-{first}.json")
+    cache = dated if dated.exists() else args.output
+    previous = json.loads(cache.read_text()) if cache.exists() else None
+    if previous and previous["firstDay"] != str(first):
+        previous = None
     keys = json.loads(args.keys.read_text())
     extras = extra_participants(keys, args.extra_keys)
     async with bt.Client(TESTNET, fallback_endpoints=[TESTNET_ALIAS], archive_endpoints=[]) as c:
-        data = await snapshot(c, keys, args.first_day, args.reports, previous, extra_keys=extras)
+        data = await snapshot(
+            c,
+            keys,
+            first,
+            args.reports,
+            previous,
+            extra_keys=extras,
+            folder="" if first == args.first_day else str(first),
+        )
     if previous and previous["height"] > data["height"]:
         raise ValueError("RPC returned an older finalized height")
     data["credits"] = credit_evidence(previous, data)
-    publish(args.output, data)
+    if len(campaign_starts(args.first_day)) > 1:
+        publish(dated, data)
+    if primary:
+        publish(args.output, data)
     if args.history:
         try:
             archive(args.history, data)
@@ -488,6 +510,11 @@ async def update(args):
             print(p["node"], p["uid"], p["incentive"], p["emissionRao"], p["alphaRao"])
 
 
+async def update(args):
+    for i, first in enumerate(reporting_days(args.first_day, datetime.now(UTC))):
+        await asyncio.wait_for(publish_campaign(args, first, primary=i == 0), 65)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", type=Path, required=True)
@@ -496,4 +523,4 @@ if __name__ == "__main__":
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--history", type=Path, help="Store changed public snapshots by campaign")
-    asyncio.run(asyncio.wait_for(update(parser.parse_args()), 65))
+    asyncio.run(update(parser.parse_args()))

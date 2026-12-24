@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from alken.chain.signing import ReplayKey
 from alken.evaluation import Journal
@@ -21,15 +22,16 @@ from deploy.testnet.dashboard import (
     credit_evidence,
     evaluations,
     observed_scores,
+    reporting_days,
     round_activity,
     snapshot,
     standings,
     worker_report,
 )
-from deploy.testnet.results import export_final, public_results
+from deploy.testnet.results import export_final, export_reports, public_results
 from deploy.testnet.runtime import NODES, REGISTRATION, extra_participants, score_digests
 from deploy.testnet.status import TESTNET_GENESIS
-from deploy.testnet.trial import campaign, planned_slots
+from deploy.testnet.trial import campaign, campaign_starts, closes_at, planned_slots
 
 ONTARIO_SEED = "b29521c1effd0d718f90d8774aa765a5a25766c5eeaa579863481dbb847dc82b"
 
@@ -85,6 +87,7 @@ class RoundActivity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(keys), list(NODES))
         self.assertEqual(original["voterEnrollment"], full["voterEnrollment"])
         self.assertEqual(full["voterEnrollment"]["firstSeed"], "2026-12-19T22:00:00+00:00")
+        self.assertEqual(full["voterEnrollment"]["lastSeed"], "2027-01-10T22:00:00+00:00")
         self.assertEqual(full["voterEnrollment"]["requiredSignatures"], 2)
         self.assertEqual(original["participants"], full["participants"][:7])
         self.assertNotIn(extras["m8"], partial["registrations"])
@@ -138,6 +141,50 @@ class RoundActivity(unittest.IsolatedAsyncioTestCase):
 
 
 class PublicReports(unittest.TestCase):
+    @patch.dict(os.environ, ALKEN_NEXT_TRIAL="2026-12-30")
+    def test_dashboard_keeps_the_first_trial_primary_through_grace(self):
+        first, second = campaign_starts(as_day("2026-12-16"))
+        start = campaign(second)[0].seed_at
+        self.assertEqual(reporting_days(first, start - timedelta(seconds=1)), (first,))
+        self.assertEqual(reporting_days(first, start), (first, second))
+        self.assertEqual(
+            reporting_days(first, closes_at(first) - timedelta(seconds=1)), (first, second)
+        )
+        self.assertEqual(reporting_days(first, closes_at(first)), (second,))
+        self.assertEqual(closes_at(second).isoformat(), "2027-01-15T08:00:00+00:00")
+        for wrong in ("2026-12-29", "2026-12-31"):
+            with patch.dict(os.environ, ALKEN_NEXT_TRIAL=wrong), self.assertRaises(ValueError):
+                campaign_starts(first)
+
+    @patch.dict(os.environ, ALKEN_NEXT_TRIAL="2026-12-30")
+    def test_followup_freezes_only_its_own_journal_and_registries(self):
+        first, second = campaign_starts(as_day("2026-12-16"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = Journal(root / "journal.sqlite").path
+            reports = root / "reports"
+            for d in (first, second):
+                for r in campaign(d):
+                    file = root / "registries" / (r.id + ".json")
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text(json.dumps({"round": r.id}))
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute(
+                        "INSERT INTO groups VALUES (?,?,?,?,?)",
+                        (f"{TESTNET_GENESIS[2:]}/713/{d}", "real-time", str(d), "a" * 64, "[]"),
+                    )
+            export_reports(path, reports / "results.json", first, closes_at(first))
+            frozen = (reports / "final.sqlite").read_bytes()
+            self.assertFalse((reports / str(second) / "final.sqlite").exists())
+            export_reports(path, reports / "results.json", first, closes_at(second))
+            self.assertEqual((reports / "final.sqlite").read_bytes(), frozen)
+            for d, folder in ((first, reports), (second, reports / str(second))):
+                with closing(sqlite3.connect(folder / "final.sqlite")) as db:
+                    self.assertEqual(db.execute("SELECT day FROM groups").fetchall(), [(str(d),)])
+                self.assertEqual(len(list((folder / "registries").glob("*/*.json"))), 56)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM groups").fetchone()[0], 2)
+
     def test_final_snapshot_requires_all_registries_and_grace_period(self):
         day = as_day("2026-12-16")
         rounds = campaign(day)

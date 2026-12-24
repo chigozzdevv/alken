@@ -4,7 +4,7 @@ import argparse
 import asyncio
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +16,7 @@ from alken_api.operator import run_connected
 
 from deploy.testnet.runtime import NETUID, verify_network
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS
-from deploy.testnet.trial import campaign
+from deploy.testnet.trial import campaign, campaign_starts, closes_at
 
 INTERVAL = {"rank": 900, "observe": 12, "settle": 120}
 log = logging.getLogger(__name__)
@@ -79,8 +79,9 @@ async def process(service, chain, tasks):
 
 
 async def run(role, first_day, keys):
-    rounds = campaign(first_day)
-    stop = max(r.checkpoint("producer") for r in rounds) + timedelta(days=1)
+    starts = campaign_starts(first_day)
+    rounds = [r for first in starts for r in campaign(first)]
+    stop = closes_at(starts[-1])
     service = CustomerService(Path("registry.sqlite").resolve(strict=True))
     while datetime.now(UTC) < stop:
         try:

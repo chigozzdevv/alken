@@ -9,18 +9,18 @@ from decimal import Decimal
 from pathlib import Path
 
 from alken.chain.evidence import digest, hash32
+from alken.evaluation import Journal
 from alken.rounds import as_day
 
 from deploy.testnet.runtime import NETUID, publish
 from deploy.testnet.status import TESTNET_GENESIS
-from deploy.testnet.trial import campaign, journal
+from deploy.testnet.trial import campaign, campaign_starts, closes_at, journal
 
 
 def export_final(journal_path, directory, first_day, now):
     rounds = campaign(first_day)
-    stop = max(r.checkpoint("producer") for r in rounds) + timedelta(days=1)
     snapshot = directory / "final.sqlite"
-    if now < stop or snapshot.exists():
+    if now < closes_at(first_day) or snapshot.exists():
         return
     for r in rounds:
         name = Path("registries") / (r.id + ".json")
@@ -32,9 +32,16 @@ def export_final(journal_path, directory, first_day, now):
     tmp = snapshot.with_suffix(".partial")
     with (
         closing(sqlite3.connect(journal_path.as_uri() + "?mode=ro", uri=True)) as src,
-        closing(sqlite3.connect(tmp)) as dst,
+        closing(sqlite3.connect(Journal(tmp).path)) as dst,
+        dst,
     ):
-        src.backup(dst, pages=128)
+        rows = src.execute(
+            "SELECT identity, mechanism, day, certificate, outcomes FROM groups "
+            "WHERE day BETWEEN ? AND ? AND identity LIKE ?",
+            (str(first_day), str(rounds[-1].day), f"{TESTNET_GENESIS[2:]}/{NETUID}/%"),
+        )
+        dst.execute("DELETE FROM groups")
+        dst.executemany("INSERT INTO groups VALUES (?,?,?,?,?)", rows)
     tmp.chmod(0o644)
     tmp.replace(snapshot)
 
@@ -71,11 +78,21 @@ def public_results(path, first_day):
     return results
 
 
+def export_reports(path, output, first_day, now):
+    for start in campaign_starts(first_day):
+        directory = output.parent if start == first_day else output.parent / str(start)
+        directory.mkdir(mode=0o755, exist_ok=True)
+        if start != first_day:
+            directory.chmod(0o755)
+        if not (directory / "final.sqlite").exists():
+            publish(directory / output.name, public_results(path, start))
+            export_final(path, directory, start, now)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--first-day", type=as_day, required=True)
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    publish(args.output, public_results(args.journal, args.first_day))
-    export_final(args.journal.resolve(), args.output.parent, args.first_day, datetime.now(UTC))
+    export_reports(args.journal.resolve(), args.output, args.first_day, datetime.now(UTC))

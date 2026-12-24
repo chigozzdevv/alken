@@ -987,11 +987,11 @@ For storage, x is executed net battery power and C_k is battery power. For consu
 
 ### 27. Roadmap
 
-[Testnet subnet 713](https://alken.web.app/network) runs day-ahead and real-time scheduling. The 14-day trial covers 56 rounds and 756 benchmark scenarios across six markets. Check [network activity](https://alken.web.app/network) for participation, matched scores and miner credits. The two validators share a host, so this trial cannot demonstrate independent operation.
+[Testnet subnet 713](https://alken.web.app/network) runs day-ahead and real-time scheduling. Each 14-day trial covers 56 rounds and 756 benchmark scenarios across six markets. Check [network activity](https://alken.web.app/network) for participation, matched scores and miner credits. The two validators share a host, so agreement alone cannot establish independent operation.
 
-**Trial voter enrollment.** For subnet 713 registered at block 8,654,677, [the published roster](sdk/src/alken/chain/committee.py) applies to seeds from December 19, 2026 at 22:00 UTC through December 27 at 22:00 UTC, inclusive. Both enrolled validator hotkeys must hold a permit at the seed. Both must sign. Neither may compete as a miner in these rounds. Other participants remain eligible to mine even if rewards give them a permit. Loss of either designated permit leaves the round pending. Outside this interval the voter set includes all seed-block permits.
+**Trial voter enrollment.** For subnet 713 registered at block 8,654,677, [the published roster](sdk/src/alken/chain/committee.py) applies to seeds from December 19, 2026 at 22:00 UTC through January 10, 2027 at 22:00 UTC, inclusive. Both enrolled validator hotkeys must hold a permit at the seed. Both must sign. Neither may compete as a miner in these rounds. Other participants remain eligible to mine even if rewards give them a permit. Loss of either designated permit leaves the round pending. Outside this interval the voter set includes all seed-block permits.
 
-Earlier rounds retain their original voting set and count toward coverage even when quorum is unavailable.
+The December 16–29 and December 30–January 12 operating windows have separate coverage reports. The same workers continue collecting prices and serving miners during settlement. Each round keeps its original voting set and counts toward its own trial even when quorum is unavailable.
 
 **Measuring improvement.** Compare a miner against the baseline on the same certified cases. Report missing submissions, wins, ties, losses, the median change and the total change after removing the best operating date. Keep currencies separate. Comparing several miners uses their shared cases after the last registration. Benchmark totals cover assets of different sizes and cannot establish savings on a customer’s bill.
 
