@@ -209,6 +209,40 @@ class MisoRecoveryTests(unittest.TestCase):
         fetch.assert_called_once_with("Rolling")
         self.assertEqual(report["intervals"], 288)
 
+    def test_midnight_can_be_recovered_from_next_previous_report(self):
+        body = self.body(self.ticks[:-1])
+        miso._save(self.archive, self.now, self.hub, "Previous", body, miso.points(body, self.hub))
+        now = self.now + timedelta(days=1, hours=1)
+        following = self.body([self.ticks[-1], self.ticks[-1] + miso.STEP])
+        with patch.object(miso, "download", return_value=following) as fetch:
+            report = miso.recover(self.archive, self.day, self.hub, now)
+        fetch.assert_called_once_with("Previous")
+        self.assertEqual(report["intervals"], 288)
+        self.assertEqual(len(report["sources"]), 2)
+        self.assertEqual(self.archive.read(report["sources"][-1]["sha256"]), following)
+
+    def test_delayed_rotation_recovers_interior_gap_without_moving_the_close(self):
+        self.capture(-1)
+        previous = self.body([self.ticks[0] - 2 * miso.STEP])
+        rolling = self.body(self.ticks[:-1])
+        with patch.object(miso, "download", side_effect=[previous, rolling]):
+            report = miso.recover(self.archive, self.day, self.hub, self.now)
+        self.assertEqual(report["intervals"], 288)
+        self.assertEqual(
+            {s["locator"] for s in report["sources"]},
+            {miso.BASE + "Current", miso.BASE + "Rolling"},
+        )
+
+    def test_post_rotation_wrong_date_does_not_substitute_a_different_midnight(self):
+        body = self.body(self.ticks[:-1])
+        miso._save(self.archive, self.now, self.hub, "Previous", body, miso.points(body, self.hub))
+        with patch.object(
+            miso, "download", return_value=self.body([self.ticks[-1] + timedelta(days=1)])
+        ):
+            with self.assertRaisesRegex(IncompleteSeries, "missing 1 interval"):
+                miso.recover(self.archive, self.day, self.hub, self.now + timedelta(days=1))
+        self.assertIsNone(self.archive.latest("miso/real-time/ILLINOIS.HUB/price/2026-12-16"))
+
     def test_missing_close_rejects_timeout_malformed_rows_and_conflicts(self):
         self.capture(0)
         previous = self.body(self.ticks[1:-1])

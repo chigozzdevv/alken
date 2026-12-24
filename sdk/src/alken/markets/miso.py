@@ -253,9 +253,11 @@ def backfill(archive, now):
     if midnight in missing and archive.latest(f"miso/real-time/{location}/price/{yesterday}"):
         missing.remove(midnight)
     if not missing:
-        return
+        return 0
     body = download("Rolling")
-    _rescue(archive, now, location, "Rolling", body, points(body, location), saved, missing)
+    rows = points(body, location)
+    _rescue(archive, now, location, "Rolling", body, rows, saved, missing)
+    return len(missing - rows.keys())
 
 
 def _rescue(archive, now, location, kind, body, rows, saved, missing):
@@ -279,6 +281,18 @@ def _verify(archive, location, prices, needed):
         yield {"locator": BASE + kind, "sha256": ref}
 
 
+def _repair_reports(age, missing, close, now):
+    # The publisher can rotate either report late at midnight.
+    near_rotation = now.astimezone(ZONE).hour == 0
+    if age == 1:
+        if missing - {close}:
+            yield "Previous"
+        if close in missing or (missing and near_rotation):
+            yield "Rolling"
+    elif close in missing or (missing and near_rotation):
+        yield "Previous"
+
+
 def recover(archive, day, location, now):
     ticks = intervals(day, "miso", "real-time")
     age = (now.astimezone(ZONE).date() - day).days
@@ -289,26 +303,21 @@ def recover(archive, day, location, now):
         return existing
     saved = _saved(archive, location, ticks[0], ticks[-1])
     missing = set(ticks) - saved.keys()
-    if age == 1 and missing:
-        # Keep every verified repair even when a different gap prevents settlement.
-        for kind in ("Previous", "Rolling"):
-            if not missing:
-                break
-            if kind == "Previous" and missing == {ticks[-1]}:
-                continue
-            if kind == "Rolling" and ticks[-1] not in missing:
-                continue
-            try:
-                body = download(kind)
-                rows = points(body, location)
-            except (OSError, IncompleteSeries):
-                continue
-            if kind == "Previous" and any((t + STEP).astimezone(ZONE).date() != day for t in rows):
-                continue
-            _rescue(archive, now, location, kind, body, rows, saved, missing)
-            del body
-            saved = _saved(archive, location, ticks[0], ticks[-1])
-            missing = set(ticks) - saved.keys()
+    for kind in _repair_reports(age, missing, ticks[-1], now):
+        if not missing:
+            break
+        try:
+            body = download(kind)
+            rows = points(body, location)
+        except (OSError, IncompleteSeries):
+            continue
+        end_days = {(t + STEP).astimezone(ZONE).date() for t in rows}
+        if len(end_days) != 1 or not missing.intersection(rows):
+            continue
+        _rescue(archive, now, location, kind, body, rows, saved, missing)
+        del body
+        saved = _saved(archive, location, ticks[0], ticks[-1])
+        missing = set(ticks) - saved.keys()
     if missing:
         raise IncompleteSeries(
             f"MISO still missing {len(missing)} interval{'s' if len(missing) != 1 else ''}, "

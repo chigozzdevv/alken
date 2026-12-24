@@ -41,7 +41,7 @@ Use `--location` to select a hub. For CAISO or ERCOT generation, select `--serie
 
 ### MISO real-time prices
 
-A complete day requires 288 five-minute intervals for one hub. Public reports use interval end times, so a midnight close belongs to the preceding day. Validators save completed intervals from the rolling and previous-day reports. They retain verified repairs, check original report digests and reject conflicting observations. A recovered day carries the time it was actually observed.
+A complete day requires 288 five-minute intervals for one hub. Public reports use interval end times, so a midnight close belongs to the preceding day. Validators capture individual prices and check for gaps against MISO’s [rolling and previous-day reports](https://public-api.misoenergy.org/). When the closing interval rotates into the next previous-day report, validators can recover it until the certification deadline. They retain verified repairs, check original report digests and reject conflicting observations. A recovered day carries the time it was actually observed.
 
 With `MISO_API_PRICING_SUBSCRIPTION_KEY` set, the adapter can request a complete preliminary or final edition from [MISO Data Exchange](https://help.misoenergy.org/knowledgebase/article/KA-01489/en-us). It never mixes editions or fills a public report with Data Exchange prices. The optional `alken-miso-watch.timer` compares the [consolidated display](https://public-api.misoenergy.org/) against the Illinois hub archive. Display readings are diagnostic only.
 

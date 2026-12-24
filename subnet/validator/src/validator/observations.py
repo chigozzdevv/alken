@@ -64,27 +64,35 @@ async def collect_days(archive):
 
 
 async def recover_miso(archive):
+    delay = 300
     while True:
         try:
-            await asyncio.to_thread(miso.backfill, archive, datetime.now(UTC))
+            remaining = await asyncio.to_thread(miso.backfill, archive, datetime.now(UTC))
+            if remaining:
+                log.warning("MISO rolling report still missing %d completed intervals", remaining)
+            delay = min(1800, delay * 2) if remaining else 300
         except Exception:
             log.exception("MISO gap recovery unavailable")
-        await asyncio.sleep(1800)
+            delay = 300
+        await asyncio.sleep(delay)
 
 
-async def collect_miso(archive):
+async def collect_miso(archive, phase=None):
     while True:
+        if phase is not None:
+            await asyncio.sleep((phase - time.time()) % 150)
         try:
             await asyncio.to_thread(miso.capture, archive, datetime.now(UTC))
         except Exception:
             log.exception("MISO interval capture unavailable")
-        await asyncio.sleep(90)
+        if phase is None:
+            await asyncio.sleep(90)
 
 
-async def maintain(archive):
+async def maintain(archive, *, miso_phase=None):
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(collect_days(archive))
-        tasks.create_task(collect_miso(archive))
+        tasks.create_task(collect_miso(archive, miso_phase))
         tasks.create_task(recover_miso(archive))
 
 
