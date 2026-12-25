@@ -24,14 +24,7 @@ In the [December 24, 2026 day-ahead round](https://alken.web.app/network?scenari
 
 Miners commit to schedules on Bittensor before prices are known. Validators check each revealed plan against its commitment and the asset’s limits. They then replay it at published prices and [score its gain or loss](alken.md#12-scoring) against a historical baseline.
 
-```mermaid
-flowchart LR
-    M[Miners] -->|Commitments| B[Bittensor]
-    M -->|Schedules| V[Validators]
-    P[Market operators] -->|Prices and generation| V
-    V -->|Weights| B
-    V -->|Scores| L[Leaderboard]
-```
+![Miners commit plans on Bittensor. Validators compare schedules with market data, publish scores and submit weights to Bittensor.](.github/subnet.svg)
 
 Public scores and reliability determine [miner weights](alken.md#13-weights-and-rewards). Day-ahead and real-time scheduling split rewards equally. Private results stay off the [leaderboard](https://alken.web.app/network#leaderboard).
 
