@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from alken.chain.evidence import digest, hash32
 from alken.evaluation import Journal
 from alken.rounds import as_day
 
+from deploy.testnet.insights import public_orders
 from deploy.testnet.runtime import NETUID, publish
 from deploy.testnet.status import TESTNET_GENESIS
 from deploy.testnet.trial import campaign, campaign_starts, closes_at, journal
@@ -78,7 +80,7 @@ def public_results(path, first_day):
     return results
 
 
-def export_reports(path, output, first_day, now):
+def export_reports(path, output, first_day, now, *, registry=None):
     for start in campaign_starts(first_day):
         directory = output.parent if start == first_day else output.parent / str(start)
         directory.mkdir(mode=0o755, exist_ok=True)
@@ -86,13 +88,25 @@ def export_reports(path, output, first_day, now):
             directory.chmod(0o755)
         if not (directory / "final.sqlite").exists():
             publish(directory / output.name, public_results(path, start))
+            if registry and registry.is_file():
+                try:
+                    publish(directory / "orders.json", public_orders(registry, start, now))
+                except Exception:
+                    logging.getLogger(__name__).exception("Public order history unavailable")
             export_final(path, directory, start, now)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--first-day", type=as_day, required=True)
+    parser.add_argument("--registry", type=Path)
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    export_reports(args.journal.resolve(), args.output, args.first_day, datetime.now(UTC))
+    export_reports(
+        args.journal.resolve(),
+        args.output,
+        args.first_day,
+        datetime.now(UTC),
+        registry=args.registry,
+    )

@@ -19,6 +19,7 @@ from alken.rounds import ACTIVE_LOCATIONS, as_day
 from alken.scenarios import derive
 from alken.scoring import ScenarioResult, rank
 
+from deploy.testnet.insights import calculation, comparisons, unresolved
 from deploy.testnet.runtime import (
     EXTRA_ROLES,
     NETUID,
@@ -234,6 +235,8 @@ def evaluations(rounds, seeds, now, workers, reports, miners, records=None, *, f
             }
             cases.append(case)
             a, b = left.get(sid), right.get(sid)
+            if now >= deadline:
+                case.update(unresolved(workers, sid))
             if now < deadline or not a or a != b or a.get("scenario") != digest(scenario):
                 continue
             if not hash32(a.get("certificate")) or not hash32(a.get("digest")):
@@ -251,6 +254,8 @@ def evaluations(rounds, seeds, now, workers, reports, miners, records=None, *, f
                         a["plans"],
                     )
                 )
+            case.pop("reason", None)
+            case.pop("certificate", None)
             case["result"] = {
                 "certificate": a["certificate"],
                 "baseline": a["baseline"],
@@ -273,7 +278,7 @@ async def registration_times(client, graph, miners, previous):
     return entries
 
 
-def standings(records, miners, registrations, day):
+def standings(records, miners, registrations, day, *, details=None):
     since = day - timedelta(days=13)
     registered = {k: datetime.fromisoformat(v["at"]) for k, v in registrations.items()}
     boards = {}
@@ -286,6 +291,8 @@ def standings(records, miners, registrations, day):
             and since <= as_day(r.scenario["day"]) <= day
         ]
         ranking = rank(window, registered, as_of=day, mechanism=mechanism, owner="owner")
+        if details is not None:
+            details[mechanism] = calculation(ranking, miners)
         gaps = [r for r in window if r.hindsight > r.baseline]
         rows = []
         for key, uid in miners.items():
@@ -383,16 +390,24 @@ async def snapshot(client, keys, first, reports, previous=None, *, extra_keys=No
     seeds = await round_seeds(chain, rounds, block_time, height, cached)
     records = []
     cases = evaluations(rounds, seeds, block_time, workers, reports, miners, records, folder=folder)
-    registrations, boards = {}, None
+    registrations, boards, details, comparison = {}, None, {}, None
     if len(records) == sum(bool(c["result"]) for c in cases) and all(
         hotkey in miners for node, hotkey in members.items() if node.startswith("m")
     ):
         try:
             registrations = await registration_times(client, graph, miners, previous)
-            boards = standings(records, miners, registrations, block_time.date())
+            boards = standings(records, miners, registrations, block_time.date(), details=details)
         except Exception:
             logging.getLogger(__name__).exception("Benchmark standings unavailable")
+    if boards:
+        try:
+            orders = result_report(reports / "v1" / folder / "orders.json")
+            comparison = comparisons(records, participants, registrations, orders)
+        except (TypeError, ValueError, KeyError, ArithmeticError, AttributeError, ImportError):
+            logging.getLogger(__name__).exception("Comparison unavailable")
     return {
+        "calculations": details if boards else {},
+        "comparison": comparison,
         "netuid": NETUID,
         "voterEnrollment": {
             "genesis": SUBNET[0],

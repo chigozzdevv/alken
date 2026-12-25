@@ -76,6 +76,7 @@ def _duplicate_distance(record, left, right):
 
 def _share_duplicate_groups(raw, rounds):
     parent = {key: key for key in raw}
+    counts = defaultdict(dict)
 
     def root(key):
         while parent[key] != key:
@@ -98,6 +99,7 @@ def _share_duplicate_groups(raw, rounds):
             ]
             if distances and sum(distances) < D("0.01") * len(distances):
                 matches += 1
+        counts[left][right] = counts[right][left] = (matches, shared)
         if matches * 2 > shared:
             parent[root(right)] = root(left)
     groups = defaultdict(list)
@@ -107,6 +109,7 @@ def _share_duplicate_groups(raw, rounds):
         share = max(raw[k] for k in members) / len(members)
         for k in members:
             raw[k] = share
+    return {k: tuple(sorted(members)) for members in groups.values() for k in members}, dict(counts)
 
 
 @fixed_context
@@ -183,7 +186,8 @@ def rank(records, registrations, *, as_of, mechanism, owner):
         scores[miner] = score
         if miner in eligible and score > 0:
             raw[miner] = score**2 * factor
-    _share_duplicate_groups(raw, rounds)
+    individual = raw.copy()
+    shared, similarity = _share_duplicate_groups(raw, rounds)
     weights = {key: ZERO for key in registrations}
     mass = sum(raw[key] for key in sorted(raw))
     if mass:
@@ -192,6 +196,10 @@ def rank(records, registrations, *, as_of, mechanism, owner):
         weights[owner] = ONE
     return {
         "rule": RANKING_RULE,
+        "raw": individual,
+        "credit": raw,
+        "shared": shared,
+        "similarity": similarity,
         "reliability": reliability,
         "metrics": metrics,
         "pairs": {k: {g: rounded_score(s) for g, s in vals.items()} for k, vals in pairs.items()},

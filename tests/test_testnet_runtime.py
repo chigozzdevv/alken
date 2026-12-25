@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from alken.chain.committee import ENROLLED
-from alken.chain.evidence import Event, Pending, RoundContext
+from alken.chain.evidence import Event, Pending, RoundContext, Store, digest
 from alken.chain.signing import ReplayKey
 from alken.evaluation import Journal
 from alken.markets import Archive
@@ -20,8 +20,10 @@ from deploy.testnet.runtime import (
     NODES,
     TrialMiner,
     WorkerStatus,
+    certified_voids,
     check_seed,
     extra_participants,
+    pending_reasons,
     planner_spec,
     registered,
     snapshot,
@@ -30,6 +32,23 @@ from deploy.testnet.status import TESTNET_GENESIS
 
 
 class StatusTests(unittest.TestCase):
+    def test_diagnostics_include_only_public_ids_and_verified_reason_codes(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Store(Path(root) / "state.sqlite")
+            key = [TESTNET_GENESIS[2:], 713, "round", "ieso", "storage", 1, "public"]
+            evidence = {"status": "void", "reason": "missing-data"}
+            cert = store.put({"key": key, "scenarios": {"public": evidence}})
+            identity = f"{TESTNET_GENESIS[2:]}/713/{digest(key)}"
+            rows = {identity: (cert, [])}
+            self.assertEqual(certified_voids(rows, store, set()), {})
+            self.assertEqual(certified_voids({"other": (cert, [])}, store, {"public"}), {})
+            self.assertEqual(
+                certified_voids(rows, store, {"public"}),
+                {"public": {"certificate": cert, "reason": "missing-data"}},
+            )
+        report = [{"private": "proving", "public": {"pending": "benchmark proof pending: hidden"}}]
+        self.assertEqual(pending_reasons(report, {"public"}), {"public": "benchmark"})
+
     def test_progress_requires_work_and_completion_flushes_the_current_journal(self):
         day = on("2026-12-16")[0].day
         with tempfile.TemporaryDirectory() as tmp, patch("deploy.testnet.runtime.time") as clock:

@@ -25,7 +25,7 @@ from validator.observations import maintain
 from validator.runner import Validator
 
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS, TESTNET_GENESIS
-from deploy.testnet.trial import campaign_starts, closes_at, journal
+from deploy.testnet.trial import campaign_starts, closes_at, journal, planned_slots
 
 NETUID = 713
 REGISTRATION = 8654677
@@ -128,9 +128,50 @@ def publish(path, data):
     temporary.replace(path)
 
 
+def certified_voids(rows, store, public_ids):
+    reasons = {}
+    for identity, (certificate, outcomes) in rows.items():
+        if outcomes or not hash32(certificate):
+            continue
+        try:
+            proof = store.get(certificate)
+        except Pending:
+            continue
+        key = proof.get("key", [])
+        if len(key) != 7 or key[-1] not in public_ids:
+            continue
+        if identity != f"{TESTNET_GENESIS[2:]}/{NETUID}/{digest(key)}":
+            continue
+        entry = proof["scenarios"].get(key[-1], {})
+        reason = entry.get("reason")
+        if entry.get("status") == "void" and reason in ("missing-data", "receipt-outage"):
+            reasons[key[-1]] = {"reason": reason, "certificate": certificate}
+    return reasons
+
+
+def pending_reasons(groups, public_ids):
+    reasons = {}
+    for group in groups:
+        for sid, value in group.items():
+            if sid not in public_ids:
+                continue
+            if value == "insufficient configured validators for seed quorum":
+                reasons[sid] = "quorum"
+            elif (
+                value in ("proof retry scheduled", "proving")
+                or isinstance(value, dict)
+                and str(value.get("pending", "")).startswith("benchmark proof pending")
+            ):
+                reasons[sid] = "benchmark"
+    return reasons
+
+
 def score_digests(path, first, last):
+    return _digests(journal(path, first, last, TESTNET_GENESIS[2:], NETUID))
+
+
+def _digests(rows):
     results = {}
-    rows = journal(path, first, last, TESTNET_GENESIS.removeprefix("0x"), NETUID)
     for identity, (certificate, outcomes) in rows.items():
         if not hash32(certificate):
             continue
@@ -146,28 +187,49 @@ def score_digests(path, first, last):
 
 
 class WorkerStatus:
-    def __init__(self, node, directory, first, last, journal=None):
+    def __init__(self, node, directory, first, last, journal=None, store=None):
         self.node = node
         self.path = directory / "status.json"
         self.first, self.last = first, last
         self.journal = journal
         self.next_progress = 0
+        self.store = store
+        self.reasons = {}
+        self.public_ids = (
+            {
+                sid
+                for i in range((last - first).days + 1)
+                for r in on(first + timedelta(days=i))
+                for sid, _, _ in planned_slots(r)
+            }
+            if store
+            else set()
+        )
 
     def progress(self, height):
         if time.monotonic() >= self.next_progress:
             self.write("running", height, in_cycle=True)
 
-    def write(self, phase, height=None, *, in_cycle=False):
+    def write(self, phase, height=None, *, in_cycle=False, groups=None):
         updated = int(time.time())
         self.next_progress = time.monotonic() + 30
         scores = {}
+        voids = {}
         if self.journal is not None:
             try:
-                scores = score_digests(self.journal, self.first, self.last)
+                rows = journal(self.journal, self.first, self.last, TESTNET_GENESIS[2:], NETUID)
+                scores = _digests(rows)
             except Exception:
                 scores = None
                 phase = "retrying"
                 logging.getLogger(__name__).exception("Score summary unavailable")
+        if self.store and self.journal is not None and scores is not None:
+            try:
+                voids = certified_voids(rows, self.store, self.public_ids)
+                if groups is not None:
+                    self.reasons = pending_reasons(groups, self.public_ids)
+            except (ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+                logging.getLogger(__name__).exception("Settlement diagnostics unavailable")
         data = {
             "node": self.node,
             "updated": updated,
@@ -175,6 +237,8 @@ class WorkerStatus:
             "phase": phase,
             "scores": scores,
         }
+        if self.store:
+            data.update(voids=voids, pending=self.reasons)
         if in_cycle:
             data["inCycle"] = True
         try:
@@ -289,7 +353,14 @@ async def launch(node, first, keys, report_dir, extras=None):
             )
         listener = nullcontext()
 
-    status = WorkerStatus(node, report_dir, first, last, worker.journal.path if validator else None)
+    status = WorkerStatus(
+        node,
+        report_dir,
+        first,
+        last,
+        worker.journal.path if validator else None,
+        store if validator else None,
+    )
     if validator:
         worker.progress = status.progress
 
@@ -359,7 +430,11 @@ async def launch(node, first, keys, report_dir, extras=None):
                                 height = result["height"]
                             else:
                                 result = await worker.once(chain, first_day=first, last_day=through)
-                            status.write("running", height)
+                            status.write(
+                                "running",
+                                height,
+                                groups=result.get("groups") if validator else None,
+                            )
                             print(json.dumps(result, sort_keys=True), flush=True)
                             await asyncio.sleep(15)
                 except Exception:

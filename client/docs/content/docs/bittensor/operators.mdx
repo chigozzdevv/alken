@@ -116,6 +116,21 @@ For pruned seeds, add `--archive-endpoint "$ARCHIVE_RPC"` with a historical test
 
 The [leaderboard](https://alken.web.app/network#leaderboard) covers matched benchmarks. Use `GET /v1/leaderboard/{reference}` for the scores and certificate references in that window. To verify a payout, check both validators’ active weights on the same mechanism, positive miner incentive and emission, and stake growth after excluding unrelated transfers.
 
+## Verify a network snapshot
+
+Download the [public network snapshot](https://alken.web.app/network/status.json) and run the following commands from the repository root.
+
+```sh
+curl -fsSL https://alken.web.app/network/status.json -o status.json
+uv run python -m deploy.testnet.verify_snapshot status.json
+```
+
+The checker reconstructs the benchmark scenarios from their published seeds. It checks coverage, economic scores, duplicate credit splits and calculated weights. It also replays automatic selection against the four fixed strategies in each currency. A mismatch stops the check.
+
+The snapshot contains the reported overlap counts, eligibility history and certificate identifiers. Checking these inputs independently requires the underlying schedules, rankings and validator records. The calculated weights can differ from the votes at the displayed block. The chain records and alpha balance changes provide separate evidence of rewards.
+
+On the [network page](https://alken.web.app/network#performance), select a currency and open a decision. The automatic choice uses the last verified ranking within the hour before commitment. The top plan is the best accepted result after settlement. The hindsight benchmark uses the published prices to find the best feasible outcome.
+
 ## Compare strategies
 
 The dashboard publisher saves changes to public results under its `--history` directory. Set `HISTORY` to that directory and supply the paths to both validators’ exported `results.json` files. Compare the balanced selection policy with each fixed miner and the baseline on the same scenarios after all selected miners joined.

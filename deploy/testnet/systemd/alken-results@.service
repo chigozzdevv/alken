@@ -7,7 +7,7 @@ User=alken-%i
 WorkingDirectory=/opt/alken/current
 Environment=PYTHONPATH=/opt/alken/current OPENBLAS_NUM_THREADS=1
 EnvironmentFile=/etc/alken/period
-ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.results --first-day ${FIRST_DAY} --journal /var/lib/alken-%i/journal.sqlite --output /var/lib/alken-reports/%i/results.json
+ExecStart=/opt/alken/current/.venv/bin/python -m deploy.testnet.results --first-day ${FIRST_DAY} --journal /var/lib/alken-%i/journal.sqlite --output /var/lib/alken-reports/%i/results.json --registry /var/lib/alken-%i/registry.sqlite
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict

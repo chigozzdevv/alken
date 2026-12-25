@@ -15,11 +15,10 @@ from alken.simulator.model import fixed_context
 from alken_api.selection import CHECK_TTL, POLICY, _value, candidates
 
 from deploy.testnet.dashboard import archive_identity
+from deploy.testnet.insights import STRATEGIES
 from deploy.testnet.trial import campaign, planned_slots
 from deploy.testnet.value import matched, money, outcomes, participants
 from deploy.testnet.verify_delivery import registry_reader
-
-STRATEGIES = ("m2", "m6", "m7", "m8")
 
 
 def archived_history(root, status):
