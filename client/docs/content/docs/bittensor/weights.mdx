@@ -87,7 +87,11 @@ Without an on-time commitment and a qualifying receipt, the usual missed-plan pe
 
 **Similar schedules.** The audit assigns each miner’s credit to profitable cases in proportion to their contributions. It compares actual power and generation at each interval, normalized by equipment ratings. Full overlap requires a mean absolute difference of at most 1% and a root mean square difference of at most 2% in every channel. Beyond that range, larger physical and economic differences reduce sharing.
 
+The audit groups miners with the same submission history and full overlap on every submitted case. Group members must also have identical sets of equivalent peers. The strongest member represents the group during allocation. The group then divides its credit in proportion to the members’ individual claims.
+
 Miners share overlapping portions of credit. A stronger claim retains its excess. A common neighbor alone cannot merge distinct strategies. A second cap averages the 80th through 90th percentiles of the miner’s shared allowances across wins, with zero entries for misses. This limits the effect of occasional distinct wins. Independent optimizers can converge on similar schedules, so overlap alone does not establish copying.
+
+**Specialists.** The offline specialist test accepts one market declaration per miner and mechanism for a fixed 14-day period. The declaration must have been observed after registration and before the first seed for that mechanism. Each scheduled market receives an equal budget. A missed submission stays in the declared market’s ledger. Unallocated weight remains with the owner. An independent record of the declaration time is required to use this test prospectively.
 
 ## Consensus
 

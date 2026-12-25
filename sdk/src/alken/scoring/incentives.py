@@ -2,11 +2,11 @@
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import combinations
 
-from alken.rounds import MARKETS
+from alken.rounds import MARKETS, on
 from alken.simulator import settle
 from alken.simulator.model import ONE, ZERO, D, fixed_context, number, series
 
@@ -15,8 +15,8 @@ from .performance import MIN_RELIABILITY_PERCENT, pair_score, rounded_score
 from .recovery import _Recovery
 from .window import ScenarioResult, contribution, ranking_plan
 
-RULE = "alken/offline/physical-loss/1"
-MARKET_RULE = "alken/offline/guarded-markets/1"
+RULE = "alken/offline/physical-loss/2"
+MARKET_RULE = "alken/offline/guarded-markets/2"
 KNEE = D(MIN_RELIABILITY_PERCENT) / 100
 CUTOFF = D("0.80")
 
@@ -66,6 +66,7 @@ class Case:
     penalty: Decimal
     overlap: dict
     late_losses: dict[str, Decimal] = field(default_factory=dict)
+    equivalent: frozenset = frozenset()
 
 
 @fixed_context
@@ -76,7 +77,7 @@ def prepare(row, prices, generation=None, *, recovery: _Recovery | None = None):
     gap = row.hindsight - row.baseline
     if gap < 0 or row.baseline < floor or row.plans.keys() != row.profits.keys():
         raise ValueError("Inconsistent benchmark or submissions")
-    winners = {}
+    actions = {}
     for key, plan in row.plans.items():
         issued = {
             k: v
@@ -87,19 +88,22 @@ def prepare(row, prices, generation=None, *, recovery: _Recovery | None = None):
         profit = row.profits[key]
         if result["profit"] != profit or ranking_plan(s, issued, result) != plan or profit < floor:
             raise ValueError(f"Settlement did not reproduce for {s['id']}")
-        if contribution(profit, row.baseline, row.hindsight) > 0:
-            winners[key] = _actions(s, plan)
+        contribution(profit, row.baseline, row.hindsight)
+        actions[key] = _actions(s, plan)
     overlap = {}
-    for a, b in combinations(sorted(winners), 2):
-        diff = abs(row.profits[a] - row.profits[b]) / gap
-        similarity = _similarity(winners[a], winners[b], diff)
-        if similarity:
+    equivalent = set()
+    for a, b in combinations(sorted(actions), 2):
+        diff = abs(row.profits[a] - row.profits[b]) / gap if gap else ZERO
+        similarity = _similarity(actions[a], actions[b], diff)
+        if similarity == ONE:
+            equivalent.add((a, b))
+        if similarity and min(row.profits[a], row.profits[b]) > row.baseline:
             overlap[a, b] = overlap[b, a] = similarity
     penalty = max(gap, row.baseline - floor)
     late = recovery.losses(row, prices, generation) if recovery is not None else {}
     if any(change < -penalty for change in late.values()):
         raise ValueError("Recovered loss exceeds physical bound")
-    return Case(row, penalty, overlap, late)
+    return Case(row, penalty, overlap, late, frozenset(equivalent))
 
 
 def _allocate(offers, overlap):
@@ -238,6 +242,29 @@ def _credits(stats, bids, window):
     return credits
 
 
+def _family_credits(stats, bids, window, submitted):
+    # Collapse equivalent histories before any per-case allocation or repeat cap.
+    active = sorted(k for k, entries in bids.items() if entries)
+    neighbors = {k: {k} for k in active}
+    for a, b in combinations(active, 2):
+        if submitted[a] == submitted[b] and all(
+            (a, b) in window[sid].equivalent for sid in submitted[a]
+        ):
+            neighbors[a].add(b)
+            neighbors[b].add(a)
+    families = defaultdict(list)
+    for key, peers in neighbors.items():
+        families[tuple(sorted(peers))].append(key)
+    leaders = {max(group, key=lambda k: stats[k]["raw"]): group for group in families.values()}
+    amounts = _credits(stats, {k: bids[k] for k in leaders}, window)
+    credits = dict.fromkeys(stats, ZERO)
+    for leader, members in leaders.items():
+        total = sum(stats[k]["raw"] for k in members)
+        for k in members:
+            credits[k] = amounts[leader] * (stats[k]["raw"] / total)
+    return credits
+
+
 @fixed_context
 def evaluate(
     cases, registrations, *, as_of, mechanism, owner, omit=None, graduated=True, per_market=False
@@ -264,12 +291,17 @@ def evaluate(
     ordered = [window[k] for k in sorted(window)]
     stats = {}
     bids = {}
+    submitted = {}
     for miner in sorted(registrations):
         due = [c for c in ordered if registrations[miner] < c.row.commit_time]
-        stats[miner], bids[miner] = _score(
-            due, miner, (omit or {}).get(miner, ()), graduated, per_market
+        skipped = (omit or {}).get(miner, ())
+        stats[miner], bids[miner] = _score(due, miner, skipped, graduated, per_market)
+        submitted[miner] = tuple(
+            c.row.scenario["id"]
+            for c in due
+            if miner in c.row.profits and c.row.scenario["id"] not in skipped
         )
-    credits = _credits(stats, bids, window)
+    credits = _family_credits(stats, bids, window, submitted)
     mass = sum(credits.values())
     weights = {k: v / mass if mass else ZERO for k, v in credits.items()}
     if not mass:
@@ -281,3 +313,67 @@ def evaluate(
         "credits": credits,
         "weights": weights,
     }
+
+
+@dataclass(frozen=True)
+class Specialist:
+    miner: str
+    market: str
+    mechanism: str
+    first_day: date
+    observed_at: datetime
+
+
+@fixed_context
+def specialists(
+    cases, registrations, declarations, *, first_day, as_of, mechanism, owner, omit=None
+):
+    """Offline 14-day cohort. Declarations need externally verified observation times."""
+    rounds = [r for r in on(first_day) if r.mechanism == mechanism]
+    if (
+        not rounds
+        or not first_day <= as_of < first_day + timedelta(days=14)
+        or not owner
+        or owner in registrations
+    ):
+        raise ValueError("Invalid specialist window")
+    cutoff = min(r.seed_at for r in rounds)
+    markets = {m: {} for r in rounds for m in r.markets}
+    seen = set()
+    for entry in declarations:
+        registered = registrations.get(entry.miner)
+        if (
+            entry.first_day != first_day
+            or entry.mechanism != mechanism
+            or entry.market not in markets
+            or entry.miner in seen
+            or registered is None
+            or registered.utcoffset() is None
+            or entry.observed_at.utcoffset() is None
+            or not registered <= entry.observed_at < cutoff
+        ):
+            raise ValueError("Invalid or late specialist declaration")
+        seen.add(entry.miner)
+        markets[entry.market][entry.miner] = registered
+    by_market = defaultdict(list)
+    for case in cases:
+        s = case.row.scenario
+        if str(first_day) <= s["day"] <= str(as_of):
+            by_market[s["market"]].append(case)
+    panels = {}
+    weights = dict.fromkeys(registrations, ZERO)
+    weights[owner] = ZERO
+    for market, roster in markets.items():
+        board = evaluate(
+            by_market[market],
+            roster,
+            as_of=as_of,
+            mechanism=mechanism,
+            owner=owner,
+            per_market=True,
+            omit=omit,
+        )
+        panels[market] = board
+        for miner, w in board["weights"].items():
+            weights[miner] += w / len(markets)
+    return {"rule": "alken/offline/specialists/1", "markets": panels, "weights": weights}

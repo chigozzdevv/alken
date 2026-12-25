@@ -5,16 +5,19 @@ from decimal import Decimal as D
 from itertools import product
 
 from alken.scoring.incentives import (
+    Specialist,
     _allocate,
     _repeat_cap,
     _similarity,
     evaluate,
     multiplier,
     prepare,
+    specialists,
 )
 from alken.scoring.penalties import profit_floor
 from alken.scoring.window import ScenarioResult, rank, ranking_plan
 from alken.simulator import project, settle
+
 from deploy.testnet.incentive_audit import _omissions, _variant
 
 DAY = date(2026, 12, 14)
@@ -323,3 +326,48 @@ class IncentiveTests(unittest.TestCase):
                     self.assertEqual(tests[kind]["score_gains"], [])
                     self.assertEqual(tests[kind]["weight_gains"], [])
                 self.assertEqual(tests["latest_round_removed"]["recovered"]["recovered"], 2)
+
+
+class SpecialistAudit(unittest.TestCase):
+    def test_fixed_budget_misses_and_declaration_cutoff(self):
+        first = DAY - timedelta(days=13)
+        args = dict(first_day=first, **OPTIONS)
+        start = dict.fromkeys("ab", START)
+        declaration = Specialist("a", "caiso", "day-ahead", first, START)
+        cases = contest()[1:]
+        panel = specialists(cases, start, (declaration,), **args)
+        self.assertAlmostEqual(panel["weights"]["a"], D(1) / 3)
+        self.assertEqual(panel["weights"]["b"], 0)
+        self.assertAlmostEqual(panel["weights"]["owner"], D(2) / 3)
+        omitted = specialists(cases, start, (declaration,), omit={"a": {"1"}}, **args)
+        self.assertEqual(omitted["markets"]["caiso"]["stats"]["a"]["due"], len(cases))
+        self.assertEqual(omitted["markets"]["caiso"]["stats"]["a"]["valid"], len(cases) - 1)
+        seed = datetime.combine(first - timedelta(days=2), datetime.min.time(), UTC) + timedelta(
+            hours=8
+        )
+        for invalid in [
+            (declaration, replace(declaration, market="ieso")),
+            (replace(declaration, observed_at=seed),),
+            (replace(declaration, market="gb"),),
+            (replace(declaration, mechanism="real-time"),),
+            (replace(declaration, first_day=DAY),),
+        ]:
+            with self.assertRaises(ValueError):
+                specialists(cases, start, invalid, **args)
+
+    def test_repeated_near_identical_history_does_not_multiply_weight(self):
+        cases = []
+        copies = {f"copy{i}" for i in range(9)}
+        for item in contest()[1:]:
+            row = item.row
+            variant = _variant(row, "a", "b", [10, 30], None)
+            expanded = replace(
+                row,
+                plans={**row.plans, **dict.fromkeys(copies, variant.plans["b"])},
+                profits={**row.profits, **dict.fromkeys(copies, variant.profits["b"])},
+            )
+            cases.append(prepare(expanded, [10, 30]))
+        base = evaluate(cases, dict.fromkeys("ac", START), **OPTIONS)
+        replicated = evaluate(cases, dict.fromkeys({"a", "c"} | copies, START), **OPTIONS)
+        self.assertAlmostEqual(replicated["weights"]["c"], base["weights"]["c"])
+        self.assertGreater(replicated["weights"]["copy0"], 0)
