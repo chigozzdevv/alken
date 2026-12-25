@@ -292,7 +292,9 @@ _CHECKPOINT = 12
 
 
 def _advance(segments, following, low, high, next_low, next_high):
-    result = np.full(high - low + 1, _UNREACHABLE, dtype=np.int64)
+    dtype = following.dtype
+    missing = -float("inf") if dtype == object else _UNREACHABLE
+    result = np.full(high - low + 1, missing, dtype=dtype)
     for left, right, step, slope, base in segments:
         # Narrow action ranges are common away from a marginal market price.
         # A few aligned slices avoid allocating the padded sliding-window arrays.
@@ -318,13 +320,13 @@ def _advance(segments, following, low, high, next_low, next_high):
         length = end - start + 1
         span = length + (width - 1) * step
         rows = ceil(F(span, step))
-        values = np.full((rows + (-rows % width), step), _UNREACHABLE, dtype=np.int64)
+        values = np.full((rows + (-rows % width), step), missing, dtype=dtype)
         first, last = max(anchor, next_low), min(anchor + span - 1, next_high)
         values.ravel()[first - anchor : last - anchor + 1] = following[
             first - next_low : last - next_low + 1
         ]
         if slope:
-            values[:rows] -= slope * np.arange(rows, dtype=np.int64)[:, None]
+            values[:rows] -= slope * np.arange(rows, dtype=dtype)[:, None]
         blocks = values.reshape(-1, width, step)
         prefix = np.maximum.accumulate(blocks, axis=1).reshape(-1, step)
         # Reuse the input buffer for suffix maxima and the combined window.
@@ -333,19 +335,26 @@ def _advance(segments, following, low, high, next_low, next_high):
         np.maximum(values, prefix[width - 1 : rows], out=values)
         del blocks, prefix
         if slope:
-            values += slope * (np.arange(len(values), dtype=np.int64)[:, None] + width - 1)
+            values += slope * (np.arange(len(values), dtype=dtype)[:, None] + width - 1)
         values += base
         dest = result[start - low : end - low + 1]
         np.maximum(dest, values.ravel()[:length], out=dest)
-    result[result < _UNREACHABLE // 2] = _UNREACHABLE
+    if dtype != object:
+        result[result < _UNREACHABLE // 2] = _UNREACHABLE
     return result
 
 
-def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, pilot=False):
+def _lattice(
+    periods, a, b, sale, purchase, domains, deadline, witness=None, *, pilot=False, wide=False
+):
     qlo, qhi, slo, shi = domains
     sizes = [y - x + 1 for x, y in zip(slo, shi, strict=True)]
     if max(sizes) > _ARRAY_LIMIT or sum(sizes) > 250_000_000:
         return None
+    # Bound Python integer storage on feeds too precise for the int64 proof.
+    if wide and (max(sizes) > 200_000 or sum(sizes) > 4_000_000):
+        return None
+    dtype = object if wide else np.int64
     # Subtract constant renewable income. Only payoff *differences* and the
     # terminal slopes need a common integer denomination, even on decimal feeds.
     segments, constants = [], []
@@ -363,13 +372,17 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, 
             slope = (p.cash(right) - p.cash(left)) / (right - left) if right > left else F(0)
             step = a if (right < 0 or (right == 0 and left < 0)) else b
             row.append((left, right, step, slope, base))
-            if right - left > 1:
+            if wide:
+                units = lcm(units, base.denominator, slope.denominator)
+            elif right - left > 1:
                 units = lcm(units, slope.denominator)
         segments.append(row)
-    if units > 100_000_000:
+    if wide and units.bit_length() > 192:
+        return None
+    if not wide and units > 100_000_000:
         units = 10_000_000
     scaled = []
-    limit = 2**57
+    limit = 2**240 if wide else 2**57
     total = max(abs(s) for s in (slo[-1], shi[-1])) * max(abs(sale), abs(purchase)) * units
     for i, row in enumerate(segments):
         integer = []
@@ -388,6 +401,8 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, 
             else:
                 slope = ceil(F(ceil(end_value) - ceil(start_value), right - left))
                 base = ceil(start_value)
+            if wide and cells > 600_000:
+                return None
             if cells > _ARRAY_LIMIT * 3 or abs(slope) * (cells // step + 2) + abs(base) >= limit:
                 return None
             max_cash = max(max_cash, abs(base), abs(base + slope * (width - 1)))
@@ -403,7 +418,7 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, 
         return _advance(scaled[i], following, slo[i], shi[i], slo[i + 1], shi[i + 1])
 
     n = len(periods)
-    inventory = np.arange(slo[n], shi[n] + 1, dtype=np.int64)
+    inventory = np.arange(slo[n], shi[n] + 1, dtype=dtype)
     # Avoid converting an out-of-range Python integer when terminal inventory is zero.
     target = sum(_delta(q, a, b) for q in witness) if witness is not None else 0
     terminal = min(sale * target, purchase * target)
@@ -433,9 +448,9 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, 
         following = advance(i, following)
         if i % _CHECKPOINT == 0:
             checkpoints[i] = following
-    optimum = int(following[0])
-    if optimum == _UNREACHABLE:
+    if following[0] == (-float("inf") if wide else _UNREACHABLE):
         raise _Unreachable("no feasible incumbent in exact battery inventory proof")
+    optimum = int(following[0])
     actions, shares, state = [], [], 0
     for start in range(0, n, _CHECKPOINT):
         end = min(start + _CHECKPOINT, n)
@@ -451,7 +466,8 @@ def _lattice(periods, a, b, sale, purchase, domains, deadline, witness=None, *, 
                 if first > last:
                     continue
                 q = np.arange(first, last + 1, dtype=np.int64)
-                values = block[i + 1][state - step * q - slo[i + 1]] + slope * (q - left) + base
+                future = block[i + 1][state - step * q - slo[i + 1]]
+                values = future + slope * (q.astype(dtype, copy=False) - left) + base
                 matches = q[values == goal]
                 if len(matches):
                     # The least optimal share is monotone nonincreasing in q.
@@ -580,6 +596,8 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
         solved = discharge_bound(periods, a, b, sale, purchase, domains, multipliers[0], deadline)
     if solved is None:
         solved = _partition(periods, a, b, sale, purchase, domains, deadline, storage)
+    if solved is None and storage:
+        solved = _lattice(periods, a, b, sale, purchase, domains, deadline, wide=True)
     if solved is None:
         return None
     actions, shares, tick_cash = solved

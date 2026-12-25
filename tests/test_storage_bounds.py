@@ -21,6 +21,49 @@ from alken.simulator.model import asset_model
 
 
 class StorageBounds(unittest.TestCase):
+    def test_high_precision_half_hour_prices_preserve_the_earliest_optimum(self):
+        prices = list(
+            map(
+                D,
+                (
+                    "119.65893040665716 118.59999999999999 118.59999999999999 118.59999999999999 114.99300424602445 60 "
+                    "118.59999999999999 118.65 164.96 116.43 115 118.7 "
+                    "130 122 130 130 130 175.93 "
+                    "168.18 155.68 145 145 111.57524006147518 112.95999999999999 "
+                    "114.30956091853788 130 218.75 266 130.16999999999998 264.89999999999997 "
+                    "182.5 170.37 155 120.09 123.28 119.5 "
+                    "151.83000000000001 150.06999999999999 160 140 169 168 "
+                    "169 169 119.5 175 197 197 "
+                ).split(),
+            )
+        )
+        scenario = {
+            "id": "battery",
+            "template": "storage",
+            "intervals": 48,
+            "interval_minutes": 30,
+            "asset": {
+                "power_mw": 1,
+                "energy_mwh": 4,
+                "round_trip_efficiency": 0.88,
+                "wear_cost_per_mwh": 2.04,
+                "start_energy_mwh": 2.0,
+            },
+        }
+        plan, value = battery_benchmark(
+            scenario, asset_model(scenario), prices, None, D(30), monotonic() + 10
+        )
+        self.assertEqual(value, F(95881709346745313, 250000000000000))
+        expected = (
+            "0 -1000 -400 0 -1000 -1000 0 0 1000 -1000 -1000 0 "
+            "0 0 0 0 0 1000 1000 999 0 0 -1000 -1000 "
+            "-1000 -408 1000 1000 -1000 1000 1000 1000 0 -1000 -1000 -1000 "
+            "0 0 0 -1000 0 0 32 1000 -1000 1000 1000 1000 "
+        )
+        self.assertEqual(
+            [int(D(x) * 1000) for x in plan["net_mw"]], list(map(int, expected.split()))
+        )
+
     def test_full_day_of_equal_value_surplus_charging(self):
         a, b = 903, 1000
         period = Period(F(35), F(5), F(100), F(2000), F(53), True, (-2000, 0, 2000))
@@ -117,9 +160,12 @@ class StorageBounds(unittest.TestCase):
 
     def test_padded_windows_match_exhaustive_transitions(self):
         rng = Random(73)
-        for step, slope in product((1, 3, 11), (-7, 0, 2)):
-            following = np.array([rng.randrange(80) for _ in range(91)], dtype=np.int64)
-            following[::3] = _UNREACHABLE
+        for step, slope, dtype in product((1, 3, 11), (-7, 0, 2), (np.int64, object)):
+            missing = -float("inf") if dtype is object else _UNREACHABLE
+            if dtype is object:
+                slope *= 10**25
+            following = np.array([rng.randrange(80) for _ in range(91)], dtype=dtype)
+            following[::3] = missing
             for left, right in ((-8, -2), (0, 5), (0, 13)):
                 result = _advance([(left, right, step, slope, 5)], following, -23, 48, -39, 51)
                 for index, state in enumerate(range(-23, 49)):
@@ -128,9 +174,9 @@ class StorageBounds(unittest.TestCase):
                             following[nxt + 39] + (q - left) * slope + 5
                             for q in range(left, right + 1)
                             if -39 <= (nxt := state - step * q) <= 51
-                            and following[nxt + 39] != _UNREACHABLE
+                            and following[nxt + 39] != missing
                         ),
-                        default=_UNREACHABLE,
+                        default=missing,
                     )
                     self.assertEqual(result[index], expected)
 
