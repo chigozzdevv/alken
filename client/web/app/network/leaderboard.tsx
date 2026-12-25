@@ -1,3 +1,4 @@
+import { Rewards } from './rewards';
 import { RowDetails } from './row-details';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -116,6 +117,7 @@ export function Leaderboard({ data }: { data: Snapshot }) {
               })}
             </dl>
           </details>
+          <Rewards data={data} product={product} />
         </>
       )}
     </section>

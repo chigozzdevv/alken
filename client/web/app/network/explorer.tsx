@@ -7,15 +7,22 @@ import { fmt, time, readReport, type Snapshot } from './report';
 import { Overview } from './overview';
 import { Leaderboard } from './leaderboard';
 import { Participants } from './participants';
+import { Performance } from './performance';
 import { Results } from './results';
 
 const views = {
   coverage: 'Overview',
-  leaderboard: 'Leaderboard',
+  performance: 'Performance',
   evaluations: 'Results',
+  leaderboard: 'Leaderboard',
   participants: 'Participants',
 };
 type View = keyof typeof views;
+const compact: Record<string, string> = {
+  performance: 'Value',
+  leaderboard: 'Ranks',
+  participants: 'Nodes',
+};
 
 function useReport() {
   const [report, setReport] = useState<Snapshot>();
@@ -91,12 +98,20 @@ export function Explorer() {
       <nav className="network-nav" aria-label="Network views">
         {Object.entries(views).map(([key, name]) => (
           <a
+            aria-label={name}
             id={key}
             key={key}
             href={'/network#' + key}
             aria-current={view === key ? 'page' : undefined}
           >
-            {name}
+            {compact[key] ? (
+              <>
+                <span className="wide-label">{name}</span>
+                <span className="narrow-label">{compact[key]}</span>
+              </>
+            ) : (
+              name
+            )}
           </a>
         ))}
       </nav>
@@ -116,6 +131,7 @@ export function Explorer() {
         {report && (
           <>
             {view === 'coverage' && <Overview data={report} />}
+            {view === 'performance' && <Performance data={report} />}
             {view === 'leaderboard' && <Leaderboard data={report} />}
             {view === 'evaluations' && <Results data={report} scenario={scenario} />}
             {view === 'participants' && <Participants data={report} />}
@@ -125,6 +141,9 @@ export function Explorer() {
       <div className="network-sources">
         <a href={docs + '/architecture/scoring'}>
           Scoring rules <ArrowUpRight size={15} aria-hidden />
+        </a>
+        <a href={docs + '/bittensor/operators#verify-a-network-snapshot'}>
+          Verify a snapshot <ArrowUpRight size={15} aria-hidden />
         </a>
         <small>Contains BMRS data © Elexon Limited copyright and database right 2026.</small>
       </div>

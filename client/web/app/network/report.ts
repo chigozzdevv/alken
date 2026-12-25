@@ -1,6 +1,84 @@
 import { products, type Kind } from '@/lib/catalog';
 
+export const reasons = {
+  'missing-data': [
+    'Incomplete market data',
+    'The required market observations were incomplete at settlement. Both validators closed this scenario without a score.',
+  ],
+  'receipt-outage': [
+    'Receipt outage',
+    'Both validators certified an outage in the submission process. No score was assigned.',
+  ],
+  quorum: [
+    'Validator quorum missing',
+    'Too few configured validators held permits at the seed block to certify this round.',
+  ],
+  benchmark: [
+    'Benchmark pending',
+    'The optimization proof is still outstanding. A score requires a verified benchmark.',
+  ],
+  disagreement: ['Conflicting results', 'The validators reported different result digests.'],
+  pending: ['Settlement pending', 'A matching pair of certified results is still unavailable.'],
+};
+
+export type Decision = {
+  checked: number | null;
+  deadline: number;
+  order: number[];
+  selected: number | null;
+  change?: string;
+  basis?: Record<
+    string,
+    { days: number; valid: number; due: number; adjusted: string; sumDaily: string; worst: string }
+  >;
+};
+
+type Outcome = {
+  days: number;
+  positive_days: number;
+  wins: number;
+  ties: number;
+  losses: number;
+  baseline: string;
+  miner: string;
+  change: string;
+  worst_loss: string;
+};
+
+type Comparison = {
+  after: string;
+  decisions: Record<string, Decision>;
+  currencies: Record<
+    string,
+    {
+      cases: number;
+      selected: number;
+      multiple: number;
+      automatic: Outcome;
+      qualifiedForecast: Outcome;
+      fixed: Record<string, Outcome>;
+    }
+  >;
+};
+
+type Calculation = {
+  parts: {
+    market: string;
+    template: Kind;
+    score: number;
+    net: string;
+    missed: string;
+    gap: string;
+  }[];
+  raw: string;
+  credit: string;
+  shared: number[];
+  overlap?: Record<string, { matching: number; rounds: number }>;
+};
+
 export type Evaluation = {
+  reason?: keyof typeof reasons;
+  certificate?: string;
   id: string;
   seedBlock: number;
   template: Kind;
@@ -44,6 +122,8 @@ type Board = {
     days: number;
     eligible: boolean;
     score: number | null;
+    reliability: number | null;
+    weight: number;
   }[];
   total: number;
   opportunities: number;
@@ -51,6 +131,8 @@ type Board = {
 };
 
 export type Snapshot = {
+  comparison?: Comparison | null;
+  calculations?: Record<string, Record<string, Calculation>>;
   netuid: number;
   updated: number;
   height: number;
@@ -107,7 +189,10 @@ export function minerName(report: Snapshot, uid: number) {
 }
 export const productOf = (round: string) => products[round.replace(/-\d+$/, '')];
 export const fmt = (n: number, digits = 0) =>
-  n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n.toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
@@ -126,7 +211,10 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 export const time = (date: string | number) => clock.format(new Date(date)) + ' UTC';
 
 export async function readReport(signal: AbortSignal): Promise<Snapshot> {
-  const response = await fetch('/network/status.json', { cache: 'no-store', signal });
+  const response = await fetch('/network/status.json', {
+    cache: 'no-store',
+    signal,
+  });
   if (!response.ok) throw new Error('Snapshot unavailable');
   const data: Snapshot = await response.json();
   if (
@@ -155,4 +243,13 @@ export async function readReport(signal: AbortSignal): Promise<Snapshot> {
   )
     throw new Error('Invalid network snapshot');
   return data;
+}
+
+export function change(amount: number | string) {
+  const value = Number(amount);
+  return (value > 0 ? '+' : '') + fmt(value, 2);
+}
+
+export function scenarioLink(id: string) {
+  return '/network?scenario=' + id;
 }

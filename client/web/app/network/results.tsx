@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Link2 } from 'lucide-react';
 import { operatingDate } from '@/lib/catalog';
-import { fmt, minerName, productOf, time, type Evaluation, type Snapshot } from './report';
+import {
+  change,
+  reasons,
+  fmt,
+  minerName,
+  productOf,
+  time,
+  type Evaluation,
+  type Snapshot,
+} from './report';
 
-function assetName({ template, asset }: Evaluation) {
+export function assetName({ template, asset }: Evaluation) {
   if (template === 'storage') return `Battery · ${asset.power_mw} MW / ${asset.energy_mwh} MWh`;
   if (template === 'producer')
     return `${asset.plant === 'solar' ? 'Solar' : 'Wind'} · ${asset.capacity_mw} MW + ${asset.battery?.energy_mwh} MWh battery`;
@@ -20,15 +29,44 @@ function Result({ data, entry, linked }: { data: Snapshot; entry: Evaluation; li
   const label = assetName(entry);
   if (!result) {
     const due = Date.parse(checkpoint) <= data.blockTime * 1000;
+    if (!due)
+      return (
+        <div className="case case-title" id={linked ? 'linked-case' : undefined}>
+          <strong>{label}</strong>
+          <span>Scoring due {time(checkpoint)}</span>
+        </div>
+      );
+    const [title, explanation] = reasons[entry.reason ?? 'pending'];
     return (
-      <div className="case case-title" id={linked ? 'linked-case' : undefined}>
-        <strong>{label}</strong>
-        <span className={due ? 'caution' : ''}>
-          {due ? 'No matched result' : 'Scoring due ' + time(checkpoint)}
-        </span>
-      </div>
+      <details className="case" open={linked} id={linked ? 'linked-case' : undefined}>
+        <summary className="case-title">
+          <strong>{label}</strong>
+          <span className="caution">{title}</span>
+          <ChevronDown size={17} />
+        </summary>
+        <div className="case-values">
+          <div>
+            <p>{explanation}</p>Scoring checkpoint · {time(checkpoint)}
+          </div>
+          <div className="certificate">
+            {entry.certificate && (
+              <>
+                Certificate<code>{entry.certificate}</code>
+              </>
+            )}
+            <a href={'?scenario=' + entry.id}>
+              <Link2 size={15} />
+              Link to scenario
+            </a>
+          </div>
+        </div>
+      </details>
     );
   }
+  const decision = data.comparison?.decisions[entry.id];
+  const uid = decision?.selected;
+  const basis = uid == null ? undefined : decision?.basis?.[uid];
+  const amount = uid == null ? result.baseline : result.profits[uid];
   const money = (value: string) => fmt(Number(value), 2) + ' ' + currency;
   const plans = Object.entries(result.profits).sort((a, b) => Number(b[1]) - Number(a[1]));
   return (
@@ -59,7 +97,62 @@ function Result({ data, entry, linked }: { data: Snapshot; entry: Evaluation; li
           ))}
         </dl>
         <div className="certificate">
-          Certificate<code>{result.certificate}</code>
+          {decision && (
+            <div className="selection-proof">
+              <h3>Automatic selection · replay</h3>
+              <strong>
+                {uid == null ? 'Baseline' : minerName(data, uid)} ·{' '}
+                {change(decision.change ?? Number(amount) - Number(result.baseline))} {currency}
+              </strong>
+              <p>
+                {decision.checked == null
+                  ? 'No recent eligibility check.'
+                  : 'Checked ' + time(decision.checked * 1000)}
+                <br />
+                Commit by {time(decision.deadline * 1000)}
+              </p>
+              {decision.order.length ? (
+                <p>
+                  Eligible in order · {decision.order.map((id) => minerName(data, id)).join(' → ')}
+                  <br />
+                  {uid == null
+                    ? 'No eligible planner submitted an accepted plan.'
+                    : 'First eligible planner with an accepted plan.'}
+                </p>
+              ) : (
+                <p>
+                  {decision.checked == null
+                    ? 'The baseline applies without a recent check.'
+                    : 'No strategy qualified. The replay uses the baseline.'}
+                </p>
+              )}
+              {basis && (
+                <details className="explanation">
+                  <summary>
+                    Why this planner <ChevronDown size={15} />
+                  </summary>
+                  <p>
+                    {basis.valid} of {basis.due} plans accepted across {basis.days} days in this
+                    market and asset class.
+                  </p>
+                  <p>
+                    Balanced selection subtracts the largest loss per MW from the sum of daily gains
+                    per MW, then divides by the number of days.
+                  </p>
+                  <p>
+                    ({fmt(Number(basis.sumDaily), 4)} − {fmt(Number(basis.worst), 4)}) /{' '}
+                    {basis.days} ≈ {fmt(Number(basis.adjusted), 4)} {currency}/MW per day.
+                  </p>
+                </details>
+              )}
+            </div>
+          )}
+          <details className="explanation">
+            <summary>
+              Certificate <ChevronDown size={15} />
+            </summary>
+            <code>{result.certificate}</code>
+          </details>
           <a href={'?scenario=' + entry.id}>
             <Link2 size={15} />
             Link to result

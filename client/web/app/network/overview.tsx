@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { operatingDate, regions } from '@/lib/catalog';
-import { fmt, productOf, range, time, type Snapshot } from './report';
+import { reasons, scenarioLink, fmt, productOf, range, time, type Snapshot } from './report';
 
 function Coverage({ data }: { data: Snapshot }) {
   const counts = new Map<string, { due: number; matched: number }>();
@@ -75,6 +75,50 @@ function Coverage({ data }: { data: Snapshot }) {
         <span data-state="upcoming">Not due</span>
       </div>
     </div>
+  );
+}
+
+function Unmatched({ data }: { data: Snapshot }) {
+  const due = data.evaluations.filter(
+    (entry) => !entry.result && Date.parse(entry.checkpoint) <= data.blockTime * 1000,
+  );
+  if (!due.length) return null;
+  return (
+    <section className="unmatched">
+      <h3>{due.length} unmatched scenarios</h3>
+      <div>
+        {Object.entries(reasons).map(([reason, [label, detail]]) => {
+          const entries = due.filter((entry) => (entry.reason ?? 'pending') === reason);
+          if (!entries.length) return null;
+          const groups = new Map<string, typeof entries>();
+          for (const entry of entries) {
+            const group = entry.id.slice(0, entry.id.lastIndexOf('/'));
+            if (!groups.has(group)) groups.set(group, []);
+            groups.get(group)!.push(entry);
+          }
+          return (
+            <details className="explanation" key={reason}>
+              <summary>
+                {label}
+                <span>{entries.length}</span>
+                <ChevronDown size={16} />
+              </summary>
+              <p>{detail}</p>
+              {[...groups].map(([key, items]) => {
+                const [day, round, market] = key.split('/');
+                return (
+                  <a href={scenarioLink(items[0].id)} key={key}>
+                    {operatingDate(day)} · {market.toUpperCase()} · {productOf(round)}{' '}
+                    {round.at(-1)}
+                    <span>{items.length}</span>
+                  </a>
+                );
+              })}
+            </details>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -184,6 +228,7 @@ export function Overview({ data }: { data: Snapshot }) {
         </div>
         {scores && <Coverage data={data} />}
       </section>
+      {scores && <Unmatched data={data} />}
       <Activity data={data} miners={miners} />
       <dl className="network-counts">
         <div>
