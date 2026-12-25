@@ -699,7 +699,7 @@ The customer API keeps private results in the customer record. Public rankings c
 
 ### 20. Folder structure
 
-The Python SDK and three services run in a uv workspace. The web client, documentation and shared UI use the pnpm workspace. The [quick start](README.md#run-locally) covers installation and local startup.
+The Python SDK and three services run in a uv workspace. The web client, documentation and shared UI use the pnpm workspace. The [quick start](README.md#getting-started) covers installation and local startup.
 
 | Directory | Contents |
 | --- | --- |
@@ -900,7 +900,7 @@ Owners invite members by email under **Settings → Team**. A single-use invitat
 
 ### 25. Development workflow
 
-Follow the [quick start](README.md#run-locally) from the repository root. The [node guide](client/docs/content/docs/bittensor/operators.mdx) covers continuous operation and the disposable local chain, which also requires Docker.
+Follow the [quick start](README.md#getting-started) from the repository root. The [node guide](client/docs/content/docs/bittensor/operators.mdx) covers continuous operation and the disposable local chain, which also requires Docker.
 
 | Command | Operation |
 | --- | --- |
@@ -910,9 +910,18 @@ Follow the [quick start](README.md#run-locally) from the repository root. The [n
 | `uv run alken-api --help` | Inspect customer service and operator commands. |
 | `make test` | Run protocol, simulator, market and customer tests. |
 | `make verify` | Run Python lint and tests, type-check the client workspace and build both sites. |
+| `pnpm --filter @alken/docs dev --port 3001` | Preview the documentation alongside the dashboard. |
+| `pnpm build:hosting` | Export the website, dashboard and documentation to `.firebase/alken`. |
 | `pnpm --filter @alken/web test:customer` | Run the customer browser tests with Chrome, a temporary database and an isolated API. |
 | `pnpm test:hosting` | Test sign-in, private schedules and saved links on separate sites using Chrome and the Firebase CLI. |
 | `pnpm start` | Serve the built web app. The static documentation is in `client/docs/out`. |
+
+**Compare public results.** Compare the forecast miner (`m2`) with the historical baseline by currency, market and asset type. Add miner IDs after `m2` to restrict the comparison to shared cases.
+
+```sh
+curl -fsSL https://alken.web.app/network/status.json | \
+  uv run python -m deploy.testnet.value - --miners m2 --breakdown
+```
 
 For a [historical replay](client/docs/content/docs/architecture/data.mdx#historical-replay), collect complete operator reports first. To include replay in the customer browser tests, set `ALKEN_REPLAY_ARCHIVE` to an absolute archive path and `ALKEN_REPLAY_DAY` to a completed CAISO day with prior history. The test uses a copy.
 
