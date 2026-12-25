@@ -10,8 +10,10 @@ from datetime import datetime
 from pathlib import Path
 
 from alken.simulator import MODEL_VERSION, project, settle
+from alken.simulator.model import fixed_context
 from alken_api.access import approved_planners
 from alken_api.markets import resolve
+from alken_api.selection import candidates
 from alken_api.store import digest
 from alken_api.validation import operating_job
 
@@ -122,7 +124,7 @@ def issued_plan(row, scenario, delivery):
     return plan
 
 
-def check_assignment(db, row, report):
+def check_assignment(db, row, report, *, observed_at=None):
     inputs = json.loads(row["inputs"])
     automatic = inputs.get("planner_selection") == "automatic"
     allowed = (
@@ -141,6 +143,38 @@ def check_assignment(db, row, report):
         check(ranking and ranking[0]["hotkey"] == row["assigned"], "frozen ranking")
     else:
         check(not row["private_proposal"], "unassigned submission")
+    if not automatic or observed_at is None or row["ranking"] is None:
+        return
+    cutoff = row["commit_at"]
+    scenario = json.loads(row["scenario"])
+    group = row["mechanism"], scenario["market"], scenario["template"]
+    ranking = json.loads(row["ranking"])
+    decision = json.loads(row["selection"])
+    check(all(item["hotkey"] in allowed for item in ranking), "ranking authorization")
+    report["approval_count"] = len(allowed)
+    report["candidate_count"] = len(ranking)
+    report["decision_digest"] = digest(
+        [row["id"], row["revision"], cutoff, sorted(allowed), decision, ranking, row["assigned"]]
+    )
+    check(observed_at >= cutoff, "premature selection")
+    # Availability history is retained for one day after the cutoff.
+    if observed_at - cutoff >= 86400:
+        report["cutoff_replay"] = "expired"
+        return
+    ranked, evidence = candidates(
+        db,
+        group,
+        cutoff,
+        inputs,
+        private=True,
+        freeze=True,
+        owner=row["owner"],
+        before_job=row["id"],
+    )
+    eligible = [item for item in ranked if item["hotkey"] in allowed]
+    check(digest(decision) == digest(evidence), "cutoff evidence")
+    check(digest(ranking) == digest(eligible), "cutoff ranking")
+    report["cutoff_replay"] = "verified"
 
 
 def miner_issue(report, now):
@@ -163,6 +197,7 @@ def miner_issue(report, now):
     return None
 
 
+@fixed_context
 def inspect(row, archive, report, *, economics=False):
     inputs = json.loads(row["inputs"])
     r, scenario = operating_job(
@@ -195,6 +230,8 @@ def inspect(row, archive, report, *, economics=False):
     check(delivery["status"] == "delivered", "delivery status")
     plan = issued_plan(row, scenario, delivery)
     report.update(source=delivery["source"], plan_fingerprint=delivery["plan_id"][5:21])
+    if delivery.get("fallback_reason"):
+        report["fallback_reason"] = delivery["fallback_reason"]
     if not row["result"]:
         return "delivered"
     result = json.loads(row["result"])
@@ -226,22 +263,32 @@ def inspect(row, archive, report, *, economics=False):
             check(digest(result["baseline"]) == digest(comparison), "baseline replay")
         if economics:
             actual, base = replay["profit"], comparison["profit"]
+            changed = sum(
+                any(
+                    channel[i] != comparison["actions"][name][i]
+                    for name, channel in replay["actions"].items()
+                )
+                for i in range(len(prices))
+            )
             report["modeled"] = {
                 "currency": scenario["currency"],
                 "delivered": str(actual) if actual is not None else None,
                 "baseline": str(base) if base is not None else None,
                 "change": str(actual - base) if None not in (actual, base) else None,
+                "changed_intervals": changed,
+                "same_plan": plan == json.loads(row["baseline"]),
+                "baseline_status": result["comparison_status"]["baseline"],
             }
     return "settled"
 
 
-def verify(db, job, archive=None, *, economics=False):
+def verify(db, job, archive=None, *, economics=False, observed_at=None):
     report = {}
     try:
         with registry_reader(db) as registry:
             registry.execute("BEGIN")
             row = registry.execute(
-                """SELECT j.*, a.spec, s.evidence FROM jobs j JOIN assets a ON a.id=j.asset
+                """SELECT j.*, a.spec, a.owner, s.evidence FROM jobs j JOIN assets a ON a.id=j.asset
                    LEFT JOIN submissions s ON s.reference=json_extract(j.private_proposal,'$.reference')
                      AND json_extract(s.evidence,'$.job')=j.id
                    WHERE j.id=? AND j.visibility='private'""",
@@ -249,7 +296,7 @@ def verify(db, job, archive=None, *, economics=False):
             ).fetchone()
             if row is None:
                 return {"status": "unavailable", "reason": "private job not found"}
-            check_assignment(registry, row, report)
+            check_assignment(registry, row, report, observed_at=observed_at)
         report["status"] = inspect(
             row, archive or Path(db).with_name("markets.sqlite"), report, economics=economics
         )

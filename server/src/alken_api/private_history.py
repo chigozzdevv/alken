@@ -85,15 +85,27 @@ def _summary(rows, at, freeze):
     }
 
 
-def histories(db, owner, group, at, *, freeze=False):
+def histories(db, owner, group, at, *, freeze=False, before_job=None):
     records = defaultdict(list)
+    exclude = set()
+    if before_job is not None:
+        # Assignments sharing a cutoff reserve capacity in jobs.rowid order.
+        exclude = {
+            r[0]
+            for r in db.execute(
+                """SELECT id FROM jobs WHERE commit_at=?
+                   AND rowid >= (SELECT rowid FROM jobs WHERE id=?)""",
+                (at, before_job),
+            )
+        }
     for row in db.execute(
         """SELECT * FROM private_performance
            WHERE owner=? AND mechanism=? AND market=? AND template=? AND committed<=?
            AND (expires>? OR observed>=? OR suspended_until>=?) ORDER BY day,job""",
         (owner, *group, at, at, at - WINDOW, at - WINDOW),
     ):
-        records[row["hotkey"]].append(row)
+        if row["job"] not in exclude:
+            records[row["hotkey"]].append(row)
     return {key: _summary(rows, at, freeze) for key, rows in records.items()}
 
 

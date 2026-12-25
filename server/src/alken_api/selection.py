@@ -61,7 +61,7 @@ def _value(row, group, at, preference, limit, history):
     return adjusted if adjusted > 0 else None
 
 
-def candidates(db, group, at, inputs, *, private, freeze, owner=None):
+def candidates(db, group, at, inputs, *, private, freeze, owner=None, before_job=None):
     preference, limit = risk_options(inputs)
     decision = {"policy": POLICY, "risk_preference": preference, "max_loss_per_mw": limit}
     # A restart must ignore evidence and availability first published at or after commit.
@@ -86,7 +86,7 @@ def candidates(db, group, at, inputs, *, private, freeze, owner=None):
     records = {}
     if private:
         if owner is not None:
-            records = histories(db, owner, group, at, freeze=freeze)
+            records = histories(db, owner, group, at, freeze=freeze, before_job=before_job)
         active = {
             p[0]
             for p in db.execute(

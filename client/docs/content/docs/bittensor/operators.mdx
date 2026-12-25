@@ -180,3 +180,25 @@ uv run python -m deploy.testnet.verify_delivery --db registry.sqlite --job "$JOB
 ```
 
 Check that the source is `miner` and the settlement has `replay_verified` set. A fallback schedule can settle successfully too. The verifier checks the assignment against the customer's permissions and frozen ranking, reconstructs the submitted plan and compares its modeled outcome with the baseline using the original prices.
+
+## Verify automatic selection and performance
+
+Use a private scope file to identify the organization, the assets and products to include, and an inclusive range of operating dates.
+
+```json
+{
+  "owner": "<organization ID>",
+  "assets": [{ "asset": "<asset ID>", "mechanism": "day-ahead" }],
+  "start": "2026-01-01",
+  "end": "2026-01-14"
+}
+```
+
+```sh
+uv run python -m deploy.testnet.customer_performance --db registry.sqlite \
+  --archive markets.sqlite --scope scope.json --output private-results.json
+```
+
+Run after each assignment, within 24 hours of commitment while planner availability records are retained. Repeat after settlement using the same protected output file. The verifier reconstructs the approved order at the cutoff, including earlier reservations made at the same instant. A later report can reuse a recorded check only when its decision digest still matches. Expired checks without a record are excluded from automatic performance totals.
+
+`modeled_miner_results` separates automatic and explicit assignments by currency. Only verified miner deliveries with a completed baseline comparison count. `multiple_candidates` counts decisions with at least two eligible approved planners. `same_plan` compares instructions, while `changed_intervals` counts differences in realized actions. Baseline fallbacks are reported separately. These comparisons use published market data and do not measure physical savings.

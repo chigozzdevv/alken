@@ -12,9 +12,10 @@ from alken.chain.signing import ReplayKey
 from alken.markets import Archive, normalized
 from alken.protocol import canonical
 from alken.rounds import for_market, intervals
-from alken_api import CustomerService
+from alken_api import CustomerService, access
 from alken_api.archive import prepare_pending, settle_pending
 
+from deploy.testnet.customer_performance import report, summarize
 from deploy.testnet.verify_delivery import main, miner_issue, registry_reader, verify
 from server.tests.ranking_helpers import qualified
 
@@ -160,6 +161,142 @@ class VerifyDelivery(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE jobs SET assigned='other'")
         self.assertEqual(self.cli("mismatch", 2)["reason"], "planner authorization")
+
+    def automatic(self):
+        first, second = [ReplayKey().ss58_address for _ in range(2)]
+        rows = [
+            qualified(first, self.service.now(), sum_daily_per_mw="200"),
+            qualified(second, self.service.now()),
+        ]
+        self.service.publish_ranking("day-ahead", "ieso", "storage", rows, reference="original")
+        for key in (first, second):
+            self.service.set_available(key, True)
+        access.configure(
+            self.service, self.args[0], self.asset, self.args[3], {"planners": [second, first]}
+        )
+        saved = self.service.put_inputs(
+            *self.args, {**self.inputs, "planner_selection": "automatic"}
+        )
+        self.prices(self.r.day - timedelta(days=1))
+        prepare_pending(self.service, self.archive)
+        return first, second, saved["input_revision"]
+
+    def cohort(self, previous=None):
+        scope = {
+            "owner": self.args[0],
+            "assets": [{"asset": self.asset, "mechanism": self.args[3]}],
+            "start": self.args[2],
+            "end": self.args[2],
+        }
+        return report(self.db, self.archive.path, scope, self.now, previous)
+
+    def test_automatic_replays_the_cutoff_and_preserves_the_decision_after_expiry(self):
+        first, second, revision = self.automatic()
+        self.now = self.r.commit_at
+        self.service.set_available(first, False)
+        access.configure(
+            self.service, self.args[0], self.asset, self.args[3], {"planners": [second]}
+        )
+        self.service.submit_private(first, self.job, revision, {"net_mw": ["0.000"] * 24})
+        self.now = self.r.reveal_at
+        self.service.advance()
+        observed = self.cohort()
+        row = observed["jobs"][0]
+        self.assertEqual(row["cutoff_replay"], "verified")
+        self.assertEqual((row["approval_count"], row["candidate_count"]), (2, 2))
+        self.assertEqual(observed["modeled_miner_results"], [])
+        self.settle()
+        self.assertEqual(self.cohort()["modeled_miner_results"], [])
+        settle_pending(self.service, self.archive, comparisons=True)
+        self.now += timedelta(days=2)
+        expired = self.cohort()
+        self.assertEqual(expired["jobs"][0]["cutoff_replay"], "expired")
+        self.assertEqual(expired["modeled_miner_results"], [])
+        final = self.cohort(observed)
+        result = final["jobs"][0]
+        self.assertEqual(result["cutoff_replay"], "recorded")
+        self.assertGreater(result["modeled"]["changed_intervals"], 0)
+        self.assertFalse(result["modeled"]["same_plan"])
+        summary = final["modeled_miner_results"][0]
+        self.assertEqual((summary["selection"], summary["multiple_candidates"]), ("automatic", 1))
+        self.assertEqual(summary["losses"], 1)
+        for private in [self.asset, first, second, self.args[0], self.job]:
+            self.assertNotIn(private, json.dumps(final))
+        with self.service.store.connection(write=True) as db:
+            db.execute("UPDATE jobs SET selection=json_set(selection,'$.reference','changed')")
+        self.assertEqual(self.cohort(final)["modeled_miner_results"], [])
+
+    def test_wrong_automatic_order_fails_even_when_the_first_miner_is_allowed(self):
+        self.automatic()
+        self.now = self.r.commit_at
+        self.service.advance()
+        with self.service.store.connection(write=True) as db:
+            db.execute("UPDATE jobs SET ranking=json_remove(ranking,'$[1]')")
+        self.assertEqual(self.cohort()["jobs"][0]["reason"], "cutoff ranking")
+
+    def test_same_cutoff_reservations_only_count_against_later_jobs(self):
+        first, second, _ = self.automatic()
+        spec = self.service.asset(self.args[0], self.asset)
+        other = self.service.register_asset(
+            self.args[0], {k: spec[k] for k in ("market", "location", "template", "asset")}
+        )["id"]
+        access.configure(
+            self.service, self.args[0], other, self.args[3], {"planners": [first, second]}
+        )
+        other_job = self.service.put_inputs(
+            self.args[0], other, *self.args[2:], {**self.inputs, "planner_selection": "automatic"}
+        )["job"]
+        self.now = self.r.commit_at
+        self.service.advance()
+        for job, count in ((self.job, 2), (other_job, 1)):
+            item = verify(self.db, job, observed_at=self.service.now())
+            self.assertEqual(item["cutoff_replay"], "verified")
+            self.assertEqual(item["candidate_count"], count)
+            self.assertTrue(item["assigned"])
+
+    def test_automatic_fallback_never_counts_as_a_miner_tie(self):
+        self.automatic()
+        self.now = self.r.commit_at
+        self.service.advance()
+        self.now = self.r.reveal_at
+        self.service.advance()
+        self.settle()
+        result = self.cohort()
+        self.assertEqual(result["baseline_deliveries"], 1)
+        row = result["jobs"][0]
+        self.assertEqual(row["fallback_reason"], "no timely valid proposal")
+        self.assertTrue(row["modeled"]["same_plan"])
+        self.assertEqual(row["modeled"]["changed_intervals"], 0)
+        self.assertEqual(result["modeled_miner_results"], [])
+
+    def test_economics_split_currency_and_selection_and_discard_pending(self):
+        def case(currency, delta, mode="automatic", status="ready"):
+            return dict(
+                status="settled",
+                replay_verified=True,
+                selection=mode,
+                source="miner",
+                cutoff_replay="verified",
+                modeled=dict(
+                    currency=currency, change=delta, same_plan=False, baseline_status=status
+                ),
+            )
+
+        changes = summarize(
+            [
+                case("CAD", "0"),
+                case("CAD", "15"),
+                case("CAD", "2", "explicit"),
+                case("USD", "-5"),
+                case("USD", "10", status="pending"),
+                case("GBP", None),
+            ]
+        )
+        self.assertEqual(
+            [(r["selection"], r["currency"], r["change"]) for r in changes],
+            [("automatic", "CAD", "15"), ("automatic", "USD", "-5"), ("explicit", "CAD", "2")],
+        )
+        self.assertEqual((changes[0]["wins"], changes[0]["ties"]), (1, 1))
 
     def test_delivery_check_respects_cutoffs(self):
         pending = verify(self.db, self.job)
