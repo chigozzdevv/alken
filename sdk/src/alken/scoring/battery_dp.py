@@ -293,7 +293,7 @@ _CHECKPOINT = 12
 
 def _advance(segments, following, low, high, next_low, next_high):
     dtype = following.dtype
-    missing = -float("inf") if dtype == object else _UNREACHABLE
+    missing = -float("inf") if dtype.hasobject else _UNREACHABLE
     result = np.full(high - low + 1, missing, dtype=dtype)
     for left, right, step, slope, base in segments:
         # Narrow action ranges are common away from a marginal market price.
@@ -339,7 +339,7 @@ def _advance(segments, following, low, high, next_low, next_high):
         values += base
         dest = result[start - low : end - low + 1]
         np.maximum(dest, values.ravel()[:length], out=dest)
-    if dtype != object:
+    if not dtype.hasobject:
         result[result < _UNREACHABLE // 2] = _UNREACHABLE
     return result
 
