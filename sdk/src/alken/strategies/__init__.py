@@ -47,7 +47,7 @@ def _robust(s, prices, generation):
     return max(actions, key=value)
 
 
-def _plan(scenarios, archive, method):
+def _plan(scenarios, archive, method, adjust):
     results, cache = [], {}
 
     def history(s, location, kind):
@@ -81,19 +81,19 @@ def _plan(scenarios, archive, method):
                         method(days, generation, target), 0, float(asset["capacity_mw"])
                     )
                 plan = schedule(s, forecast, output)
-            results.append(protect(s, plan, archive))
+            results.append(adjust(s, plan, archive))
         except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             logging.getLogger(__name__).warning("Plan unavailable for %s: %s", s["id"], exc)
     return results
 
 
-def statistical(scenarios, archive):
-    return _plan(scenarios, archive, seasonal)
+def statistical(scenarios, archive, *, adjust=protect):
+    return _plan(scenarios, archive, seasonal, adjust)
 
 
-def learned(scenarios, archive):
-    return _plan(scenarios, archive, ridge)
+def learned(scenarios, archive, *, adjust=protect):
+    return _plan(scenarios, archive, ridge, adjust)
 
 
-def risk_aware(scenarios, archive):
-    return _plan(scenarios, archive, _robust)
+def risk_aware(scenarios, archive, *, adjust=protect):
+    return _plan(scenarios, archive, _robust, adjust)

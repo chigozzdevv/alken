@@ -111,14 +111,12 @@ def forecast_plan(s, archive):
     return protect(s, plan, archive) if plan is not None else None
 
 
-def plan_from_archive(scenarios, archive):
+def plan_from_archive(scenarios, archive, *, adjust=protect):
     plans = []
     for s in scenarios:
         if s.get("source") not in {"synthetic", "customer"}:
             raise ValueError("the forecast planner accepts only public scenarios")
-        plan = forecast_plan(s, archive)
-        if plan is not None:
-            plans.append(plan)
-        else:
-            plans.extend(protect(s, p, archive) for p in reference([s], archive))
+        plan = _forecast_plan(s, archive)
+        candidates = [plan] if plan is not None else reference([s], archive)
+        plans.extend(adjust(s, p, archive) for p in candidates)
     return plans

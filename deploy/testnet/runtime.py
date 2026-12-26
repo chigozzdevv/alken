@@ -24,6 +24,7 @@ from validator.exchange import Exchange
 from validator.observations import maintain
 from validator.runner import Validator
 
+from deploy.testnet.dispatch import LEAD_MINUTES, VERSION, DispatchPairs
 from deploy.testnet.status import TESTNET, TESTNET_ALIAS, TESTNET_GENESIS
 from deploy.testnet.trial import campaign_starts, closes_at, journal, planned_slots
 
@@ -342,7 +343,7 @@ async def launch(node, first, keys, report_dir, extras=None):
             worker = Miner(
                 *common,
                 planner=load_planner(planner_spec(node)),
-                lead_minutes={"m6": 90, "m7": 80, "m8": 70}[node],
+                lead_minutes=LEAD_MINUTES[node],
             )
         else:
             worker = TrialMiner(
@@ -351,6 +352,10 @@ async def launch(node, first, keys, report_dir, extras=None):
                 forecast_hotkey=keys["m2"],
                 trial_start=first,
             )
+        pairs = DispatchPairs.configured()
+        if pairs:
+            worker.planner = pairs.wrap(node, expected, worker.planner)
+            print(f"{node} {VERSION} from {pairs.start}", flush=True)
         listener = nullcontext()
 
     status = WorkerStatus(

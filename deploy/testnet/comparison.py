@@ -1,4 +1,4 @@
-"""Compare recorded public decisions and replay US dispatch changes in isolation."""
+"""Compare public decisions and evaluate US schedules against the same settlement."""
 
 import argparse
 import json
@@ -18,10 +18,9 @@ from alken.simulator.model import fixed_context
 
 from deploy.testnet.benchmark import STRATEGIES, report
 from deploy.testnet.defences import verified_records
+from deploy.testnet.dispatch import LEAD_MINUTES, VERSION, DispatchPairs, planning_cutoff
 from deploy.testnet.trial import campaign_starts
 from deploy.testnet.value import outcomes, participants
-
-LEAD_MINUTES = {"m2": 60, "m6": 90, "m7": 80, "m8": 70}
 
 
 def observations(s, archive):
@@ -50,40 +49,45 @@ def observations(s, archive):
     return prices, available_generation(s, generation, history)
 
 
-def replay(row, keys, archive):
+def replay(row, keys, archive, pairs=None):
     s = row.scenario
-    proposed = {}
+    prices, output = observations(s, archive)
+    changes = {}
     for name, key in keys.items():
         issued = row.plans[key].copy()
         issued.pop("executed_battery_mw", None)
         issued.pop("retained_generation_mw", None)
-        before = row.commit_time - timedelta(minutes=LEAD_MINUTES[name])
-        proposed[key] = issued, protect(s, issued, archive, before=before)
-
-    prices, output = observations(s, archive)
-    changes = {}
-    for key, (issued, revised) in proposed.items():
         result = settle(s, issued, prices, output)
         if (
             result["profit"] != row.profits[key]
             or ranking_plan(s, issued, result) != row.plans[key]
         ):
-            raise ValueError("Original result did not reproduce")
-        profit = settle(s, revised, prices, output)["profit"]
-        if profit > row.hindsight:
-            raise ValueError("Revised result exceeded hindsight")
-        changes[key] = profit
+            raise ValueError("Certified result did not reproduce")
+        before = planning_cutoff(s, name)
+        if pairs and pairs.active(s):
+            try:
+                original, revised = pairs.read(name, key, s)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"{name} missing or invalid dispatch pair") from exc
+            if revised != issued or protect(s, original, archive, before=before) != revised:
+                raise ValueError(f"{name} dispatch pair did not reproduce the issued plan")
+            old, new = settle(s, original, prices, output)["profit"], result["profit"]
+        else:
+            revised = protect(s, issued, archive, before=before)
+            old, new = result["profit"], settle(s, revised, prices, output)["profit"]
+        if max(old, new) > row.hindsight:
+            raise ValueError("Dispatch result exceeded hindsight")
+        changes[key] = old, new
     return changes
 
 
 def summarize(rows, keys):
     if not rows:
         return {"cases": 0}
-    records, revised = zip(*rows, strict=True)
+    records, paired = zip(*rows, strict=True)
     results = {}
     for name, key in keys.items():
-        original = [r.profits[key] for r in records]
-        changed = [entry[key] for entry in revised]
+        original, changed = zip(*(entry[key] for entry in paired), strict=True)
         results[name] = {
             "original": outcomes(records, original),
             "revised": outcomes(records, changed),
@@ -94,14 +98,14 @@ def summarize(rows, keys):
 
 
 @fixed_context
-def dispatch_report(status, left, right, archive, frozen_at):
+def dispatch_report(status, left, right, archive, frozen_at, pairs=None):
     if frozen_at.tzinfo is None:
         raise ValueError("Expected timezone for the revision cutoff")
     nodes, registered = participants(status, STRATEGIES)
     miners = {p["hotkey"]: p["uid"] for p in nodes.values()}
     keys = {n: nodes[n]["hotkey"] for n in STRATEGIES}
     cutoff = max(registered[str(miners[k])] for k in keys.values())
-    periods = {"historical": [], "forward": []}
+    periods = {"historical": [], "forward": [], "live": []}
     groups = defaultdict(list)
     excluded = {}
     for row in verified_records(status, left, right, miners, registered):
@@ -112,25 +116,34 @@ def dispatch_report(status, left, right, archive, frozen_at):
             excluded[s["id"]] = "missing submission"
             continue
         try:
-            revised = replay(row, keys, archive)
+            revised = replay(row, keys, archive, pairs)
         except (KeyError, ValueError, ArithmeticError) as exc:
             excluded[s["id"]] = str(exc)
             continue
         start = row.commit_time - timedelta(minutes=max(LEAD_MINUTES.values()))
         period = "forward" if start > frozen_at else "historical"
+        if pairs and pairs.active(s):
+            period = "live"
         periods[period].append((row, revised))
         groups["/".join((period, s["market"], s["product"], s["template"]))].append((row, revised))
     return {
         "frozen_at": frozen_at.isoformat(),
-        "scope": "USD replays of accepted plans with common submissions. Changes use reports "
-        "observed before each miner's planning cutoff. Original outcomes must reproduce exactly.",
+        "release": release(pairs),
+        "scope": "USD on common certified submissions. Historical and forward replays use "
+        "the original submission. Live pairs use the revised schedule in competition "
+        "and the original schedule recorded before commitment. Both use the same settlement.",
         "excluded": excluded,
         "groups": {k: summarize(v, keys) for k, v in groups.items()},
         **{period: summarize(rows, keys) for period, rows in periods.items()},
     }
 
 
+def release(pairs):
+    return {"version": VERSION, "first_day": str(pairs.start)} if pairs else None
+
+
 def run(args, expected=None):
+    pairs = DispatchPairs.configured()
     status = json.loads(args.status.read_text())
     first = as_day(status["firstDay"])
     if expected and first != expected:
@@ -144,7 +157,14 @@ def run(args, expected=None):
             raise ValueError("Stale dashboard snapshot")
         if previous["us_dispatch"]["frozen_at"] != args.frozen_at.isoformat():
             raise ValueError("Cannot change the evaluation cutoff within a report")
-        if previous["height"] == status["height"] and not previous["us_dispatch"]["excluded"]:
+        prior = previous["us_dispatch"].get("release")
+        if prior and prior != release(pairs):
+            raise ValueError("Cannot change the US dispatch release within a report")
+        if (
+            previous["height"] == status["height"]
+            and prior == release(pairs)
+            and not previous["us_dispatch"]["excluded"]
+        ):
             return
     result = report(status, registry=args.registry)
     result["first_day"] = str(first)
@@ -155,6 +175,7 @@ def run(args, expected=None):
         json.loads(args.right.read_text()),
         Archive(args.archive, snapshot=True),
         args.frozen_at,
+        pairs,
     )
     tmp = output.with_suffix(".partial")
     tmp.write_text(json.dumps(result, indent=2, allow_nan=False))
