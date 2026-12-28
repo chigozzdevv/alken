@@ -282,7 +282,7 @@ def inspect(row, archive, report, *, economics=False):
     return "settled"
 
 
-def verify(db, job, archive=None, *, economics=False, observed_at=None):
+def verify(db, job, archive=None, *, economics=False, observed_at=None, raise_read_errors=False):
     report = {}
     try:
         with registry_reader(db) as registry:
@@ -303,6 +303,8 @@ def verify(db, job, archive=None, *, economics=False, observed_at=None):
     except Mismatch as exc:
         report.update(status="mismatch", reason=str(exc))
     except (OSError, sqlite3.Error):
+        if raise_read_errors:
+            raise
         report.update(status="unavailable", reason="registry or archive unavailable")
     except (ArithmeticError, KeyError, TypeError, ValueError, AttributeError, zlib.error):
         report.update(status="mismatch", reason="invalid stored evidence")

@@ -7,6 +7,7 @@ from contextlib import closing, redirect_stdout
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from alken.chain.signing import ReplayKey
 from alken.markets import Archive, normalized
@@ -15,6 +16,7 @@ from alken.rounds import for_market, intervals
 from alken_api import CustomerService, access
 from alken_api.archive import prepare_pending, settle_pending
 
+from deploy.testnet import customer_performance
 from deploy.testnet.customer_performance import report, summarize
 from deploy.testnet.verify_delivery import main, miner_issue, registry_reader, verify
 from server.tests.ranking_helpers import qualified
@@ -181,14 +183,60 @@ class VerifyDelivery(unittest.TestCase):
         prepare_pending(self.service, self.archive)
         return first, second, saved["input_revision"]
 
-    def cohort(self, previous=None):
-        scope = {
+    def scope(self):
+        return {
             "owner": self.args[0],
             "assets": [{"asset": self.asset, "mechanism": self.args[3]}],
             "start": self.args[2],
             "end": self.args[2],
         }
-        return report(self.db, self.archive.path, scope, self.now, previous)
+
+    def cohort(self, previous=None):
+        return report(self.db, self.archive.path, self.scope(), self.now, previous)
+
+    def test_audit_retries_transient_reads_and_keeps_real_unavailability(self):
+        self.now = self.r.reveal_at
+        self.service.advance()
+        with (
+            patch("deploy.testnet.customer_performance.sleep") as wait,
+            patch("deploy.testnet.verify_delivery.registry_reader") as reader,
+        ):
+            reader.side_effect = [sqlite3.OperationalError("busy"), registry_reader(self.db)]
+            result = self.cohort()
+        self.assertEqual(result["statuses"], {"unavailable": 1})
+        self.assertEqual(reader.call_count, 2)
+        wait.assert_called_once()
+
+    def test_audit_keeps_previous_output_when_archive_cannot_be_read(self):
+        self.deliver()
+        self.settle()
+        scope = self.db.with_name("scope.json")
+        scope.write_text(json.dumps(self.scope()))
+        output = self.db.with_name("results.json")
+        previous = json.dumps(self.cohort())
+        output.write_text(previous)
+        archive = self.db.with_name("missing.sqlite")
+        args = [
+            "--db",
+            str(self.db),
+            "--archive",
+            str(archive),
+            "--scope",
+            str(scope),
+            "--output",
+            str(output),
+        ]
+        with (
+            patch("deploy.testnet.customer_performance.sleep") as wait,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(customer_performance.main(args), 2)
+            self.assertEqual(wait.call_count, 2)
+            self.assertFalse(archive.exists())
+            archive.touch()
+            self.assertEqual(customer_performance.main(args), 2)
+            self.assertEqual(wait.call_count, 4)
+        self.assertEqual(output.read_text(), previous)
 
     def test_automatic_replays_the_cutoff_and_preserves_the_decision_after_expiry(self):
         first, second, revision = self.automatic()

@@ -3,16 +3,27 @@
 import argparse
 import json
 import os
+import sqlite3
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import sleep
 
 from alken.simulator.model import fixed_context
 from alken_api.store import digest
 
 from deploy.testnet.verify_delivery import registry_reader, verify
+
+
+def retry_read(read, *args, **kwargs):
+    for delay in (0.25, 1):
+        try:
+            return read(*args, **kwargs)
+        except (OSError, sqlite3.Error):
+            sleep(delay)
+    return read(*args, **kwargs)
 
 
 def jobs(db, scope):
@@ -92,8 +103,16 @@ def report(db, archive, scope, now, previous=None):
         if item.get("verified_at") and item.get("cutoff_replay") in ("verified", "recorded")
     }
     results = []
-    for job, info in jobs(db, scope):
-        item = verify(db, job, archive, economics=True, observed_at=now.timestamp())
+    for job, info in retry_read(lambda: list(jobs(db, scope))):
+        item = retry_read(
+            verify,
+            db,
+            job,
+            archive,
+            economics=True,
+            observed_at=now.timestamp(),
+            raise_read_errors=True,
+        )
         row = {**info, **item}
         retain_cutoff(row, recorded.get(row.get("decision_digest")), now)
         results.append(row)
@@ -107,21 +126,26 @@ def report(db, archive, scope, now, previous=None):
     }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--scope", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     path = args.output
-    if path.resolve() in {p.resolve(strict=True) for p in (args.db, args.archive, args.scope)}:
-        parser.error("Use a separate private output file")
-    scope = json.loads(args.scope.read_text())
-    previous = json.loads(path.read_text()) if path.exists() else None
-    if previous and previous.get("scope_digest") != digest(scope):
-        parser.error("Output belongs to a different cohort")
-    result = report(args.db, args.archive, scope, datetime.now(UTC), previous)
+    try:
+        sources = (args.db, args.archive, args.scope)
+        if path.resolve() in retry_read(lambda: {p.resolve(strict=True) for p in sources}):
+            parser.error("Use a separate private output file")
+        scope = json.loads(args.scope.read_text())
+        previous = json.loads(path.read_text()) if path.exists() else None
+        if previous and previous.get("scope_digest") != digest(scope):
+            parser.error("Output belongs to a different cohort")
+        result = report(args.db, args.archive, scope, datetime.now(UTC), previous)
+    except (OSError, sqlite3.Error):
+        print("Audit input unavailable. Output unchanged.")
+        return 2
     with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
         json.dump(result, tmp, indent=2)
     os.replace(tmp.name, path)
