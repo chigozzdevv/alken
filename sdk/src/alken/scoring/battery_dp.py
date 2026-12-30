@@ -19,6 +19,7 @@ import numpy as np
 from alken.simulator.model import GRID, number, series, wire
 
 from .exact import _integer_inventory
+from .interval_bounds import expand, tighten
 from .producer_bounds import discharge_bound
 from .storage_bounds import exchange_bounds, inventory_bounds
 
@@ -352,7 +353,7 @@ def _lattice(
     if max(sizes) > _ARRAY_LIMIT or sum(sizes) > 250_000_000:
         return None
     # Bound Python integer storage on feeds too precise for the int64 proof.
-    if wide and (max(sizes) > 200_000 or sum(sizes) > 4_000_000):
+    if wide and (max(sizes) > 1_000_000 or sum(sizes) > 11_000_000):
         return None
     dtype = object if wide else np.int64
     # Subtract constant renewable income. Only payoff *differences* and the
@@ -401,7 +402,7 @@ def _lattice(
             else:
                 slope = ceil(F(ceil(end_value) - ceil(start_value), right - left))
                 base = ceil(start_value)
-            if wide and cells > 600_000:
+            if wide and cells > 3_000_000:
                 return None
             if cells > _ARRAY_LIMIT * 3 or abs(slope) * (cells // step + 2) + abs(base) >= limit:
                 return None
@@ -549,6 +550,53 @@ def _partition(periods, a, b, sale, purchase, domains, deadline, storage, depth=
     return min(results, key=lambda x: (-x[2], list(zip(x[1], x[0], strict=True))))
 
 
+def _exchange_proof(periods, a, b, sale, purchase, domains, deadline, storage, depth=0):
+    expanded, boxes, pairs = expand(periods, b, domains, storage)
+    boxes = tighten(expanded, a, b, _propagate(a, b, *boxes), storage, _propagate, deadline)
+    if not _feasible(boxes):
+        raise _Unreachable("no reachable inventory after exchanges")
+    result = None
+    if max(y - x for x, y in zip(boxes[2], boxes[3], strict=True)) < _ARRAY_LIMIT:
+        try:
+            result = _lattice(expanded, a, b, sale, purchase, boxes, deadline)
+        except _Refine:
+            result = _lattice(expanded, a, b, sale, purchase, boxes, deadline, wide=True)
+    if result is None:
+        result = _partition(expanded, a, b, sale, purchase, boxes, deadline, False)
+    if result is None or not pairs:
+        return result
+    actions, shares, cash = result
+    for i, j in reversed(pairs.items()):
+        if actions[j] and actions[j + 1]:
+            # Simultaneous flows only bound the optimum. Prove both physical signs separately.
+            if depth >= 6 or monotonic() >= deadline:
+                return None
+            options = []
+            for side, limit in ((1, 0), (0, 1)):
+                branch = [v.copy() for v in domains]
+                branch[side][i] = limit
+                _propagate(a, b, *branch)
+                if not _feasible(branch):
+                    continue
+                try:
+                    option = _exchange_proof(
+                        periods, a, b, sale, purchase, branch, deadline, storage, depth + 1
+                    )
+                except _Unreachable:
+                    continue
+                if option is None:
+                    return None
+                options.append(option)
+            if not options:
+                raise _Unreachable("no physical inventory in either branch")
+            return min(options, key=lambda x: (-x[2], list(zip(x[1], x[0], strict=True))))
+        actions[j] += actions.pop(j + 1)
+        shares.pop(j + 1)
+        shares[j] = periods[i].share(actions[j])
+        cash -= periods[i].cash(0)
+    return actions, shares, cash
+
+
 def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
     """Return a proved, lexicographically first plan and exact tick cashflow, or fall back."""
     if asset.end is not None:
@@ -594,6 +642,8 @@ def battery_benchmark(scenario, asset, prices, generation, minutes, deadline):
     solved = None
     if large and not storage and len(set(multipliers)) == 1:
         solved = discharge_bound(periods, a, b, sale, purchase, domains, multipliers[0], deadline)
+    if solved is None and large:
+        solved = _exchange_proof(periods, a, b, sale, purchase, domains, deadline, storage)
     if solved is None:
         solved = _partition(periods, a, b, sale, purchase, domains, deadline, storage)
     if solved is None and storage:

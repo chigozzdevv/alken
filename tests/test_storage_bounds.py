@@ -12,6 +12,7 @@ from alken.scoring.battery_dp import (
     _UNREACHABLE,
     Period,
     _advance,
+    _exchange_proof,
     _propagate,
     battery_benchmark,
 )
@@ -21,6 +22,51 @@ from alken.simulator.model import asset_model
 
 
 class StorageBounds(unittest.TestCase):
+    def test_two_way_exchange_proofs_match_exhaustive_physical_plans(self):
+        rng = Random(1229)
+        for storage in (True, False):
+            for _ in range(140):
+                a, b = rng.choice(((1, 2), (2, 3), (3, 4)))
+                price = F(rng.choice((-5, 0, 1)))
+                output = F(0) if storage else F(rng.choice((2, 3, 5)), 2)
+                periods = []
+                for i in range(4):
+                    p = price if i < 2 else F(rng.randrange(-3, 4))
+                    periods.append(Period(p, F(1), output, F(6), p + 6, True, (-2, 0, 2)))
+                lo, hi = (
+                    [-2, -2, -rng.randrange(3), -rng.randrange(3)],
+                    [1, 2, rng.randrange(3), rng.randrange(3)],
+                )
+                lower = [0] + [-rng.randrange(8) for _ in periods]
+                upper = [0] + [rng.randrange(8) for _ in periods]
+                sale, purchase = F(rng.randrange(4)), F(-rng.randrange(4))
+                feasible = []
+                for plan in product(
+                    *(range(start, end + 1) for start, end in zip(lo, hi, strict=True))
+                ):
+                    state = 0
+                    for i, q in enumerate(plan, 1):
+                        state -= q * (a if q < 0 else b)
+                        if not lower[i] <= state <= upper[i]:
+                            break
+                    else:
+                        value = sum(p.cash(q) for p, q in zip(periods, plan, strict=True))
+                        value += min(sale * state, purchase * state)
+                        feasible.append(
+                            (-value, [(p.share(q), q) for p, q in zip(periods, plan, strict=True)])
+                        )
+                result = _exchange_proof(
+                    periods, a, b, sale, purchase, (lo, hi, lower, upper), monotonic() + 3, storage
+                )
+                actions, shares, value = result
+                self.assertEqual((-value, list(zip(shares, actions, strict=True))), min(feasible))
+
+    def test_negative_prices_cannot_pay_for_simultaneous_charge_and_discharge(self):
+        p = Period(F(-10), F(0), F(0), F(2), F(-10), True, (-2, 0, 2))
+        box = ([-2] * 2, [1] * 2, [0] * 3, [0] * 3)
+        result = _exchange_proof([p, p], 1, 2, F(0), F(0), box, monotonic() + 3, True)
+        self.assertEqual(result, ([0, 0], [0, 0], F(0)))
+
     def test_high_precision_half_hour_prices_preserve_the_earliest_optimum(self):
         prices = list(
             map(
