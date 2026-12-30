@@ -145,6 +145,30 @@ Only rankings recorded before commitment can influence selection. Missing eviden
 
 On the registry host, use `--registry "$REGISTRY"` in place of `--archive "$HISTORY"` to replay the verified public rankings available at each deadline. The `with_qualifier` breakdown isolates cases with an eligible strategy. Check `multiple_qualified` to see how often the selector had a choice.
 
+The `defences` command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. Both the export comparison and the trial audit compare recorded results. The trial audit verifies the owner’s signed opt-in lists. Authenticating settlement votes separately requires checking the signatures, voter set and proposal references against finalized chain events.
+
+### Compare assignment limits
+
+```sh
+uv run python -m deploy.testnet.exposure status.json --history "$HISTORY"
+```
+
+This offline comparison treats matched public scenarios as one portfolio. It assumes all four strategies are approved and available. Jobs with the same deadline reserve capacity in scenario ID order. A result can affect later selections only after it appears in an archived snapshot. Missing plans earn the baseline.
+
+| Report field | What it measures |
+| --- | --- |
+| `published` | Public selection without private assignment limits |
+| `current` | Selection with the existing private limits and suspension rules |
+| `graduated` | Up to three outstanding jobs on different days before a track record develops |
+| `earned` | A second slot only after positive net and per-MW results |
+| `fixed` | One miner on every case, regardless of qualification |
+| `qualified_fixed` | One miner on the dates it qualified |
+| `limited_fixed` | One miner under the same qualification and capacity rules as `current` |
+
+Both alternative limits reserve another worst historical loss per MW for each pending job. Neither expands access after a recent loss or missed delivery. Compare `change` within each currency. The strongest fixed miner is identified in hindsight. These modeled results exclude unmatched cases and cannot establish customer savings.
+
+### Compare US schedules
+
 To evaluate changes to US schedules alongside the selection report, set `FROZEN_AT` to the timestamp when the revised rules were fixed, including the UTC offset. Use a read-only market snapshot and an existing, separate output directory.
 
 ```sh
@@ -154,8 +178,6 @@ uv run python -m deploy.testnet.comparison --status status.json \
 ```
 
 The comparison checks both validator exports and reproduces the original outcomes before scoring changes. The revised plans use only observations available before each miner's planning cutoff. A case counts as forward evidence only if every miner started planning after the rules were fixed. Each report lists excluded cases. The command writes no submissions, weights or customer schedules.
-
-The `defences` command reconciles public exports from both validators with the dashboard. It reports observed submissions and weights separately from offline tests of copying, missed rounds and omitted losses. Both the export comparison and the trial audit compare recorded results. The trial audit verifies the owner’s signed opt-in lists. Authenticating settlement votes separately requires checking the signatures, voter set and proposal references against finalized chain events.
 
 For the forecast miner, compare the original and revised flexible-load strategies on local snapshots of the miner and validator price archives.
 
