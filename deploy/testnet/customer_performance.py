@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -63,6 +64,20 @@ def retain_cutoff(row, prior, now):
             row.update(cutoff_replay="recorded", verified_at=prior["verified_at"])
 
 
+def preserve(db, scope, row):
+    if row.get("cutoff_replay") not in ("verified", "recorded") or row["status"] == "mismatch":
+        return
+    checked = datetime.fromisoformat(row["verified_at"])
+    cutoff = datetime.fromisoformat(row["cutoff"])
+    if not 0 <= (checked - cutoff).total_seconds() < 86400:
+        return
+    with db:
+        db.execute(
+            "INSERT OR IGNORE INTO verified VALUES (?,?,?)",
+            (scope, row["decision_digest"], checked.isoformat()),
+        )
+
+
 @fixed_context
 def summarize(rows):
     totals = defaultdict(Counter)
@@ -96,29 +111,50 @@ def summarize(rows):
     ]
 
 
-def report(db, archive, scope, now, previous=None):
+def report(db, archive, scope, now, previous=None, *, ledger=None):
+    cohort = digest(scope)
     recorded = {
         item["decision_digest"]: item
         for item in (previous or {}).get("jobs", [])
         if item.get("verified_at") and item.get("cutoff_replay") in ("verified", "recorded")
     }
-    results = []
-    for job, info in retry_read(lambda: list(jobs(db, scope))):
-        item = retry_read(
-            verify,
-            db,
-            job,
-            archive,
-            economics=True,
-            observed_at=now.timestamp(),
-            raise_read_errors=True,
+    if ledger is not None:
+        ledger.execute(
+            """CREATE TABLE IF NOT EXISTS verified(
+                cohort TEXT, decision TEXT, checked TEXT, PRIMARY KEY(cohort,decision))"""
         )
+        for row in recorded.values():
+            preserve(ledger, cohort, row)
+        for decision, checked in ledger.execute(
+            "SELECT decision, checked FROM verified WHERE cohort=?", (cohort,)
+        ):
+            recorded[decision] = dict(decision_digest=decision, verified_at=checked)
+    results = []
+    failed = None
+    for job, info in retry_read(lambda: list(jobs(db, scope))):
+        try:
+            item = retry_read(
+                verify,
+                db,
+                job,
+                archive,
+                economics=True,
+                observed_at=now.timestamp(),
+                raise_read_errors=True,
+            )
+        except (OSError, sqlite3.Error) as exc:
+            failed = exc
+            continue
         row = {**info, **item}
         retain_cutoff(row, recorded.get(row.get("decision_digest")), now)
+        if ledger is not None:
+            preserve(ledger, cohort, row)
         results.append(row)
+    if failed is not None:
+        raise failed
     return {
         "as_of": now.isoformat(),
-        "scope_digest": digest(scope),
+        "scope_digest": cohort,
         "statuses": dict(Counter(r["status"] for r in results)),
         "baseline_deliveries": sum(r.get("source") == "baseline" for r in results),
         "modeled_miner_results": summarize(results),
@@ -142,7 +178,12 @@ def main(argv=None):
         previous = json.loads(path.read_text()) if path.exists() else None
         if previous and previous.get("scope_digest") != digest(scope):
             parser.error("Output belongs to a different cohort")
-        result = report(args.db, args.archive, scope, datetime.now(UTC), previous)
+        ledger = path.with_name(path.name + ".cutoffs.sqlite")
+        if ledger.is_symlink() or ledger.resolve() in {p.resolve() for p in (*sources, path)}:
+            parser.error("Use a separate private cutoff ledger")
+        os.close(os.open(ledger, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600))
+        with closing(sqlite3.connect(ledger)) as db:
+            result = report(args.db, args.archive, scope, datetime.now(UTC), previous, ledger=db)
     except (OSError, sqlite3.Error):
         print("Audit input unavailable. Output unchanged.")
         return 2

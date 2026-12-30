@@ -207,6 +207,50 @@ class VerifyDelivery(unittest.TestCase):
         self.assertEqual(reader.call_count, 2)
         wait.assert_called_once()
 
+    def test_cutoff_survives_a_failed_report_and_missing_previous_file(self):
+        self.automatic()
+        self.now = self.r.commit_at
+        self.service.advance()
+        scope = self.scope()
+
+        def read(db, job, *args, **kwargs):
+            if job == "unreadable":
+                raise sqlite3.OperationalError("busy")
+            return verify(db, job, *args, **kwargs)
+
+        with closing(sqlite3.connect(":memory:")) as ledger:
+            with (
+                patch("deploy.testnet.customer_performance.sleep"),
+                patch(
+                    "deploy.testnet.customer_performance.jobs",
+                    return_value=[("unreadable", {}), (self.job, {})],
+                ),
+                patch("deploy.testnet.customer_performance.verify", side_effect=read),
+                self.assertRaises(sqlite3.OperationalError),
+            ):
+                report(self.db, self.archive.path, scope, self.now, ledger=ledger)
+            later = self.now + timedelta(days=2)
+            saved = report(self.db, self.archive.path, scope, later, ledger=ledger)
+            self.assertEqual(saved["jobs"][0]["cutoff_replay"], "recorded")
+            other = dict(scope, end=str(self.r.day + timedelta(days=1)))
+            detached = report(self.db, self.archive.path, other, later, ledger=ledger)
+            self.assertEqual(detached["jobs"][0]["cutoff_replay"], "expired")
+
+    def test_import_verified_cutoff_only_for_matching_decision(self):
+        self.automatic()
+        self.now = self.r.commit_at
+        self.service.advance()
+        previous = self.cohort()
+        self.now += timedelta(days=2)
+        with closing(sqlite3.connect(":memory:")) as ledger:
+            report(self.db, self.archive.path, self.scope(), self.now, previous, ledger=ledger)
+            saved = report(self.db, self.archive.path, self.scope(), self.now, ledger=ledger)
+            self.assertEqual(saved["jobs"][0]["cutoff_replay"], "recorded")
+            with self.service.store.connection(write=True) as db:
+                db.execute("UPDATE jobs SET selection=json_set(selection,'$.reference','changed')")
+            updated = report(self.db, self.archive.path, self.scope(), self.now, ledger=ledger)
+            self.assertEqual(updated["jobs"][0]["cutoff_replay"], "expired")
+
     def test_audit_keeps_previous_output_when_archive_cannot_be_read(self):
         self.deliver()
         self.settle()
