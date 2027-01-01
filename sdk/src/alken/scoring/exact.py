@@ -99,7 +99,7 @@ def certify(scenario, asset, prices, generation, minutes, plan, profit, canonica
     # expensive tick, it uniquely maximizes revenue above the requirement.
     # Below the requirement the penalty's marginal gain is max(price)-price,
     # so reducing demand further can never recover that strict loss.
-    if isinstance(asset, Consumer):
+    if isinstance(asset, Consumer) and asset.target_ticks is None:
         maximum = int(F(asset.high) / F(GRID))
         load = maximum * F(GRID)
         full_energy = load * F(minutes) * len(prices) / 60
@@ -171,7 +171,9 @@ def certify(scenario, asset, prices, generation, minutes, plan, profit, canonica
             previous = load
             cash.append(load * rational(F(asset.value) - F(price)))
         deficit = rational(F(asset.requirement) * 60 / (F(minutes) * F(GRID))) - z3.Sum(q)
-        if enforce_load(scenario):
+        if asset.target_ticks is not None:
+            solver.add(z3.Sum(q) == asset.target_ticks)
+        elif enforce_load(scenario):
             solver.add(deficit <= 0)
         else:
             cash.append(-z3.If(deficit > 0, deficit, 0) * rational(F(max(prices)) - F(asset.value)))

@@ -152,6 +152,31 @@ test('edit a battery in place and stop or resume scheduling on mobile', async ({
   await expect(row).toContainText('Active');
 });
 
+test('request a fixed daily energy target and reopen the saved data center request', async ({
+  page,
+}) => {
+  await page.getByLabel('Asset name').fill('Data center');
+  await page.getByLabel('Equipment').selectOption('consumer');
+  await page.getByLabel('Minimum load').fill('1');
+  await page.getByLabel('Maximum load').fill('2');
+  await page.getByLabel('Minimum daily energy').fill('30');
+  await page.getByLabel('Maximum change').fill('1');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await page.getByRole('link', { name: 'Request schedule' }).click();
+  const target = page.getByLabel('Daily energy target');
+  await expect(target).toBeEmpty();
+  await page.getByLabel('Starting load').fill('2');
+  await target.fill('36');
+  await page.getByText(/^Planning options/).click();
+  await page.getByLabel('Planner selection').selectOption('baseline');
+  await page.getByRole('button', { name: 'Review schedule' }).click();
+  await expect(page.getByRole('dialog')).toContainText('36 MWh');
+  await page.getByRole('button', { name: 'Request private schedule' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/schedules\/[0-9a-f]{32}$/);
+  await page.goto('/dashboard/schedules/new');
+  await expect(target).toHaveValue('36');
+});
+
 test('show the feasible daily energy and keep other load inputs intact', async ({ page }) => {
   await page.getByLabel('Asset name').fill('Factory line');
   await page.getByLabel('Equipment').selectOption('consumer');

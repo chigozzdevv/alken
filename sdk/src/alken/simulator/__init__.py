@@ -1,6 +1,7 @@
 """Produce executable plans and settle the exact actions identified by a delivery."""
 
 from .model import (
+    GRID,
     MODEL_VERSION,
     ONE,
     ZERO,
@@ -76,7 +77,10 @@ def project(scenario, proposal):
                 request, max(model.low, previous - ramp), min(model.high, previous + ramp)
             )
             power.append(previous)
-        if enforce_load(scenario) and sum(power) * mins < model.requirement * 60:
+        total = sum(power)
+        if model.target_ticks is not None and total != model.target_ticks * GRID:
+            raise ValueError("The schedule must match the daily energy target exactly.")
+        if enforce_load(scenario) and total * mins < model.requirement * 60:
             raise ValueError("plan does not supply required daily energy")
         plan["load_mw"] = list(map(wire, power))
     return plan

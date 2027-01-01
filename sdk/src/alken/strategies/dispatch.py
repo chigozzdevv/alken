@@ -3,6 +3,7 @@
 import numpy as np
 
 from ..scoring import BenchmarkUnavailable, best
+from ..scoring.optimizer import private_candidate
 from ..simulator import project
 from ..simulator.model import asset_model, floor_grid, wire
 
@@ -71,6 +72,8 @@ def _battery(s, prices, generation):
 
 def schedule(s, prices, generation):
     if s["template"] == "consumer":
+        if "target_energy_mwh" in s:
+            return private_candidate(s, prices.tolist())
         try:
             return best(s, np.round(prices, 3).tolist(), time_limit=2)
         except BenchmarkUnavailable:

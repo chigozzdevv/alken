@@ -166,7 +166,14 @@ class Assets:
                 "inputs": {
                     k: v
                     for k, v in saved.items()
-                    if k in {"start_load_mw", "start_energy_mwh", "state_basis", *PLANNER_SETTINGS}
+                    if k
+                    in {
+                        "start_load_mw",
+                        "start_energy_mwh",
+                        "target_energy_mwh",
+                        "state_basis",
+                        *PLANNER_SETTINGS,
+                    }
                 },
             }
         return {"current": current, "public_available": self.signer is not None}

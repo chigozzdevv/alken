@@ -66,7 +66,7 @@ def _wind(s, plan, archive, before, prices):
 
 @fixed_context
 def protect(s, plan, archive, *, before=None):
-    if s["market"] not in {"caiso", "miso"}:
+    if s["market"] not in {"caiso", "miso"} or "target_energy_mwh" in s:
         return plan
     asset = s["asset"]
     load = s["template"] == "consumer" and number(asset["min_energy_mwh"]) == 0

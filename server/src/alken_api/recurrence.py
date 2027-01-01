@@ -48,6 +48,7 @@ def _validate(spec, mechanism, body, now):
         "state_basis",
         "start_energy_mwh",
         "start_load_mw",
+        "target_energy_mwh",
         *PLANNER_SETTINGS,
     }:
         raise ValueError("publication and dated contracts cannot recur")

@@ -11,6 +11,7 @@ import styles from './request.module.css';
 export type StartingInputs = Policy & {
   start_energy_mwh?: number | string;
   start_load_mw?: number | string;
+  target_energy_mwh?: number | string;
   state_basis: 'expected' | 'measured';
 };
 

@@ -1,5 +1,7 @@
 import json
 import unittest
+from datetime import timedelta
+from decimal import Decimal
 
 import test_workspace
 from alken.chain.signing import ReplayKey, sign
@@ -23,6 +25,20 @@ LOAD = {
 
 
 class EquipmentLimits(unittest.TestCase):
+    def test_fixed_daily_energy_requires_a_private_load_and_a_feasible_day(self):
+        inputs = {"state_basis": "expected", "start_load_mw": 1, "target_energy_mwh": 24}
+        spec = asset_spec(LOAD)
+        operating_job(spec, DAY, DA, inputs, "test")
+        for day, overrides in [
+            ("2026-03-08", {}),
+            (DAY, {"target_energy_mwh": 23}),
+            (DAY, {"visibility": "public", "consent": PUBLIC_CONSENT}),
+        ]:
+            with self.subTest(day=day, overrides=overrides), self.assertRaises(ValueError):
+                operating_job(spec, day, DA, inputs | overrides, "test")
+        with self.assertRaisesRegex(ValueError, "private flexible load"):
+            operating_job(SPEC, DAY, DA, INPUT | {"target_energy_mwh": 24}, "test")
+
     def test_registration_rejects_impossible_daily_load(self):
         for change in ({"min_energy_mwh": 26}, {"min_mw": 0.0001, "max_mw": 0.0009}):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "load|Load"):
@@ -54,6 +70,29 @@ class AssetManagement(unittest.TestCase):
     @property
     def path_asset(self):
         return "assets/" + self.asset
+
+    def test_daily_target_survives_recurrence_preview_and_replay(self):
+        spec = LOAD | {"asset": LOAD["asset"] | {"min_energy_mwh": 10, "value_per_mwh": 1000}}
+        asset = self.call("POST", "assets", spec, expected=201)["id"]
+        inputs = {"state_basis": "expected", "start_load_mw": "0.5", "target_energy_mwh": "12"}
+        self.call("PUT", f"assets/{asset}/recurrences/{DA}", {"start": DAY, "inputs": inputs})
+        preview = self.call("GET", f"assets/{asset}/inputs/{DAY}/{DA}")["current"]
+        self.assertTrue(preview["recurring"])
+        self.assertEqual(preview["inputs"], inputs)
+        self.assertEqual(self.call("GET", "jobs/" + preview["job"])["inputs"], inputs)
+        self.now += timedelta(days=5)
+        for day in ("2026-12-21", DAY):
+            test_workspace.Workspace.report(self, day)
+        replay = {"spec": spec, "inputs": inputs, "day": DAY, "mechanism": DA}
+        result = self.call("POST", "replay/assets", replay)
+        for key in ("plan", "comparison_plan"):
+            self.assertEqual(sum(map(Decimal, result[key]["load_mw"])), 12)
+        replay["usual"] = {"load_mw": ["0.600"] * 24}
+        self.call("POST", "replay/assets", replay, expected=422)
+        replay["usual"] = {"load_mw": ["0.500"] * 24}
+        self.assertEqual(
+            self.call("POST", "replay/assets", replay)["comparison_source"], "customer"
+        )
 
     def test_update_keeps_id_and_frozen_requests_and_detects_stale_changes(self):
         path = self.path_asset

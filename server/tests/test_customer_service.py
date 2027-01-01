@@ -9,6 +9,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -156,6 +157,59 @@ class CustomerServiceTests(unittest.TestCase):
         self.assertEqual(self.s.result("ada", self.ast, DAY, DA), result)
         with self.assertRaises(APIError):
             self.s.settle_plan(self.ast, DAY, DA, [21] * 24, reference="market-edition-8")
+
+    def test_fixed_energy_planner_delivery_and_settlement(self):
+        spec = SPEC | {
+            "template": "consumer",
+            "asset": {
+                "profile": "data-center",
+                "min_mw": 1,
+                "max_mw": 2,
+                "min_energy_mwh": 30,
+                "ramp_mw_per_hour": 1,
+                "value_per_mwh": 1000,
+            },
+        }
+        asset = self.s.register_asset("ada", spec)["id"]
+        inputs = {
+            "state_basis": "expected",
+            "start_load_mw": 2,
+            "target_energy_mwh": 36,
+            "authorized_planners": [self.planner],
+        }
+        job = self.s.put_inputs("ada", asset, DAY, DA, inputs)
+        self.s.prepare_baseline(
+            asset,
+            DAY,
+            DA,
+            [50] * 12 + [10] * 12,
+            source_day="2026-12-21",
+            published_at=self.now,
+            reference="historic",
+        )
+        self.now = self.r.commit_at - timedelta(minutes=1)
+        self.s.publish_ranking(
+            DA, "caiso", "consumer", [qualified(self.planner, self.s.now())], reference="rank"
+        )
+        key = self.s.issue_key("planner", self.planner)
+        self.s.set_available(self.planner, True)
+        self.now = self.r.commit_at + timedelta(seconds=5)
+        (assignment,) = self.s.private_jobs(self.planner)
+        self.assertEqual(assignment["scenario"]["target_energy_mwh"], 36)
+        path = f"/v1/planner/jobs/{job['job']}/proposal"
+        for values, expected in [(["2.000"] * 24, 422), (["2.000"] * 12 + ["1.000"] * 12, 200)]:
+            body = {"input_revision": job["input_revision"], "proposal": {"load_mw": values}}
+            self.assertEqual(self.req("PUT", path, body, key)[0], expected)
+        self.now = self.r.reveal_at
+        delivery = self.s.schedule("ada", asset, DAY, DA)
+        self.assertEqual(delivery["source"], "miner")
+        self.now = self.r.checkpoint("consumer")
+        report = self.s.settle_plan(asset, DAY, DA, [5] * 12 + [40] * 12, reference="actual")
+        for name in ("result", "baseline", "hindsight"):
+            self.assertEqual(sum(map(Decimal, report[name]["actions"]["load_mw"])), 36)
+        self.assertEqual(
+            Decimal(report["result"]["profit"]) - Decimal(report["baseline"]["profit"]), 420
+        )
 
     def test_fallback_idempotent_missing_state_and_two_products(self):
         self.s.put_inputs("ada", self.ast, DAY, DA, INPUT)

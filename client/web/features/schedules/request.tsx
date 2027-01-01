@@ -227,6 +227,8 @@ function OperatingDay({
       [state]: String(form.get(state)),
       ...contractInputs(form, slot.intervals),
     };
+    const target = form.get('target_energy_mwh');
+    if (isLoad && !publish && target) inputs.target_energy_mwh = String(target);
     if (test) {
       const { market, template, location, asset: equipment } = asset;
       const spec = { market, template, location, asset: equipment };
@@ -446,6 +448,22 @@ function OperatingDay({
                         {recurring && ' each day'}
                       </small>
                     </label>
+                    {isLoad && !publish && (
+                      <label>
+                        Daily energy target (MWh, optional)
+                        <input
+                          type="number"
+                          min={Number(equipment.min_energy_mwh)}
+                          step="any"
+                          name="target_energy_mwh"
+                          defaultValue={prior?.target_energy_mwh}
+                        />
+                        <small>
+                          Keep daily usage fixed and shift it to cheaper hours. Leave blank to
+                          allow extra usage.
+                        </small>
+                      </label>
+                    )}
                     {recurring && <Frequency day={day} rule={rule} />}
                   </div>
                   {test && isLoad && (

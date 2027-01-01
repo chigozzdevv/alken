@@ -119,6 +119,7 @@ def operating_job(spec, day, mechanism, inputs, job_id):
         {
             "visibility",
             "consent",
+            "target_energy_mwh",
             *PLANNER_SETTINGS,
             "contracted_mwh",
             "contract_prices",
@@ -187,6 +188,11 @@ def operating_job(spec, day, mechanism, inputs, job_id):
         "source": "customer" if visibility == "public" else "private",
         "asset": a,
     }
+    if "target_energy_mwh" in inputs:
+        if kind != "consumer" or visibility != "private":
+            raise ValueError("Daily energy targets require a private flexible load.")
+        num(inputs["target_energy_mwh"])
+        scenario["target_energy_mwh"] = inputs["target_energy_mwh"]
     validate_asset(kind, a)
     try:
         if visibility == "public":

@@ -38,6 +38,7 @@ function startingValue(inputs: StartingInputs) {
 function startingPoint(inputs: StartingInputs, currency: string, publish = false) {
   return [
     startingValue(inputs) + ' ' + inputs.state_basis,
+    inputs.target_energy_mwh != null && inputs.target_energy_mwh + ' MWh per day',
     publish ? 'Public' : planningLabel(inputs),
     inputs.risk_preference,
     inputs.max_loss_per_mw != null &&
@@ -162,6 +163,12 @@ export function ScheduleReview({
               {startingValue(inputs)} · {inputs.state_basis}
             </dd>
           </div>
+          {inputs.target_energy_mwh != null && (
+            <div>
+              <dt>Daily energy target</dt>
+              <dd>{inputs.target_energy_mwh} MWh</dd>
+            </div>
+          )}
           {!publish && (
             <div>
               <dt>Planning</dt>

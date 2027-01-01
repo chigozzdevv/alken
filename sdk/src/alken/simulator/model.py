@@ -1,8 +1,9 @@
 """Numerical primitives shared by the forward model and hindsight optimizer."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, Context, Decimal, InvalidOperation, localcontext
+from fractions import Fraction
 from functools import wraps
 
 D = Decimal
@@ -127,6 +128,7 @@ class Consumer:
     requirement: Decimal
     value: Decimal
     start: Decimal
+    target_ticks: int | None = None
 
     @classmethod
     def load(cls, asset):
@@ -150,6 +152,33 @@ class Consumer:
             raise ValueError("invalid consumer limits or starting load")
         return obj
 
+    @fixed_context
+    def with_target(self, target, count, minutes):
+        energy = number(target)
+        if energy <= 0 or energy < self.requirement:
+            raise ValueError("Daily energy must be positive and meet the asset minimum.")
+        if energy * 60 < GRID * minutes:
+            raise ValueError("Daily energy is below one executable load step.")
+        ticks = Fraction(energy) * 60 / (Fraction(GRID) * int(minutes))
+        if ticks.denominator != 1:
+            raise ValueError("Choose a daily energy target compatible with 0.001 MW load steps.")
+
+        width = self.ramp * minutes / 60
+        low = high = self.start
+        minimum = maximum = ZERO
+        for _ in range(count):
+            low = ceil_grid(max(self.low, low - width))
+            high = floor_grid(min(self.high, high + width))
+            if low > high:
+                raise ValueError("no feasible action on the executable grid")
+            minimum += low
+            maximum += high
+        if not minimum <= ticks.numerator * GRID <= maximum or (
+            width < GRID and ticks.numerator % count
+        ):
+            raise ValueError("Daily energy is unreachable with this starting load and ramp limit.")
+        return replace(self, target_ticks=ticks.numerator)
+
 
 def dimensions(scenario):
     count = scenario.get("intervals")
@@ -162,6 +191,12 @@ def dimensions(scenario):
 def asset_model(scenario):
     try:
         name, asset = scenario["template"], scenario["asset"]
+        if "target_energy_mwh" in scenario:
+            if name != "consumer" or scenario.get("source") != "private":
+                raise ValueError("Daily energy targets require a private flexible load.")
+            return Consumer.load(asset).with_target(
+                scenario["target_energy_mwh"], *dimensions(scenario)
+            )
         if name == "storage":
             return Battery.load(asset)
         if name == "consumer":

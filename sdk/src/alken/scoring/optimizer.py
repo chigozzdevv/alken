@@ -95,8 +95,12 @@ def _consumer_problem(model, scenario, consumer, price, minutes):
             model.addConstr(load - previous <= int(ramp))
             model.addConstr(previous - load <= int(ramp))
         previous = load
-    target = float(consumer.requirement * 60 / (minutes * GRID))
     total = sum(loads)
+    if consumer.target_ticks is not None:
+        model.addConstr(total == consumer.target_ticks)
+        cost = sum(float(p) * v for p, v in zip(price, loads, strict=True))
+        return -cost, {"load_mw": loads}, loads
+    target = float(consumer.requirement * 60 / (minutes * GRID))
     objective = sum(float(consumer.value - p) * v for p, v in zip(price, loads, strict=True))
     if enforce_load(scenario):
         model.addConstr(total >= target)
@@ -267,7 +271,7 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
     price = series(prices, n, "prices")
     asset = asset_model(scenario)
     deadline = monotonic() + time_limit
-    if isinstance(asset, Consumer):
+    if isinstance(asset, Consumer) and asset.target_ticks is None:
         if not asset.requirement or enforce_load(scenario) or asset.value <= max(price):
             unconstrained = _flexible_load(scenario, asset, price, minutes)
             energy = sum(map(D, unconstrained["load_mw"])) * minutes / 60
@@ -284,7 +288,7 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
             profit = settle(scenario, plan, price)["profit"]
             certify(scenario, asset, price, None, minutes, plan, profit, lexicographic, deadline)
             return plan
-    elif n >= 23:
+    elif not isinstance(asset, Consumer) and n >= 23:
         try:
             result = battery_benchmark(scenario, asset, price, generation, minutes, deadline)
         except ValueError as exc:
@@ -321,6 +325,8 @@ def best(scenario, prices, generation=None, *, lexicographic=False, time_limit=9
         plan[field] = [wire(D(round(model.val(v))) * GRID) for v in variables]
     actual = settle(scenario, plan, price, generation)["profit"]
     expected = D(str(opt)) * minutes * GRID / 60
+    if isinstance(asset, Consumer) and asset.target_ticks is not None:
+        expected += asset.value * asset.target_ticks * minutes * GRID / 60
     if abs(actual - expected) > D("0.0000005"):
         raise BenchmarkUnavailable(
             f"solver/replay mismatch: expected {expected}, replayed {actual}"
@@ -387,9 +393,6 @@ def baseline(
     source = dict(scenario, intervals=len(historical_prices))
     if historical_start is not None:
         source["start"] = historical_start
-    previous = best(
-        source, historical_prices, historical_generation, lexicographic=True, time_limit=time_limit
-    )
     if historical_start is None:
         if source["intervals"] != scenario["intervals"]:
             raise ValueError(
@@ -405,6 +408,16 @@ def baseline(
             scenario["interval_minutes"],
             timezone,
         )
+    if "target_energy_mwh" in scenario:
+        return best(
+            scenario,
+            [historical_prices[i] for i in indices],
+            lexicographic=True,
+            time_limit=time_limit,
+        )
+    previous = best(
+        source, historical_prices, historical_generation, lexicographic=True, time_limit=time_limit
+    )
     proposal = {"scenario": scenario["id"]}
     for key, values in previous.items():
         if key != "scenario":
@@ -431,7 +444,8 @@ def private_candidate(scenario, forecast, generation=None, *, time_limit=10):
     if scenario["template"] == "storage":
         # Project the continuous net dispatch onto the battery's executable grid.
         model.setOptionValue("solve_relaxation", True)
-    model.setOptionValue("mip_rel_gap", 0.0001)
+    if "target_energy_mwh" not in scenario:
+        model.setOptionValue("mip_rel_gap", 0.0001)
     model.setObjective(objective, hi.ObjSense.kMaximize)
     model.run()
     if model.getInfo().primal_solution_status != hi.SolutionStatus.kSolutionStatusFeasible:

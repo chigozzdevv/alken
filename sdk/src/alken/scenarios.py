@@ -101,8 +101,11 @@ def validate_customer_constraints(scenario):
     """Reject an unreachable daily service requirement at enrollment."""
     if scenario["template"] == "consumer":
         from alken.simulator import project
-        from alken.simulator.model import floor_grid, wire
+        from alken.simulator.model import asset_model, floor_grid, wire
 
+        if "target_energy_mwh" in scenario:
+            asset_model(scenario)
+            return
         maximum = wire(floor_grid(_numeric(scenario["asset"], "max_mw")))
         project(scenario, {"load_mw": [maximum] * scenario["intervals"]})
 

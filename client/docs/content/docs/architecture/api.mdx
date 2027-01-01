@@ -73,6 +73,14 @@ Enter power in MW, capacity in MWh and costs in the market currency per MWh. Use
 
 Before each job, send the measured or expected **state at the start of the operating day** and mark which it is. Storage and hybrid plants supply `start_energy_mwh`. A flexible consumer supplies `start_load_mw`. The service checks that the initial load and ramp limit allow enough energy over the actual market day, including shorter days when clocks change. For a private GB real-time plan, include contracted interval volumes and prices for a position-specific cashflow. The physical schedule gives total power at the asset. A result can separately show the deviation from its contracted position.
 
+For a fixed amount of work, add `target_energy_mwh` to the inputs of a private load request, recurring rule or asset replay. For example, a data center can start at 2 MW and request exactly 36 MWh for the day.
+
+```json
+{ "state_basis": "expected", "start_load_mw": 2, "target_energy_mwh": 36 }
+```
+
+The target must be positive, meet the registered minimum and be reachable in 0.001 MW steps within the load and ramp limits. The planner and baseline must deliver the same total energy. Any usual readings supplied for replay must match it too. Omit the target to let the planner use more energy when its assigned value justifies the cost.
+
 The API rejects missing or invalid starting inputs with HTTP `422`. Correct them and submit again before the deadline. If no job exists, a schedule lookup returns `pending` before commit and `unavailable` from commit onward. Even a baseline schedule needs a valid starting state.
 
 ### Review or replace a schedule
